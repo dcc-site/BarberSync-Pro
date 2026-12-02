@@ -1,4 +1,4 @@
-# Netlify and Cloudflare Pages
+# Netlify, Cloudflare Workers and Cloudflare Pages
 /sw.js
   Cache-Control: no-cache
 /manifest.webmanifest
