@@ -1,9 +1,9 @@
 {
   // Cloudflare Workers (static assets), for builds whose root directory is the
-  // repository root. The app lives in the subfolder below.
+  // repository root. Serves the BarberSync Pro v2 app (Supabase) from barbersync-v2/.
   "name": "barbersync-pro",
   "compatibility_date": "2026-11-01",
   "assets": {
-    "directory": "./barbersync-pro-sistem-manajemen-barbersh-pwa"
+    "directory": "./barbersync-v2"
   }
 }
