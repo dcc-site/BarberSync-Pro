@@ -3,7 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "deploy:cloudflare": "npx wrangler@4 deploy",
+    "dev:cloudflare": "npx wrangler@4 dev"
   },
   "engines": {
     "node": ">=18"

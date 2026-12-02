@@ -1,0 +1,14 @@
+# Files that must not be published to Cloudflare (server/config files only)
+.assetsignore
+wrangler.jsonc
+wrangler.toml
+package.json
+package-lock.json
+node_modules
+server.js
+nginx.conf.example
+web.config
+vercel.json
+.wrangler
+.dev.vars
+PINDAH-KE-CLOUDFLARE.md

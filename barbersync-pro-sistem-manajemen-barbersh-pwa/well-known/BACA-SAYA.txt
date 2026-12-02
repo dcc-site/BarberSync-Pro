@@ -7,7 +7,8 @@ milik orang yang sama, sehingga aplikasinya terbuka tanpa bilah alamat.
 
 Netlify: file _redirects di folder utama sudah membuatnya terbuka di
 https://alamatmu/.well-known/assetlinks.json — tidak perlu apa-apa lagi.
-Hosting lain (GitHub Pages, Cloudflare Pages, cPanel): ganti nama folder ini
+Cloudflare (Workers / Pages): sama, _redirects sudah menanganinya.
+Hosting lain (GitHub Pages, cPanel): ganti nama folder ini
 menjadi .well-known (dengan titik di depan).
 
 Cek: buka https://alamatmu/.well-known/assetlinks.json di browser. Harus
