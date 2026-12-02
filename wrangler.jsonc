@@ -1,0 +1,9 @@
+{
+  // Cloudflare Workers (static assets), for builds whose root directory is the
+  // repository root. The app lives in the subfolder below.
+  "name": "barbersync-pro",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./barbersync-pro-sistem-manajemen-barbersh-pwa"
+  }
+}
