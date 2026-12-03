@@ -2,7 +2,8 @@
 managemen kasir barbershop
 
 Aplikasi: folder `barbersync-v2/` (data di Supabase).
-Hosting: Cloudflare Workers — setiap perubahan di branch `main` otomatis di-deploy
-(konfigurasi di `wrangler.jsonc`).
+Hosting: Cloudflare Pages (proyek `barbersync-pro`, folder output `barbersync-v2`) —
+setiap perubahan di branch `main` otomatis di-deploy. Branch lain mendapat alamat preview.
 
-Alamat: https://barbersync-pro.mahfud-choirul20.workers.dev
+Alamat aplikasi: https://barbersync-pro.pages.dev
+Link booking pelanggan: https://barbersync-pro.pages.dev/booking
