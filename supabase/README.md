@@ -42,3 +42,21 @@ Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 ## Edge Functions
 - `functions/admin-users/` — membuat/mengubah/menghapus akun login staf (dipanggil dari
   menu pengguna di aplikasi). Kunci rahasia dibaca dari environment Supabase, tidak ada di kode.
+
+## Lingkungan staging
+| | Produksi | Staging |
+|---|---|---|
+| Proyek Supabase | `BarberSync Pro` (`zjbesgtwjxjsrpbhzhhz`) | `BarberSync Staging` (`cjmmvyirrwdstegtpjme`) |
+| Alamat aplikasi | https://barbersync-pro.pages.dev (branch `main`) | alamat preview Cloudflare dari branch lain |
+| Data | data asli | data uji coba saja |
+
+- `barbersync-v2/config.js` memilih database otomatis: alamat di `PRODUCTION_HOSTS`
+  memakai produksi, alamat lain (preview branch, localhost) memakai staging dan
+  menampilkan penanda "STAGING" di bawah layar.
+- Cloudflare Pages membuat preview untuk setiap branch selain `main`
+  (`<nama-branch>.barbersync-pro.pages.dev`).
+- Staging dibangun dari migrasi di repo. Perbedaan yang diketahui dengan produksi:
+  proyek baru memberi hak `EXECUTE` ke `service_role` (kunci admin server) untuk semua
+  fungsi, sehingga hash `func_grant` berbeda. Hak `anon` dan `authenticated` sama persis.
+- Proyek gratis dijeda otomatis bila tidak dipakai 7 hari; aktifkan lagi dari dashboard Supabase.
+- Menerapkan migrasi baru: jalankan di staging dulu, uji di alamat preview, baru di produksi.
