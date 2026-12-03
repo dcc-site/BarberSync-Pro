@@ -1693,6 +1693,13 @@
       return 'Rp ' + Math.round(val).toLocaleString('id-ID');
     }
 
+    /* Nomor untuk link wa.me: hanya angka & awalan 0 diganti 62 (08xx -> 628xx) */
+    function waPhone(p) {
+      var v = String(p || '').replace(/[^0-9]/g, '');
+      if (v.charAt(0) === '0') v = '62' + v.slice(1);
+      return v;
+    }
+
     function escapeHtml(str) {
       if (str === null || str === undefined) return '';
       return String(str)
@@ -3763,7 +3770,7 @@
     function showReceiptModal(trx, items) {
       var settings = APP_STATE.data.settings || {};
       var cust = APP_STATE.data.customers.find(function(c) { return c.id === trx.customer_id; });
-      var custPhone = cust ? cust.phone : '';
+      var custPhone = cust ? waPhone(cust.phone) : '';
 
       var itemLines = items.map(function(it) {
         return '<div style="display:flex;justify-content:space-between;margin:4px 0;">' +
@@ -3863,8 +3870,45 @@
     /* =========================================================================
        3. MODUL BOOKING (SINKRONISASI RESERVASI WEBSITE EKSTERNAL)
        ========================================================================= */
+    var BOOKING_FILTERS = [
+      { id: 'upcoming', label: 'Mendatang' },
+      { id: 'today', label: 'Hari Ini' },
+      { id: 'history', label: 'Riwayat' },
+      { id: 'all', label: 'Semua' }
+    ];
+    var bookingFilter = 'upcoming';
+
+    function setBookingFilter(f) {
+      bookingFilter = f;
+      renderBookingPage();
+    }
+
     function renderBookingPage() {
-      var bookings = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking'; });
+      var today = APP_STATE.data.serverDate;
+      var closed = ['done', 'cancelled', 'skipped'];
+      var allBookings = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking'; });
+      var isHistory = function(a) { return String(a.appointment_date).slice(0, 10) < today || closed.indexOf(a.status) !== -1; };
+      var bookings = allBookings.filter(function(a) {
+        var d = String(a.appointment_date).slice(0, 10);
+        if (bookingFilter === 'upcoming') return d >= today && closed.indexOf(a.status) === -1;
+        if (bookingFilter === 'today') return d === today;
+        if (bookingFilter === 'history') return isHistory(a);
+        return true;
+      });
+      var key = function(a) { return String(a.appointment_date).slice(0, 10) + ' ' + String(a.appointment_time || ''); };
+      var desc = bookingFilter === 'history' || bookingFilter === 'all';
+      bookings.sort(function(a, b) { var x = key(a), y = key(b); return x < y ? (desc ? 1 : -1) : (x > y ? (desc ? -1 : 1) : 0); });
+      var counts = {
+        upcoming: allBookings.filter(function(a) { return String(a.appointment_date).slice(0, 10) >= today && closed.indexOf(a.status) === -1; }).length,
+        today: allBookings.filter(function(a) { return String(a.appointment_date).slice(0, 10) === today; }).length,
+        history: allBookings.filter(isHistory).length,
+        all: allBookings.length
+      };
+      var filterBar = BOOKING_FILTERS.map(function(f) {
+        return '<button type="button" class="btn btn-sm ' + (bookingFilter === f.id ? 'btn-primary' : 'btn-secondary') + '" onclick="setBookingFilter(\'' + f.id + '\')">' +
+          f.label + ' (' + counts[f.id] + ')</button>';
+      }).join('');
+      var emptyMsg = { upcoming: 'Tidak ada booking mendatang.', today: 'Tidak ada booking untuk hari ini.', history: 'Belum ada riwayat booking.', all: 'Belum ada data booking.' }[bookingFilter];
 
       var rows = bookings.map(function(b) {
         var cust = APP_STATE.data.customers.find(function(c) { return c.id === b.customer_id; });
@@ -3874,10 +3918,11 @@
           'Layanan: ' + getServiceName(b.service_id) + '\n' +
           (b.price != null && b.price !== '' ? 'Harga booking: ' + formatRupiah(b.price) + '\n' : '') +
           'Barber: ' + getBarberName(b.barber_id) + '\nKami tunggu kedatangannya!';
-        var waLink = 'https://wa.me/' + (cust ? cust.phone : '') + '?text=' + encodeURIComponent(waMsg);
+        var waLink = 'https://wa.me/' + (cust ? waPhone(cust.phone) : '') + '?text=' + encodeURIComponent(waMsg);
 
         var badgeCls = b.status === 'confirmed' ? 'badge-green' : (b.status === 'done' ? 'badge-blue' : (b.status === 'cancelled' ? 'badge-red' : 'badge-amber'));
-        var isActionable = b.status !== 'done' && b.status !== 'cancelled';
+        var isActionable = b.status !== 'done' && b.status !== 'cancelled' && b.status !== 'skipped';
+        var isToday = String(b.appointment_date).slice(0, 10) === today;
 
         return '<tr>' +
           '<td><strong>' + escapeHtml(b.queue_number) + '</strong></td>' +
@@ -3897,7 +3942,7 @@
               '<a href="' + waLink + '" target="_blank" class="btn btn-wa btn-sm" title="Kirim Konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> WA</a>' +
               (isActionable ?
                 (b.status === 'pending' ? '<button type="button" class="btn btn-primary btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')">Konfirmasi</button>' : '') +
-                '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')">Masuk Antrean</button>' +
+                (isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')">Masuk Antrean</button>' : '') +
                 '<button type="button" class="btn btn-secondary btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')">Batal</button>'
                 : '') +
             '</div>' +
@@ -3909,8 +3954,8 @@
         '<div class="card">' +
           '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">' +
             '<div>' +
-              '<h3 style="font-size:1.05rem;font-weight:800;">Daftar Reservasi Booking Website</h3>' +
-              '<p style="font-size:0.8rem;color:var(--text-muted);">Data pelanggan yang melakukan booking melalui website otomatis tersinkron ke daftar ini</p>' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Daftar Reservasi Booking</h3>' +
+              '<p style="font-size:0.8rem;color:var(--text-muted);">Booking dari website pelanggan dan booking yang ditambahkan staf</p>' +
             '</div>' +
             '<div style="display:flex;align-items:center;gap:8px;">' +
               '<span class="badge badge-green"><i data-lucide="globe" style="width:13px;height:13px;"></i> Sinkronisasi Website</span>' +
@@ -3921,10 +3966,11 @@
             '<button type="button" class="btn btn-primary btn-sm" onclick="openBookingModal()"><i data-lucide="plus" style="width:14px;height:14px;"></i> Tambah Booking</button>' +
             '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()"><i data-lucide="link" style="width:14px;height:14px;"></i> Salin Link Booking Pelanggan</button>' +
           '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">' + filterBar + '</div>' +
           '<div class="table-responsive">' +
             '<table class="data-table">' +
               '<thead><tr><th>Kode</th><th>Pelanggan</th><th>Layanan</th><th>Barber</th><th>Jadwal</th><th>Status</th><th>Aksi</th></tr></thead>' +
-              '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-muted);">Belum ada data booking dari website yang tersinkron.</td></tr>') + '</tbody>' +
+              '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-muted);">' + emptyMsg + '</td></tr>') + '</tbody>' +
             '</table>' +
           '</div>' +
         '</div>';
@@ -4024,6 +4070,11 @@
     }
 
     function moveBookingToQueue(aptId) {
+      var apt = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
+      if (apt && String(apt.appointment_date).slice(0, 10) !== APP_STATE.data.serverDate) {
+        showToast('warning', 'Booking ini dijadwalkan ' + apt.appointment_date + '. Hanya booking hari ini yang bisa dimasukkan ke antrean.');
+        return;
+      }
       changeAptStatus(aptId, 'waiting');
     }
 
@@ -4170,7 +4221,7 @@
       var rows = list.map(function(c) {
         return '<tr>' +
           '<td><strong>' + escapeHtml(c.name) + '</strong></td>' +
-          '<td><a href="https://wa.me/' + escapeHtml(c.phone) + '" target="_blank" style="color:var(--primary);font-weight:600;">' + escapeHtml(c.phone) + '</a></td>' +
+          '<td><a href="https://wa.me/' + waPhone(c.phone) + '" target="_blank" style="color:var(--primary);font-weight:600;">' + escapeHtml(c.phone) + '</a></td>' +
           '<td>' + escapeHtml(getBarberName(c.favorite_barber_id)) + '</td>' +
           '<td style="max-width:260px;font-size:0.8rem;color:var(--text-muted);">' + escapeHtml(c.hair_notes || '-') + '</td>' +
           '<td><span class="badge badge-green">' + (c.total_visits || 0) + 'x</span></td>' +
