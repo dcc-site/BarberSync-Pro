@@ -1503,6 +1503,7 @@
         deleteBarberTimeOff: function(t, id) { return rpc('delete_barber_time_off', { p_id: id }); },
 
         saveAppointment: function(t, payload) { return rpc('save_appointment', { payload: payload }); },
+        getBarberSlots: function(t, barberId, date, serviceId) { return rpc('public_barber_slots', { p_barber_id: barberId, p_date: date, p_service_id: serviceId }); },
         updateAppointmentStatus: function(t, id, status) { return rpc('update_appointment_status', { p_id: id, p_status: status }); },
         deleteAppointment: function(t, id) { return rpc('delete_appointment', { p_id: id }); },
 
@@ -4014,10 +4015,11 @@
             '<div class="form-group"><label class="form-label">Nama Pelanggan Baru</label><input type="text" id="bkNewName" class="form-control" placeholder="Nama lengkap"></div>' +
             '<div class="form-group"><label class="form-label">Nomor WhatsApp</label><input type="tel" id="bkNewPhone" class="form-control" placeholder="08xxxxxxxxxx"></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label">Barber</label><select id="bkBrb" class="form-control" required>' + brbOpts + '</select></div>' +
-          '<div class="form-group"><label class="form-label">Layanan</label><select id="bkSrv" class="form-control" required>' + srvOpts + '</select></div>' +
-          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="bkDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '" required></div>' +
-          '<div class="form-group"><label class="form-label">Jam</label><input type="time" id="bkTime" class="form-control" value="10:00" required></div>' +
+          '<div class="form-group"><label class="form-label">Barber</label><select id="bkBrb" class="form-control" onchange="loadBookingSlots()" required>' + brbOpts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Layanan</label><select id="bkSrv" class="form-control" onchange="loadBookingSlots()" required>' + srvOpts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="bkDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '" onchange="loadBookingSlots()" required></div>' +
+          '<div class="form-group"><label class="form-label">Jam</label><select id="bkTime" class="form-control" required><option value="">Memuat jam tersedia...</option></select>' +
+            '<div id="bkTimeInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Hanya jam yang sesuai slot jadwal barber dan belum terisi yang bisa dipilih.</div></div>' +
           '<div class="form-group"><label class="form-label">Catatan (Opsional)</label><input type="text" id="bkNotes" class="form-control" placeholder="Permintaan model potongan..."></div>' +
           '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
@@ -4025,6 +4027,52 @@
           '</div>' +
         '</form>';
       openModal(html);
+      loadBookingSlots();
+    }
+
+    var bookingSlotReq = 0;
+    function loadBookingSlots() {
+      var sel = document.getElementById('bkTime');
+      var info = document.getElementById('bkTimeInfo');
+      if (!sel) return;
+      var brb = document.getElementById('bkBrb').value;
+      var srv = document.getElementById('bkSrv').value;
+      var date = document.getElementById('bkDate').value;
+      sel.innerHTML = '<option value="">Memuat jam tersedia...</option>';
+      sel.disabled = true;
+      if (!brb || !srv || !date) {
+        sel.innerHTML = '<option value="">Pilih barber, layanan & tanggal</option>';
+        return;
+      }
+      var my = ++bookingSlotReq;
+      google.script.run
+        .withSuccessHandler(function(slots) {
+          if (my !== bookingSlotReq || !document.getElementById('bkTime')) return;
+          slots = slots || [];
+          var free = slots.filter(function(x) { return x.ok; });
+          if (!slots.length) {
+            sel.innerHTML = '<option value="">Barber tidak bekerja di tanggal ini</option>';
+            info.textContent = 'Pilih tanggal lain, atau atur jadwal/slot barber di menu Jadwal Kerja.';
+            return;
+          }
+          if (!free.length) {
+            sel.innerHTML = '<option value="">Semua jam sudah terisi</option>';
+            info.textContent = 'Tidak ada jam kosong untuk layanan ini (bentrok, kuota penuh, atau jam sudah lewat).';
+            return;
+          }
+          sel.innerHTML = slots.map(function(x) {
+            return '<option value="' + escapeHtml(x.t) + '"' + (x.ok ? '' : ' disabled') + '>' + escapeHtml(x.t) + (x.ok ? '' : ' - terisi') + '</option>';
+          }).join('');
+          sel.value = free[0].t;
+          sel.disabled = false;
+          info.textContent = free.length + ' jam tersedia. Jam yang terisi atau sudah lewat tidak bisa dipilih.';
+        })
+        .withFailureHandler(function(err) {
+          if (my !== bookingSlotReq || !document.getElementById('bkTime')) return;
+          sel.innerHTML = '<option value="">Gagal memuat jam</option>';
+          info.textContent = (err && err.message) || 'Gagal memuat jam tersedia.';
+        })
+        .getBarberSlots(APP_STATE.authToken, brb, date, srv);
     }
 
     function onBookingCustChange() {
