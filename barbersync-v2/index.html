@@ -1071,6 +1071,34 @@
       #bsEnvBadge { top: 68px !important; bottom: auto !important; opacity: .9; }
     }
 
+
+    /* ===== Kasir di HP: katalog ringkas, keranjang lembar bawah ===== */
+    .pos-shift-top, .pos-sheet-head, .pos-sheet-backdrop { display: none; }
+    @media (max-width: 767px) {
+      .pos-catalog-grid { grid-template-columns: 1fr !important; gap: 8px !important; }
+      .pos-tile { display: grid; grid-template-columns: 48px 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 8px 10px; border-radius: 14px; }
+      .pos-tile .thumb { grid-row: 1 / 3; height: 48px; width: 48px; margin: 0; border-radius: 12px; position: static; }
+      .pos-tile .thumb svg, .pos-tile .thumb i { width: 22px; height: 22px; }
+      .pos-tile .nm { grid-column: 2; padding: 0; font-size: 0.86rem; }
+      .pos-tile .pr { grid-column: 2; padding: 0; margin: 0; font-size: 0.8rem; }
+      .pos-tile .chip { position: static; grid-column: 3; grid-row: 2; background: none; padding: 0; text-align: right; }
+      .pos-tile .fav { position: static; grid-column: 3; grid-row: 1; justify-self: end; width: 30px; height: 30px; }
+      .pos-tile:hover { transform: none; }
+      .pos-history-btn { display: none !important; }
+      .pos-shift-top { display: block; }
+      .pos-shift-top > div { margin-bottom: 12px !important; }
+      .pos-cart-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 58; margin: 0; max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
+        border-radius: 22px 22px 0 0 !important; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) !important; transform: translateY(105%); transition: transform .25s ease; visibility: hidden; box-shadow: 0 -12px 40px rgba(13,42,112,.25); }
+      .pos-cart-panel.open { transform: none; visibility: visible; }
+      .pos-sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: inherit; background-color: #fff; z-index: 2; padding: 14px 0 10px; margin-bottom: 4px; }
+      .pos-sheet-head::before { content: ""; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: #D5DCEA; }
+      .pos-cart-panel .pos-cart-title { display: none !important; }
+      .pos-cart-items { max-height: none !important; }
+      .pos-sheet-backdrop.open { display: block; position: fixed; inset: 0; z-index: 57; background: rgba(15,23,42,.45); }
+      body.pos-sheet-lock { overflow: hidden; }
+      body.pos-sheet-lock .mobile-pos-bar { display: none; }
+    }
+
     /* ----- Judul halaman di header HP ----- */
     .topbar-brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56vw; font-size: 1.05rem; }
     .topbar-avatar { border: none; cursor: pointer; font-family: inherit; }
@@ -2148,6 +2176,8 @@
         return;
       }
 
+      if (APP_STATE.pos) APP_STATE.pos.sheetOpen = false;
+      document.body.classList.remove('pos-sheet-lock');
       APP_STATE.activePage = pageId;
       document.getElementById('pageTitle').textContent = target.label;
       document.getElementById('pageSubtitle').textContent = target.subtitle;
@@ -3300,7 +3330,7 @@
       }).join('');
 
       if (!cartItemsHtml) {
-        cartItemsHtml = '<div style="text-align:center;padding:24px 12px;color:var(--text-muted);font-size:0.85rem;">Belum ada item di keranjang. Klik layanan atau produk di sebelah kiri.</div>';
+        cartItemsHtml = '<div style="text-align:center;padding:24px 12px;color:var(--text-muted);font-size:0.85rem;">Belum ada item di keranjang. Pilih layanan atau produk dari katalog.</div>';
       }
 
       var orderDiscountNominal = 0;
@@ -3359,9 +3389,12 @@
         '</tr>';
       }).join('');
 
+      if (!pos.cart.length) pos.sheetOpen = false;
+      document.body.classList.toggle('pos-sheet-lock', !!pos.sheetOpen && !APP_STATE.posRenderTarget);
       var html =
         '<div class="pos-layout">' +
           '<div>' +
+            '<div class="pos-shift-top">' + posShiftGateHtml() + '</div>' +
             '<div class="card" style="margin-bottom:16px;">' +
               '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
                 '<div class="seg-tabs">' +
@@ -3374,11 +3407,19 @@
               '<div class="pos-catalog-grid" id="posCatalog">' + catalogHtml + '</div>' +
             '</div>' +
 
-            '<button type="button" class="btn btn-soft btn-block" style="margin-bottom:16px;" onclick="navigateTo(\'transactions\')"><i data-lucide="receipt-text" style="width:16px;height:16px;"></i> Lihat Riwayat Transaksi</button>' +
+            '<button type="button" class="btn btn-soft btn-block pos-history-btn" style="margin-bottom:16px;" onclick="navigateTo(\'transactions\')"><i data-lucide="receipt-text" style="width:16px;height:16px;"></i> Lihat Riwayat Transaksi</button>' +
           '</div>' +
 
-          '<div class="card pos-cart-panel" id="posCartPanel">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+          '<div class="pos-sheet-backdrop' + (pos.sheetOpen ? ' open' : '') + '" onclick="closePosSheet()"></div>' +
+          '<div class="card pos-cart-panel' + (pos.sheetOpen ? ' open' : '') + '" id="posCartPanel">' +
+            '<div class="pos-sheet-head">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Keranjang (' + pos.cart.length + ' item)</h3>' +
+              '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="closePosSheet()" aria-label="Tutup"><i data-lucide="x" style="width:16px;height:16px;"></i></button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="pos-cart-title" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
               '<h3 style="font-size:1.05rem;font-weight:800;">Keranjang Checkout</h3>' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
             '</div>' +
@@ -3387,7 +3428,7 @@
 
             posCustomerBlockHtml() +
 
-            '<div style="max-height:260px;overflow-y:auto;margin-bottom:12px;border-top:1px solid var(--border);">' +
+            '<div class="pos-cart-items" style="max-height:260px;overflow-y:auto;margin-bottom:12px;border-top:1px solid var(--border);">' +
               cartItemsHtml +
             '</div>' +
 
@@ -3537,8 +3578,21 @@
     }
 
     function scrollToCart() {
+      if (window.matchMedia('(max-width: 767px)').matches) {
+        if (!APP_STATE.pos.cart.length) { showToast('warning', 'Keranjang masih kosong.'); return; }
+        APP_STATE.pos.sheetOpen = true;
+        renderPosPage();
+        return;
+      }
       var el = document.getElementById('posCartPanel');
       if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+    function closePosSheet() {
+      APP_STATE.pos.sheetOpen = false;
+      document.body.classList.remove('pos-sheet-lock');
+      var p = document.getElementById('posCartPanel'), bd = document.querySelector('.pos-sheet-backdrop');
+      if (p) p.classList.remove('open');
+      if (bd) bd.classList.remove('open');
     }
 
     function setPosTab(tab) {
