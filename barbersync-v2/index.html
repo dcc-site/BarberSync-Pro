@@ -1062,9 +1062,53 @@
     .bottom-nav button svg { width: 21px; height: 21px; stroke-width: 1.8; }
     .bottom-nav button.active { color: var(--primary); font-weight: 600; }
     .bottom-nav button.active svg { stroke-width: 2.3; }
-    .bottom-nav { display: none !important; }
     .content-container { padding-bottom: 110px; }
-    @media (min-width: 768px) { .content-container { padding-bottom: 28px; } }
+    @media (min-width: 768px) { .content-container { padding-bottom: 28px; } .bottom-nav { display: none !important; } }
+    /* Bar keranjang Kasir di HP berada di atas navigasi bawah */
+    @media (max-width: 767px) {
+      .mobile-pos-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
+      .content-container { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+      #bsEnvBadge { top: 68px !important; bottom: auto !important; opacity: .9; }
+    }
+
+    /* ----- Judul halaman di header HP ----- */
+    .topbar-brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56vw; font-size: 1.05rem; }
+    .topbar-avatar { border: none; cursor: pointer; font-family: inherit; }
+
+    /* ----- Sidebar ringkas: semua menu muat, akun & keluar ada di daftar menu ----- */
+    .sidebar-footer { display: none !important; }
+    .sidebar-nav { scrollbar-width: thin; padding-top: 6px; }
+    .sidebar-nav.has-more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
+      mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent); }
+    .nav-section-label { padding: 10px 14px 3px; }
+    .sidebar .nav-item, .sidebar-nav .nav-item { min-height: 38px; margin-bottom: 1px; }
+    @media (min-width: 1024px) { .sidebar .nav-item { padding: 7px 12px !important; } }
+    /* Laptop/tablet: akun & keluar sudah ada di menu avatar kanan atas */
+    @media (min-width: 768px) {
+      .nav-account { display: none !important; }
+      .sidebar .nav-item, .sidebar-nav .nav-item { min-height: 35px; font-size: 0.85rem; }
+      .nav-section-label { padding: 8px 14px 2px; font-size: 0.62rem; }
+      .sidebar-header { margin: 10px 10px 4px !important; padding: 10px 12px !important; }
+      .sidebar-nav { padding: 2px 10px 10px; }
+    }
+    .nav-user { display: flex; align-items: center; gap: 10px; padding: 6px 12px 4px; }
+    .nav-user-av { width: 32px; height: 32px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 0.85rem; }
+    .nav-user-meta { min-width: 0; line-height: 1.25; }
+    .nav-user-meta b { display: block; font-size: 0.84rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+    .nav-user-meta small { display: block; font-size: 0.7rem; color: var(--primary); font-weight: 600; text-transform: uppercase; }
+    .nav-item.nav-logout:hover { background: #FDECEC; color: #B42318; }
+
+    /* ----- Menu profil (klik avatar) ----- */
+    .profile-menu { position: fixed; z-index: 70; min-width: 210px; background: #fff; border: 1px solid var(--border); border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(20, 33, 61, 0.18); padding: 12px; }
+    .profile-menu .pm-name { font-weight: 700; font-size: 0.92rem; }
+    .profile-menu .pm-role { font-size: 0.72rem; color: var(--primary); font-weight: 600; text-transform: uppercase; margin-bottom: 10px; }
+    .profile-menu button { width: 100%; display: flex; align-items: center; gap: 10px; border: none; background: transparent; border-radius: 10px;
+      padding: 9px 10px; font: inherit; font-size: 0.86rem; color: var(--text-main); cursor: pointer; text-align: left; }
+    .profile-menu button:hover { background: var(--surface-2); }
+    .profile-menu button.danger { color: #B42318; }
+    .profile-menu button svg { width: 17px; height: 17px; }
 
 
     /* penyesuaian tata letak */
@@ -1311,12 +1355,12 @@
         <button type="button" class="hamburger-btn" onclick="toggleMobileSidebar()" aria-label="Buka Menu">
           <i data-lucide="menu"></i>
         </button>
-        <span class="topbar-brand">BarberSync</span>
+        <span id="topbarTitle" class="topbar-brand">BarberSync</span>
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
         <span id="mobileRoleBadge" class="badge badge-green">Owner</span>
         <button type="button" class="topbar-icon-btn" onclick="openNotifTarget()" aria-label="Notifikasi"><i data-lucide="bell" style="width:21px;height:21px;"></i><span id="notifDot" class="dot hidden"></span></button>
-        <span id="topbarAvatar" class="topbar-avatar">B</span>
+        <button type="button" id="topbarAvatar" class="topbar-avatar" onclick="toggleProfileMenu(event)" aria-label="Akun saya">B</button>
       </div>
     </header>
 
@@ -1374,6 +1418,7 @@
           <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('pos')">
             <i data-lucide="plus-circle" style="width:15px;height:15px;"></i> Kasir Baru
           </button>
+          <button type="button" id="headerAvatar" class="topbar-avatar" onclick="toggleProfileMenu(event)" aria-label="Akun saya" title="Akun saya">B</button>
         </div>
       </header>
 
@@ -1881,6 +1926,7 @@
       document.getElementById('mobileRoleBadge').textContent = roleLabel;
       document.getElementById('userAvatarInitial').textContent = user.name.charAt(0).toUpperCase();
       var tav = document.getElementById('topbarAvatar'); if (tav) tav.textContent = user.name.charAt(0).toUpperCase();
+      var hav = document.getElementById('headerAvatar'); if (hav) hav.textContent = user.name.charAt(0).toUpperCase();
 
       renderSidebarMenu();
         refreshAllData(true);
@@ -1992,10 +2038,60 @@
         });
       });
 
+      var u = APP_STATE.currentUser || {};
+      html += '<div class="nav-account"><div class="nav-section-label">Akun</div>' +
+        '<div class="nav-user"><span class="nav-user-av">' + escapeHtml(String(u.name || '?').charAt(0).toUpperCase()) + '</span>' +
+          '<span class="nav-text nav-user-meta"><b>' + escapeHtml(u.name || '') + '</b><small>' + escapeHtml(currentRoleLabel()) + '</small></span></div>' +
+        '<button type="button" class="nav-item nav-logout" onclick="handleLogout()">' +
+          '<i data-lucide="log-out" style="width:19px;height:19px;flex-shrink:0;"></i><span class="nav-text">Keluar</span></button></div>';
+
       navEl.innerHTML = html;
       renderBottomNav();
       if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (!navEl.__moreHook) { navEl.__moreHook = true; navEl.addEventListener('scroll', updateSidebarMoreHint); window.addEventListener('resize', updateSidebarMoreHint); }
+      var act = navEl.querySelector('.nav-item.active');
+      if (act) {
+        var top = act.offsetTop - navEl.offsetTop, h = navEl.clientHeight;
+        if (top < navEl.scrollTop + 8 || top + act.offsetHeight > navEl.scrollTop + h - 50) navEl.scrollTop = Math.max(0, top - h / 2);
+      }
+      updateSidebarMoreHint();
     }
+
+    /* Tanda pudar di bawah sidebar bila masih ada menu di bawahnya */
+    function updateSidebarMoreHint() {
+      var el = document.getElementById('sidebarNav');
+      if (el) el.classList.toggle('has-more', el.scrollTop + el.clientHeight < el.scrollHeight - 6);
+    }
+
+    function currentRoleLabel() {
+      var el = document.getElementById('sidebarUserRole');
+      return (el && el.textContent) || (APP_STATE.currentUser || {}).role || '';
+    }
+
+    /* Menu profil dari avatar (kanan atas) */
+    function closeProfileMenu() {
+      var m = document.getElementById('profileMenu');
+      if (m) m.remove();
+    }
+    function toggleProfileMenu(ev) {
+      if (ev) ev.stopPropagation();
+      if (document.getElementById('profileMenu')) { closeProfileMenu(); return; }
+      var u = APP_STATE.currentUser || {};
+      var r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { bottom: 60, right: window.innerWidth - 12 };
+      var m = document.createElement('div');
+      m.id = 'profileMenu';
+      m.className = 'profile-menu';
+      m.style.top = Math.round(r.bottom + 8) + 'px';
+      m.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+      m.innerHTML = '<div class="pm-name">' + escapeHtml(u.name || '') + '</div><div class="pm-role">' + escapeHtml(currentRoleLabel()) + '</div>' +
+        (hasModule('shifts') ? '<button type="button" onclick="closeProfileMenu();navigateTo(\'shifts\')"><i data-lucide="clock"></i> Shift saya</button>' : '') +
+        '<button type="button" onclick="closeProfileMenu();refreshAllData()"><i data-lucide="refresh-cw"></i> Sinkronkan data</button>' +
+        '<button type="button" class="danger" onclick="closeProfileMenu();handleLogout()"><i data-lucide="log-out"></i> Keluar</button>';
+      m.addEventListener('click', function(e) { e.stopPropagation(); });
+      document.body.appendChild(m);
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    document.addEventListener('click', closeProfileMenu);
 
     function renderBottomNav() {
       var el = document.getElementById('bottomNav');
@@ -2003,6 +2099,8 @@
       var cand = [
         { id: 'dashboard', label: 'Beranda', icon: 'house' },
         { id: 'pos', label: 'Kasir', icon: 'shopping-bag' },
+        { id: 'shifts', label: 'Shift', icon: 'clock' },
+        { id: 'transactions', label: 'Riwayat', icon: 'receipt-text' },
         { id: 'booking', label: 'Booking', icon: 'calendar-check' },
         { id: 'queue', label: 'Antrean', icon: 'list-ordered' },
         { id: 'reports', label: 'Laporan', icon: 'chart-column' },
@@ -2053,6 +2151,8 @@
       APP_STATE.activePage = pageId;
       document.getElementById('pageTitle').textContent = target.label;
       document.getElementById('pageSubtitle').textContent = target.subtitle;
+      var tt = document.getElementById('topbarTitle'); if (tt) tt.textContent = target.label;
+      closeProfileMenu();
       renderSidebarMenu();
       closeMobileSidebar();
       renderActivePage();
