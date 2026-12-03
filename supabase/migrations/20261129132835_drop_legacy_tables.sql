@@ -1,0 +1,1 @@
+drop table if exists public.transaction_items, public.transactions, public.stock_logs, public.commission_payouts, public.expenses, public.appointments, public.customers, public.barbers, public.services, public.products, public.branches, public.activity_logs, public.permissions, public.shop_settings, public.users cascade;

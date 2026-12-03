@@ -1561,7 +1561,7 @@
         shiftClose: function(t, payload) { return rpc('shift_close', { payload: payload }); },
         shiftUpdate: function(t, payload) { return rpc('shift_update', { payload: payload }); },
         shiftDelete: function(t, id) { return rpc('shift_delete', { p_id: id }); },
-        setShiftRequired: function(t, on) { return rpc('set_shift_required', { p_on: !!on }); },
+        shiftReport: function(t, id) { return rpc('shift_report', { p_id: id }); },
 
         saveExpense: function(t, payload) { return rpc('save_expense', { payload: payload }); },
         deleteExpense: function(t, id) { return rpc('delete_expense', { p_id: id }); },
@@ -2427,18 +2427,11 @@
       var me = APP_STATE.currentUser || {};
       return (APP_STATE.data.barbers || []).find(function(b) { return b.user_id && String(b.user_id) === String(me.id); }) || null;
     }
-    function shiftRequired() {
-      return String(((APP_STATE.data.settings || {}).shift_required) || 'true') !== 'false';
-    }
     function shiftsOf(barberId) {
       return (APP_STATE.data.barberShifts || []).filter(function(s) { return s.barber_id === barberId; });
     }
     function openShiftOf(barberId) {
       return shiftsOf(barberId).filter(function(s) { return !s.closed_at; }).pop() || null;
-    }
-    function hasShiftToday(barberId) {
-      var d = APP_STATE.data.serverDate || '';
-      return shiftsOf(barberId).some(function(s) { return String(s.shift_date) === d; });
     }
     function wibTime(iso) {
       if (!iso) return '-';
@@ -2478,23 +2471,143 @@
     function doShift(action, barberId) {
       var me = getMyStaffRow();
       var self = !barberId || (me && me.id === barberId);
-      var run = function() {
-        showLoading(action === 'open' ? 'Membuka shift...' : 'Menutup shift...');
-        (self ? getShiftLocation() : Promise.resolve({})).then(function(loc) {
-          var payload = { barber_id: self ? '' : barberId, lat: loc.lat, lng: loc.lng, acc: loc.acc };
-          google.script.run
-            .withSuccessHandler(function(r) { showToast('success', r.message); APP_STATE.payrollCache = null; refreshAllData(false); })
-            .withFailureHandler(handleServerError)
-            [action === 'open' ? 'shiftOpen' : 'shiftClose'](APP_STATE.authToken, payload);
-        });
+      var bid = self ? '' : barberId;
+      var isOpen = action === 'open';
+      var who = self ? '' : ' &middot; ' + escapeHtml(getBarberName(barberId));
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">' + (isOpen ? 'Buka Shift' : 'Tutup Shift') + who + '</h3>' +
+        '<div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">' +
+          (isOpen
+            ? 'Hitung uang tunai yang ada di laci kas ' + (self ? 'Anda' : 'barber ini') + ' sebelum mulai bekerja (termasuk uang kembalian). Isi 0 jika laci kosong.'
+            : 'Hitung semua uang fisik di laci kas ' + (self ? 'Anda' : 'barber ini') + ', lalu masukkan jumlahnya. Jumlah yang seharusnya baru ditampilkan setelah hitungan disimpan.') +
+        '</div>' +
+        '<form onsubmit="submitShift(event, \'' + action + '\', \'' + bid + '\')">' +
+          '<div class="form-group"><label class="form-label">' + (isOpen ? 'Modal awal laci kas (Rp)' : 'Uang fisik di laci kas (Rp)') + '</label>' +
+            '<input type="number" id="shCash" class="form-control" min="0" step="1" inputmode="numeric" required placeholder="Contoh: 200000" oninput="shiftCashPreview(this.value)">' +
+            '<div id="shCashPreview" style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="shNoteIn" class="form-control" maxlength="200"></div>' +
+          (isOpen ? '' : '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Setelah shift ditutup, ' + (self ? 'Anda' : 'barber ini') + ' tidak bisa lagi dicatat melayani sampai buka shift lagi.</div>') +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+          '<button type="submit" class="btn btn-primary">' + (isOpen ? 'Buka Shift' : 'Simpan & Tutup Shift') + '</button></div>' +
+        '</form>';
+      openModal(html);
+      setTimeout(function() { var el = document.getElementById('shCash'); if (el) el.focus(); }, 50);
+    }
+
+    function shiftCashPreview(v) {
+      var el = document.getElementById('shCashPreview');
+      if (el) el.textContent = v === '' ? '' : formatRupiah(v);
+    }
+
+    function submitShift(event, action, barberId) {
+      event.preventDefault();
+      var raw = document.getElementById('shCash').value;
+      var note = document.getElementById('shNoteIn').value;
+      if (raw === '' || isNaN(Number(raw)) || Number(raw) < 0) { showToast('warning', 'Isi jumlah uang di laci kas dengan benar.'); return; }
+      var isOpen = action === 'open';
+      closeModal();
+      showLoading(isOpen ? 'Membuka shift...' : 'Menutup shift...');
+      (!barberId ? getShiftLocation() : Promise.resolve({})).then(function(loc) {
+        var payload = { barber_id: barberId || '', lat: loc.lat, lng: loc.lng, acc: loc.acc, note: note };
+        payload[isOpen ? 'opening_cash' : 'closing_cash'] = Number(raw);
+        google.script.run
+          .withSuccessHandler(function(r) {
+            showToast('success', r.message);
+            APP_STATE.payrollCache = null;
+            refreshAllData(false);
+            if (!isOpen && r.id) openShiftReport(r.id, true);
+          })
+          .withFailureHandler(handleServerError)
+          [isOpen ? 'shiftOpen' : 'shiftClose'](APP_STATE.authToken, payload);
+      });
+    }
+
+    /* ---------- Laporan tutup shift ---------- */
+    APP_STATE.shiftReport = null;
+
+    function openShiftReport(id, quiet) {
+      if (!quiet) showLoading('Memuat laporan shift...');
+      google.script.run
+        .withSuccessHandler(function(r) { if (!quiet) hideLoading(); APP_STATE.shiftReport = r; openModal(shiftReportHtml(r)); })
+        .withFailureHandler(handleServerError)
+        .shiftReport(APP_STATE.authToken, id);
+    }
+
+    function shiftDiffLabel(d) {
+      d = Number(d || 0);
+      if (d === 0) return 'Pas';
+      return (d > 0 ? 'Lebih ' : 'Kurang ') + formatRupiah(Math.abs(d));
+    }
+
+    function shiftReportHtml(r) {
+      var line = function(a, b, strong) { return '<div class="pr-line' + (strong ? ' strong' : '') + '"><span>' + a + '</span><b>' + b + '</b></div>'; };
+      var hr = '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">';
+      var list = function(arr) {
+        return (arr || []).map(function(x) { return line(escapeHtml(x.name) + ' &times;' + Number(x.qty || 0), formatRupiah(x.amount)); }).join('');
       };
-      if (action === 'close' && typeof Swal !== 'undefined' && Swal.fire) {
-        var nm = self ? 'Anda' : getBarberName(barberId);
-        Swal.fire({ title: 'Tutup shift?', text: 'Shift ' + nm + ' akan ditutup sekarang. Tandanya sudah meninggalkan tempat kerja.', icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, tutup shift', cancelButtonText: 'Batal' })
-          .then(function(x) { if (x && x.isConfirmed) run(); });
-        return;
-      }
-      run();
+      var closed = !!r.closed_at;
+      var counted = r.closing_cash !== null && r.closing_cash !== undefined;
+      var diff = Number(r.cash_diff || 0);
+      var diffColor = diff === 0 ? 'var(--success, #1F9D55)' : 'var(--danger)';
+      var html =
+        '<div id="shiftReportBox">' +
+          '<div style="text-align:center;margin-bottom:12px;"><div style="font-weight:800;font-size:1.05rem;">' + escapeHtml(r.shop_name || 'BarberSync') + '</div>' +
+          '<div style="font-size:0.8rem;color:var(--text-muted);">Laporan ' + (closed ? 'Tutup' : 'Sementara') + ' Shift &middot; ' + escapeHtml(shortDate(r.shift_date)) + '</div></div>' +
+          line('Nama', escapeHtml(r.barber_name || '-')) +
+          (r.branch_id ? line('Cabang', escapeHtml(getBranchName(r.branch_id))) : '') +
+          line('Jam kerja', wibTime(r.opened_at) + ' &ndash; ' + (closed ? wibTime(r.closed_at) : 'bertugas') + ' (' + durText(r.duration_minutes) + ')') +
+          hr +
+          line('Jumlah transaksi', Number(r.trx_count || 0)) +
+          (r.by_method || []).map(function(m) { return line(escapeHtml(m.method) + ' (' + m.count + ')', formatRupiah(m.amount)); }).join('') +
+          line('Total pendapatan', formatRupiah(r.total), true) +
+          line('Komisi', formatRupiah(r.commission)) +
+          ((r.services || []).length ? hr + '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LAYANAN</div>' + list(r.services) : '') +
+          ((r.products || []).length ? hr + '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">PRODUK</div>' + list(r.products) : '') +
+          hr +
+          '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LACI KAS (TUNAI)</div>' +
+          line('Modal awal', r.opening_cash === null || r.opening_cash === undefined ? '-' : formatRupiah(r.opening_cash)) +
+          line('Penjualan tunai', formatRupiah(r.cash_sales)) +
+          line('Seharusnya di laci', formatRupiah(r.expected_cash), true) +
+          (counted
+            ? line('Uang fisik dihitung', formatRupiah(r.closing_cash), true) +
+              '<div class="pr-line strong" style="color:' + diffColor + ';"><span>Selisih</span><b>' + shiftDiffLabel(diff) + '</b></div>'
+            : '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">' + (closed ? 'Uang fisik tidak dihitung (shift ditutup otomatis/dikoreksi).' : 'Shift masih berjalan.') + '</div>') +
+          (r.close_note ? '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:6px;">Catatan: ' + escapeHtml(r.close_note) + '</div>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-secondary" onclick="closeModal()">Tutup</button>' +
+          '<a class="btn btn-soft" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shiftReportText(r)) + '">Kirim WhatsApp</a>' +
+          '<button type="button" class="btn btn-primary" onclick="printShiftReport()">Cetak</button>' +
+        '</div>';
+      return html;
+    }
+
+    function shiftReportText(r) {
+      var L = function(a, b) { return a + ': ' + b; };
+      var t = ['*LAPORAN ' + (r.closed_at ? 'TUTUP' : 'SEMENTARA') + ' SHIFT - ' + (r.shop_name || 'BarberSync') + '*',
+        L('Tanggal', shortDate(r.shift_date)), L('Nama', r.barber_name || '-'),
+        L('Jam', wibTime(r.opened_at) + ' - ' + (r.closed_at ? wibTime(r.closed_at) : 'bertugas') + ' (' + durText(r.duration_minutes) + ')'), '',
+        L('Transaksi', Number(r.trx_count || 0))];
+      (r.by_method || []).forEach(function(m) { t.push(L(m.method + ' (' + m.count + ')', formatRupiah(m.amount))); });
+      t.push(L('*Total pendapatan*', formatRupiah(r.total)), L('Komisi', formatRupiah(r.commission)), '', '*Laci kas (tunai)*',
+        L('Modal awal', r.opening_cash == null ? '-' : formatRupiah(r.opening_cash)), L('Penjualan tunai', formatRupiah(r.cash_sales)),
+        L('Seharusnya', formatRupiah(r.expected_cash)));
+      if (r.closing_cash != null) t.push(L('Dihitung', formatRupiah(r.closing_cash)), L('*Selisih*', shiftDiffLabel(r.cash_diff)));
+      if (r.close_note) t.push('Catatan: ' + r.close_note);
+      return t.join('\n');
+    }
+
+    function printShiftReport() {
+      var box = document.getElementById('shiftReportBox');
+      if (!box) return;
+      var w = window.open('', '_blank');
+      if (!w) { showToast('warning', 'Pop-up diblokir browser. Izinkan pop-up untuk mencetak.'); return; }
+      w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Laporan Shift</title><style>' +
+        'body{font-family:Arial,sans-serif;max-width:420px;margin:24px auto;color:#111;font-size:14px}' +
+        '.pr-line{display:flex;justify-content:space-between;gap:12px;padding:4px 0}.pr-line.strong{font-weight:700;font-size:15px}' +
+        'hr{border:none;border-top:1px dashed #999}</style></head><body>' + box.innerHTML +
+        '<script>window.onload=function(){window.print();}<\/script></body></html>');
+      w.document.close();
     }
 
     function myShiftCardHtml(compact) {
@@ -2507,40 +2620,42 @@
       if (open) {
         return '<div class="shift-card on">' +
           '<div class="shift-ic"><i data-lucide="clock"></i></div>' +
-          '<div class="shift-tx"><b>Sedang bertugas</b><span>Buka shift ' + wibTime(open.opened_at) + ' WIB &middot; ' + durText(liveMinutes(open)) + '</span></div>' +
+          '<div class="shift-tx"><b>Sedang bertugas</b><span>Buka shift ' + wibTime(open.opened_at) + ' WIB &middot; ' + durText(liveMinutes(open)) + (open.opening_cash != null ? ' &middot; modal ' + formatRupiah(open.opening_cash) : '') + '</span></div>' +
           '<button type="button" class="btn btn-sm shift-btn-close" onclick="doShift(\'close\')"><i data-lucide="log-out" style="width:14px;height:14px;"></i> Tutup Shift</button>' +
         '</div>';
       }
       return '<div class="shift-card' + (todays.length ? ' done' : ' off') + '">' +
         '<div class="shift-ic"><i data-lucide="' + (todays.length ? 'check-circle' : 'alarm-clock') + '"></i></div>' +
         '<div class="shift-tx"><b>' + (todays.length ? 'Shift hari ini selesai' : 'Belum buka shift') + '</b><span>' +
-          (todays.length ? 'Total ' + durText(todayMin) + ' hari ini' : (shiftRequired() ? 'Wajib buka shift saat tiba di tempat kerja' : 'Buka shift saat tiba di tempat kerja')) + '</span></div>' +
+          (todays.length ? 'Total ' + durText(todayMin) + ' hari ini' : 'Wajib buka shift & isi modal laci kas sebelum melayani') + '</span></div>' +
         '<button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')"><i data-lucide="log-in" style="width:14px;height:14px;"></i> Buka Shift</button>' +
       '</div>';
     }
 
     function setShiftDate(v) { APP_STATE.shiftDate = v || ''; renderActivePage(); }
 
-    function toggleShiftRequired(on) {
-      showLoading('Menyimpan...');
-      google.script.run
-        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
-        .withFailureHandler(function(e) { handleServerError(e); renderActivePage(); })
-        .setShiftRequired(APP_STATE.authToken, !!on);
-    }
-
     function shiftRowHtml(s, canManage) {
       var me = APP_STATE.currentUser || {};
       var flags = (s.forgot_close ? '<span class="badge badge-red">Lupa tutup</span>' : '') + (s.edited ? '<span class="badge badge-gray">Dikoreksi</span>' : '');
       var locs = mapLink(s.open_lat, s.open_lng, 'Lokasi buka') + mapLink(s.close_lat, s.close_lng, 'Lokasi tutup');
+      var cash = '';
+      if (s.opening_cash != null) cash += '<span class="badge badge-gray">Modal ' + formatRupiah(s.opening_cash) + '</span>';
+      if (s.closing_cash != null) {
+        var d = Number(s.cash_diff || 0);
+        cash += '<span class="badge badge-gray">Laci ' + formatRupiah(s.closing_cash) + '</span>' +
+          '<span class="badge ' + (d === 0 ? 'badge-green' : 'badge-red') + '">' + shiftDiffLabel(d) + '</span>';
+      }
+      var canReport = s.closed_at || canManage;
       return '<div class="shift-row">' +
         '<div class="shift-times"><b>' + wibTime(s.opened_at) + ' &ndash; ' + (s.closed_at ? wibTime(s.closed_at) : '<span style="color:var(--primary);">bertugas</span>') + '</b>' +
           '<span>' + durText(liveMinutes(s)) + (liveMinutes(s) >= 480 ? ' &middot; ≥ 8 jam' : '') + '</span></div>' +
-        '<div class="shift-meta">' + flags + locs + '</div>' +
-        (canManage ? '<div class="shift-acts">' +
+        '<div class="shift-meta">' + flags + cash + locs + '</div>' +
+        '<div class="shift-acts">' +
+          (canReport ? '<button type="button" class="btn btn-soft btn-sm" onclick="openShiftReport(\'' + s.id + '\')">Laporan</button>' : '') +
+        (canManage ? 
           '<button type="button" class="btn btn-secondary btn-sm" onclick="openShiftEdit(\'' + s.id + '\')">Koreksi</button>' +
-          (me.role === 'owner' ? '<button type="button" class="btn btn-danger btn-sm" style="width:32px;padding:0;" onclick="deleteShift(\'' + s.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' : '') +
-        '</div>' : '') +
+          (me.role === 'owner' ? '<button type="button" class="btn btn-danger btn-sm" style="width:32px;padding:0;" onclick="deleteShift(\'' + s.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' : '') : '') +
+        '</div>' +
       '</div>';
     }
 
@@ -2582,9 +2697,7 @@
           '<div class="card" style="margin:16px 0;">' +
             '<div class="pr-head"><div><div class="pr-eyebrow">Papan shift</div><div class="pr-month">' + escapeHtml(shortDate(day)) + (day === today ? ' (hari ini)' : '') + '</div></div>' +
               '<input type="date" class="form-control" style="width:auto;min-height:42px;" value="' + day + '" max="' + today + '" onchange="setShiftDate(this.value)"></div>' +
-            (me.role === 'owner'
-              ? '<label class="pr-check" style="margin-top:12px;"><input type="checkbox" ' + (shiftRequired() ? 'checked' : '') + ' onchange="toggleShiftRequired(this.checked)"><span>Wajib buka shift: layanan barber hanya bisa dicatat di Kasir jika barber sudah buka shift hari itu</span></label>'
-              : '') +
+            '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Semua staf wajib buka shift (dengan modal laci kas) sebelum melayani atau menerima pembayaran, dan tutup shift (hitung uang laci) saat pulang.</div>' +
           '</div>' +
           '<div class="kpi-grid trx-kpi">' +
             '<div class="card kpi-card dark"><div class="kpi-label">Bertugas</div><div class="kpi-val">' + onDuty + '</div></div>' +
@@ -3025,7 +3138,7 @@
           var opts = '<option value="">-- Pilih Barber Wajib --</option>' +
             APP_STATE.data.barbers.map(function(b) {
               var sel = String(c.barber_id) === String(b.id) ? 'selected' : '';
-              var noShift = shiftRequired() && !hasShiftToday(b.id);
+              var noShift = !openShiftOf(b.id);
               return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + (noShift ? ' (belum buka shift)' : '') + '</option>';
             }).join('');
           barberSelect =
@@ -3215,7 +3328,8 @@
                 '<div style="display:flex;justify-content:space-between;font-size:0.875rem;font-weight:700;margin-top:6px;"><span>Kembalian</span><span>' + formatRupiah(changeAmount) + '</span></div>' : '') +
             '</div>' +
 
-            '<button type="button" class="btn btn-primary btn-block" onclick="checkoutPos()">' +
+            posShiftGateHtml() +
+            '<button type="button" class="btn btn-primary btn-block" onclick="checkoutPos()"' + (posShiftBlock() ? ' disabled style="opacity:.55;cursor:not-allowed;"' : '') + '>' +
               '<i data-lucide="check-circle" style="width:18px;height:18px;"></i> Proses Pembayaran' +
             '</button>' +
           '</div>' +
@@ -3595,7 +3709,30 @@
       }
     }
 
+    /* Yang memproses pembayaran wajib terdaftar sebagai staf & sedang buka shift */
+    function posShiftBlock() {
+      var me = getMyStaffRow();
+      if (!me) return 'nostaff';
+      if (!openShiftOf(me.id)) return 'noshift';
+      return '';
+    }
+    function posShiftGateHtml() {
+      var b = posShiftBlock();
+      if (!b) return '';
+      return '<div style="background:#FDECEC;border:1px solid #F5C2C2;color:#9B1C1C;border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:12px;font-size:0.82rem;">' +
+        (b === 'nostaff'
+          ? '<b>Akun Anda belum terdaftar sebagai staf.</b> Daftarkan akun ini di menu Data Barber (misalnya sebagai Kasir), lalu buka shift untuk bisa menerima pembayaran.'
+          : '<b>Anda belum buka shift.</b> Buka shift dan isi modal awal laci kas untuk bisa menerima pembayaran.' +
+            '<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')">Buka Shift Sekarang</button></div>') +
+      '</div>';
+    }
+
     function checkoutPos() {
+      var gate = posShiftBlock();
+      if (gate) {
+        showToast('warning', gate === 'nostaff' ? 'Akun Anda belum terdaftar sebagai staf.' : 'Buka shift dulu sebelum menerima pembayaran.');
+        return;
+      }
       var pos = APP_STATE.pos;
       if (pos.cart.length === 0) {
         showToast('warning', 'Keranjang masih kosong.');

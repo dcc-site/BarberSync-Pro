@@ -2,7 +2,6 @@
 -- Booking: pembatas spam per pengunjung + jam booking manual wajib sesuai slot
 -- =========================================================================
 
--- 1) Log booking online per IP (hanya bisa dibaca/ditulis lewat fungsi SECURITY DEFINER)
 create table if not exists public.booking_rate_log (
   id bigserial primary key,
   ip text not null,
@@ -15,7 +14,6 @@ alter table public.booking_rate_log enable row level security;
 revoke all on public.booking_rate_log from anon, authenticated;
 revoke all on sequence public.booking_rate_log_id_seq from anon, authenticated;
 
--- IP pengunjung dari header Cloudflare (tidak bisa dipalsukan klien), cadangan x-forwarded-for
 create or replace function public.request_client_ip()
 returns text
 language sql
@@ -29,9 +27,6 @@ as $$
 $$;
 revoke all on function public.request_client_ip() from public, anon, authenticated;
 
--- 2) Jendela kerja barber kini juga memperhitungkan Slot Booking per tanggal
---    (sebelumnya hanya jadwal mingguan, sehingga slot tanggal khusus tidak muncul
---    di halaman booking bila hari itu biasanya libur).
 create or replace function public.barber_window(p_barber text, p_date date, out ws integer, out we integer, out working boolean)
 returns record
 language plpgsql
@@ -59,7 +54,6 @@ begin
   end if;
 end $function$;
 
--- 3) Booking online: batas per IP menggantikan batas global 40/jam
 create or replace function public.public_create_booking(payload jsonb)
 returns jsonb
 language plpgsql
@@ -128,8 +122,6 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('bs_appointment'));
 
-  -- Pembatas spam: per pengunjung (IP), bukan global, agar satu orang
-  -- tidak bisa menutup booking online untuk semua pelanggan.
   delete from booking_rate_log where created_at < now() - interval '2 days';
   if v_ip is not null then
     select count(*) into v_cnt from booking_rate_log where ip = v_ip and created_at >= now() - interval '1 hour';
@@ -141,7 +133,6 @@ begin
       raise exception 'Batas booking harian dari perangkat ini tercapai. Silakan hubungi barbershop.';
     end if;
   end if;
-  -- Pengaman terakhir terhadap serangan besar dari banyak perangkat sekaligus.
   select count(*) into v_cnt from booking_rate_log where created_at >= now() - interval '1 hour';
   if v_cnt >= 300 then
     raise exception 'Terlalu banyak permintaan saat ini. Silakan coba lagi nanti.';
@@ -181,7 +172,6 @@ begin
     'message', 'Booking berhasil dikirim. Barbershop akan mengonfirmasi lewat WhatsApp.');
 end $function$;
 
--- 4) Booking manual oleh staf: jam wajib sesuai slot jadwal barber
 create or replace function public.save_appointment(payload jsonb)
 returns jsonb
 language plpgsql
@@ -211,8 +201,6 @@ begin
     if not found then raise exception 'Data jadwal tidak ditemukan.'; end if;
   end if;
 
-  -- Jam booking harus jatuh tepat di slot jadwal barber (dicek untuk booking baru
-  -- atau bila barber/tanggal/jam diubah, agar data lama tetap bisa disunting).
   if v_type = 'booking'
      and (v_id is null or v_old.barber_id is distinct from payload->>'barber_id'
           or v_old.appointment_date is distinct from v_date or v_old.appointment_time is distinct from v_time)
