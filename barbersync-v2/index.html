@@ -3269,7 +3269,7 @@
                   '<option value="fixed" ' + (pos.discountType === 'fixed' ? 'selected' : '') + '>Rp</option>' +
                   '<option value="percent" ' + (pos.discountType === 'percent' ? 'selected' : '') + '>%</option>' +
                 '</select>' +
-                '<input type="number" id="posDiscInput" min="0" inputmode="numeric" class="form-control" value="' + pos.discountValue + '" oninput="setPosDiscountValue(this.value)">' +
+                '<input type="number" id="posDiscInput" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (Number(pos.discountValue) ? pos.discountValue : '') + '" oninput="setPosDiscountValue(this.value)">' +
               '</div>' +
             '</div>' +
 
