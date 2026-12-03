@@ -1562,6 +1562,7 @@
         shiftUpdate: function(t, payload) { return rpc('shift_update', { payload: payload }); },
         shiftDelete: function(t, id) { return rpc('shift_delete', { p_id: id }); },
         shiftReport: function(t, id) { return rpc('shift_report', { p_id: id }); },
+        shiftPendingTips: function(t, barberId) { return rpc('shift_pending_tips', { p_barber: barberId || null }); },
 
         saveExpense: function(t, payload) { return rpc('save_expense', { payload: payload }); },
         deleteExpense: function(t, id) { return rpc('delete_expense', { p_id: id }); },
@@ -1649,6 +1650,8 @@
         linkedAppointmentId: '',
         paymentMethod: 'Tunai',
         cashReceived: 0,
+        tipAmount: 0,
+        tipBarberId: '',
         discountType: 'fixed',
         discountValue: 0,
         searchQuery: '',
@@ -2481,8 +2484,9 @@
             ? 'Hitung uang tunai yang ada di laci kas ' + (self ? 'Anda' : 'barber ini') + ' sebelum mulai bekerja (termasuk uang kembalian). Isi 0 jika laci kosong.'
             : 'Hitung semua uang fisik di laci kas ' + (self ? 'Anda' : 'barber ini') + ', lalu masukkan jumlahnya. Jumlah yang seharusnya baru ditampilkan setelah hitungan disimpan.') +
         '</div>' +
+        (isOpen ? '' : '<div id="shTipInfo" style="display:none;background:#E8F6EE;border:1px solid #B5E0C7;color:#1F5E3B;border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:12px;font-size:0.84rem;"></div>') +
         '<form onsubmit="submitShift(event, \'' + action + '\', \'' + bid + '\')">' +
-          '<div class="form-group"><label class="form-label">' + (isOpen ? 'Modal awal laci kas (Rp)' : 'Uang fisik di laci kas (Rp)') + '</label>' +
+          '<div class="form-group"><label class="form-label">' + (isOpen ? 'Modal awal laci kas (Rp)' : 'Uang fisik di laci kas (Rp)' + ' &ndash; setelah tip diambil') + '</label>' +
             '<input type="number" id="shCash" class="form-control" min="0" step="1" inputmode="numeric" required placeholder="Contoh: 200000" oninput="shiftCashPreview(this.value)">' +
             '<div id="shCashPreview" style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
           '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="shNoteIn" class="form-control" maxlength="200"></div>' +
@@ -2492,6 +2496,18 @@
         '</form>';
       openModal(html);
       setTimeout(function() { var el = document.getElementById('shCash'); if (el) el.focus(); }, 50);
+      if (!isOpen) {
+        google.script.run
+          .withSuccessHandler(function(t) {
+            var box = document.getElementById('shTipInfo');
+            if (!box || !t || !(Number(t.tips_total) > 0)) return;
+            box.innerHTML = '<b>Ambil dulu uang tip ' + formatRupiah(t.tips_total) + '</b> (' + Number(t.tips_count) + ' transaksi) dari laci untuk ' + (self ? 'Anda' : escapeHtml(getBarberName(barberId))) +
+              '. Jika uang di laci tidak cukup, ambil semuanya; kekurangannya tercatat di laporan untuk dibayar Owner. Setelah itu hitung sisa uang di laci.';
+            box.style.display = 'block';
+          })
+          .withFailureHandler(function() {})
+          .shiftPendingTips(APP_STATE.authToken, bid);
+      }
     }
 
     function shiftCashPreview(v) {
@@ -2560,6 +2576,7 @@
           line('Jumlah transaksi', Number(r.trx_count || 0)) +
           (r.by_method || []).map(function(m) { return line(escapeHtml(m.method) + ' (' + m.count + ')', formatRupiah(m.amount)); }).join('') +
           line('Total pendapatan', formatRupiah(r.total), true) +
+          (Number(r.tips_total) > 0 ? line('Tip diterima (' + Number(r.tips_count) + ')', formatRupiah(r.tips_total)) : '') +
           line('Komisi', formatRupiah(r.commission)) +
           ((r.services || []).length ? hr + '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LAYANAN</div>' + list(r.services) : '') +
           ((r.products || []).length ? hr + '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">PRODUK</div>' + list(r.products) : '') +
@@ -2567,7 +2584,11 @@
           '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LACI KAS (TUNAI)</div>' +
           line('Modal awal', r.opening_cash === null || r.opening_cash === undefined ? '-' : formatRupiah(r.opening_cash)) +
           line('Penjualan tunai', formatRupiah(r.cash_sales)) +
+          (Number(r.tips_cash) > 0 ? line('Tip tunai masuk laci', formatRupiah(r.tips_cash)) : '') +
+          (Number(r.tips_total) > 0 ? line('Tip diambil barber', '-' + formatRupiah(r.tips_total)) : '') +
           line('Seharusnya di laci', formatRupiah(r.expected_cash), true) +
+          (Number(r.tips_unpaid) > 0 ? '<div class="pr-line strong" style="color:#B7791F;"><span>Tip belum terbayar (uang laci kurang)</span><b>' + formatRupiah(r.tips_unpaid) + '</b></div>' +
+            '<div style="font-size:0.74rem;color:var(--text-muted);">Bayarkan kekurangan tip ini dari kas toko.</div>' : '') +
           (counted
             ? line('Uang fisik dihitung', formatRupiah(r.closing_cash), true) +
               '<div class="pr-line strong" style="color:' + diffColor + ';"><span>Selisih</span><b>' + shiftDiffLabel(diff) + '</b></div>'
@@ -2589,9 +2610,14 @@
         L('Jam', wibTime(r.opened_at) + ' - ' + (r.closed_at ? wibTime(r.closed_at) : 'bertugas') + ' (' + durText(r.duration_minutes) + ')'), '',
         L('Transaksi', Number(r.trx_count || 0))];
       (r.by_method || []).forEach(function(m) { t.push(L(m.method + ' (' + m.count + ')', formatRupiah(m.amount))); });
-      t.push(L('*Total pendapatan*', formatRupiah(r.total)), L('Komisi', formatRupiah(r.commission)), '', '*Laci kas (tunai)*',
-        L('Modal awal', r.opening_cash == null ? '-' : formatRupiah(r.opening_cash)), L('Penjualan tunai', formatRupiah(r.cash_sales)),
-        L('Seharusnya', formatRupiah(r.expected_cash)));
+      t.push(L('*Total pendapatan*', formatRupiah(r.total)), L('Komisi', formatRupiah(r.commission)));
+      if (Number(r.tips_total) > 0) t.push(L('Tip diterima', formatRupiah(r.tips_total)));
+      t.push('', '*Laci kas (tunai)*',
+        L('Modal awal', r.opening_cash == null ? '-' : formatRupiah(r.opening_cash)), L('Penjualan tunai', formatRupiah(r.cash_sales)));
+      if (Number(r.tips_cash) > 0) t.push(L('Tip tunai masuk laci', formatRupiah(r.tips_cash)));
+      if (Number(r.tips_total) > 0) t.push(L('Tip diambil barber', '-' + formatRupiah(r.tips_total)));
+      t.push(L('Seharusnya', formatRupiah(r.expected_cash)));
+      if (Number(r.tips_unpaid) > 0) t.push(L('*Tip belum terbayar (laci kurang)*', formatRupiah(r.tips_unpaid)));
       if (r.closing_cash != null) t.push(L('Dihitung', formatRupiah(r.closing_cash)), L('*Selisih*', shiftDiffLabel(r.cash_diff)));
       if (r.close_note) t.push('Catatan: ' + r.close_note);
       return t.join('\n');
@@ -3186,7 +3212,10 @@
       var redeemNominal = Number(pos.redeemPointsRp || 0);
       if (orderDiscountNominal + redeemNominal > subtotal) orderDiscountNominal = Math.max(0, subtotal - redeemNominal);
       var grandTotal = Math.max(0, subtotal - orderDiscountNominal - redeemNominal);
-      var changeAmount = pos.paymentMethod === 'Tunai' ? Math.max(0, Number(pos.cashReceived || 0) - grandTotal) : 0;
+      var tipBarbers = posTipBarbers();
+      var tipAmount = tipBarbers.length ? Number(pos.tipAmount || 0) : 0;
+      var payTotal = grandTotal + tipAmount;
+      var changeAmount = pos.paymentMethod === 'Tunai' ? Math.max(0, Number(pos.cashReceived || 0) - payTotal) : 0;
 
       var customerOptions = '<option value="">Pelanggan Umum (Walk-in)</option>' +
         APP_STATE.data.customers.map(function(c) {
@@ -3283,12 +3312,26 @@
               '</select>' +
             '</div>' +
 
+            (tipBarbers.length ?
+              '<div class="form-group">' +
+                '<label class="form-label">Tip untuk Barber (opsional)</label>' +
+                '<div style="display:flex;gap:8px;">' +
+                  (tipBarbers.length > 1
+                    ? '<select class="form-control" style="max-width:45%;" onchange="setPosTipBarber(this.value)">' +
+                        tipBarbers.map(function(id) { return '<option value="' + id + '"' + (id === posTipBarberId() ? ' selected' : '') + '>' + escapeHtml(getBarberName(id)) + '</option>'; }).join('') +
+                      '</select>'
+                    : '') +
+                  '<input type="number" id="posTipInput" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (tipAmount || '') + '" oninput="setPosTip(this.value)">' +
+                '</div>' +
+                '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Kelebihan bayar dari pelanggan untuk ' + (tipBarbers.length > 1 ? 'barber terpilih' : escapeHtml(getBarberName(tipBarbers[0]))) + '. Tidak masuk omzet; diambil tunai dari laci saat tutup shift.</div>' +
+              '</div>' : '') +
+
             (pos.paymentMethod === 'Tunai' ?
               '<div class="form-group">' +
                 '<label class="form-label">Uang Tunai Diterima (Rp)</label>' +
                 '<input type="number" id="posCashInput" min="0" inputmode="numeric" class="form-control" value="' + (pos.cashReceived || '') + '" placeholder="Masukkan nominal tunai..." oninput="setPosCashReceived(this.value, true)">' +
                 '<div id="posCashQuick" style="display:flex;gap:6px;margin-top:8px;">' +
-                  '<button type="button" class="btn ' + (grandTotal > 0 && Number(pos.cashReceived) === grandTotal ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(' + grandTotal + ')">Uang Pas</button>' +
+                  '<button type="button" class="btn ' + (payTotal > 0 && Number(pos.cashReceived) === payTotal ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(' + payTotal + ')">Uang Pas</button>' +
                   '<button type="button" class="btn ' + (Number(pos.cashReceived) === 50000 ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(50000)">50.000</button>' +
                   '<button type="button" class="btn ' + (Number(pos.cashReceived) === 100000 ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(100000)">100.000</button>' +
                 '</div>' +
@@ -3325,6 +3368,9 @@
               (Number(pos.redeemPointsRp || 0) > 0 ? '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;color:#B7791F;"><span>Tukar Poin Loyalitas</span><span>-' + formatRupiah(pos.redeemPointsRp) + '</span></div>' : '') +
               '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:6px;color:var(--danger);"><span>Diskon Total</span><span>-' + formatRupiah(orderDiscountNominal) + '</span></div>' +
               '<div style="display:flex;justify-content:space-between;font-size:1.15rem;font-weight:800;color:var(--primary);border-top:1px dashed var(--border);padding-top:6px;"><span>Total Bayar</span><span>' + formatRupiah(grandTotal) + '</span></div>' +
+              (tipAmount > 0 ?
+                '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-top:6px;color:#1F7A4D;"><span>Tip untuk ' + escapeHtml(getBarberName(posTipBarberId())) + '</span><span>+' + formatRupiah(tipAmount) + '</span></div>' +
+                '<div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;"><span>Dibayar pelanggan</span><span>' + formatRupiah(payTotal) + '</span></div>' : '') +
               (pos.paymentMethod === 'Tunai' ?
                 '<div style="display:flex;justify-content:space-between;font-size:0.875rem;font-weight:700;margin-top:6px;"><span>Kembalian</span><span>' + formatRupiah(changeAmount) + '</span></div>' : '') +
             '</div>' +
@@ -3363,6 +3409,27 @@
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
     var POS_TOTAL_PARTS = ['posSummary', 'posCashQuick', 'posMobileTotal'];
+
+    /* Tip: hanya untuk barber yang melayani layanan di keranjang */
+    function posTipBarbers() {
+      var ids = [];
+      (APP_STATE.pos.cart || []).forEach(function(c) {
+        if (c.item_type === 'service' && c.barber_id && ids.indexOf(String(c.barber_id)) === -1) ids.push(String(c.barber_id));
+      });
+      return ids;
+    }
+    function posTipBarberId() {
+      var ids = posTipBarbers();
+      return ids.indexOf(String(APP_STATE.pos.tipBarberId)) !== -1 ? String(APP_STATE.pos.tipBarberId) : (ids[0] || '');
+    }
+    function setPosTip(val) {
+      APP_STATE.pos.tipAmount = Math.max(0, Math.round(Number(val || 0)));
+      patchPosPage(POS_TOTAL_PARTS);
+    }
+    function setPosTipBarber(id) {
+      APP_STATE.pos.tipBarberId = id;
+      patchPosPage(POS_TOTAL_PARTS);
+    }
 
     function quickAddService(id) {
       navigateTo('pos');
@@ -3519,6 +3586,8 @@
       APP_STATE.pos.cart = [];
       APP_STATE.pos.discountValue = 0;
       APP_STATE.pos.cashReceived = 0;
+      APP_STATE.pos.tipAmount = 0;
+      APP_STATE.pos.tipBarberId = '';
       APP_STATE.pos.redeemPointsRp = 0;
       APP_STATE.pos.defaultShiftBarberId = '';
       APP_STATE.pos.linkedAppointmentId = '';
@@ -3765,8 +3834,9 @@
       if (orderDisc + redeemRp > subtotal) orderDisc = Math.max(0, subtotal - redeemRp);
       var total = Math.max(0, subtotal - orderDisc - redeemRp);
 
-      if (pos.paymentMethod === 'Tunai' && Number(pos.cashReceived || 0) < total) {
-        Swal.fire({ icon: 'warning', title: 'Uang Tunai Kurang', text: 'Nominal tunai diterima kurang dari total tagihan (' + formatRupiah(total) + ').', confirmButtonColor: '#1D4FCB' });
+      var tip = posTipBarbers().length ? Number(pos.tipAmount || 0) : 0;
+      if (pos.paymentMethod === 'Tunai' && Number(pos.cashReceived || 0) < total + tip) {
+        Swal.fire({ icon: 'warning', title: 'Uang Tunai Kurang', text: 'Nominal tunai diterima kurang dari total tagihan' + (tip ? ' + tip' : '') + ' (' + formatRupiah(total + tip) + ').', confirmButtonColor: '#1D4FCB' });
         return;
       }
 
@@ -3793,7 +3863,9 @@
         discount_total: orderDisc + redeemRp,
         redeem_points_rp: redeemRp,
         payment_method: pos.paymentMethod,
-        cash_received: pos.paymentMethod === 'Tunai' ? Number(pos.cashReceived || 0) : total
+        cash_received: pos.paymentMethod === 'Tunai' ? Number(pos.cashReceived || 0) : total + tip,
+        tip_amount: tip,
+        tip_barber_id: tip ? posTipBarberId() : ''
       };
 
       showLoading('Memproses transaksi...');
@@ -3935,6 +4007,7 @@
         items.map(function(it) { return '- ' + it.item_name + ' (x' + it.qty + '): ' + formatRupiah(it.subtotal); }).join('\n') + '\n' +
         '------------------------\n' +
         '*Total: ' + formatRupiah(trx.total) + '* (' + trx.payment_method + ')\n' +
+        (Number(trx.tip_amount) > 0 ? 'Tip barber: ' + formatRupiah(trx.tip_amount) + ' - terima kasih!\n' : '') +
         (settings.receipt_footer || 'Terima kasih!');
       var waUrl = 'https://wa.me/' + custPhone + '?text=' + encodeURIComponent(waText);
 
@@ -3956,6 +4029,7 @@
             '<div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>' + formatRupiah(trx.subtotal) + '</span></div>' +
             (Number(trx.discount_total) > 0 ? '<div style="display:flex;justify-content:space-between;"><span>Diskon</span><span>-' + formatRupiah(trx.discount_total) + '</span></div>' : '') +
             '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:1rem;margin-top:4px;"><span>TOTAL</span><span>' + formatRupiah(trx.total) + '</span></div>' +
+            (Number(trx.tip_amount) > 0 ? '<div style="display:flex;justify-content:space-between;"><span>Tip barber (' + escapeHtml(getBarberName(trx.tip_barber_id)) + ')</span><span>' + formatRupiah(trx.tip_amount) + '</span></div>' : '') +
             '<div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Bayar (' + escapeHtml(trx.payment_method) + ')</span><span>' + formatRupiah(trx.cash_received) + '</span></div>' +
             '<div style="display:flex;justify-content:space-between;"><span>Kembali</span><span>' + formatRupiah(trx.change_amount) + '</span></div>' +
           '</div>' +
