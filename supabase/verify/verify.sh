@@ -40,3 +40,16 @@ done
 echo "Semua migrasi ($(ls "$MIGRATIONS"/*.sql | wc -l)) berhasil dijalankan."
 echo
 "${PSQL[@]}" -d verify -At -F '  ' -f "$HERE/fingerprint.sql"
+
+# Tes skenario (supabase/tests/*.sql). Tiap file dijalankan di dalam transaksi
+# yang dibatalkan di akhir, sehingga data uji tidak tersisa.
+TESTS="$HERE/../tests"
+if ls "$TESTS"/*.sql >/dev/null 2>&1; then
+  echo
+  for t in "$TESTS"/*.sql; do
+    if ! { echo "begin;"; cat "$t"; echo "rollback;"; } | PGOPTIONS="-c client_min_messages=notice" "${PSQL[@]}" -d verify 2>&1 | sed 's/^psql:[^ ]* NOTICE:  /  /'; then
+      echo "TES GAGAL: $(basename "$t")" >&2
+      exit 1
+    fi
+  done
+fi
