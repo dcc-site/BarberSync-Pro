@@ -3183,8 +3183,9 @@
       } else {
         orderDiscountNominal = Number(pos.discountValue || 0);
       }
-      if (orderDiscountNominal > subtotal) orderDiscountNominal = subtotal;
-      var grandTotal = Math.max(0, subtotal - orderDiscountNominal);
+      var redeemNominal = Number(pos.redeemPointsRp || 0);
+      if (orderDiscountNominal + redeemNominal > subtotal) orderDiscountNominal = Math.max(0, subtotal - redeemNominal);
+      var grandTotal = Math.max(0, subtotal - orderDiscountNominal - redeemNominal);
       var changeAmount = pos.paymentMethod === 'Tunai' ? Math.max(0, Number(pos.cashReceived || 0) - grandTotal) : 0;
 
       var customerOptions = '<option value="">Pelanggan Umum (Walk-in)</option>' +
@@ -3241,7 +3242,7 @@
                 '</div>' +
                 '<label class="pos-search"><i data-lucide="search"></i><input type="text" class="form-control" placeholder="Cari layanan / produk / SKU..." value="' + escapeHtml(pos.searchQuery) + '" oninput="setPosSearch(this.value)"></label>' +
               '</div>' +
-              '<div class="pos-catalog-grid">' + catalogHtml + '</div>' +
+              '<div class="pos-catalog-grid" id="posCatalog">' + catalogHtml + '</div>' +
             '</div>' +
 
             '<button type="button" class="btn btn-soft btn-block" style="margin-bottom:16px;" onclick="navigateTo(\'transactions\')"><i data-lucide="receipt-text" style="width:16px;height:16px;"></i> Lihat Riwayat Transaksi</button>' +
@@ -3268,7 +3269,7 @@
                   '<option value="fixed" ' + (pos.discountType === 'fixed' ? 'selected' : '') + '>Rp</option>' +
                   '<option value="percent" ' + (pos.discountType === 'percent' ? 'selected' : '') + '>%</option>' +
                 '</select>' +
-                '<input type="number" min="0" class="form-control" value="' + pos.discountValue + '" oninput="setPosDiscountValue(this.value)">' +
+                '<input type="number" id="posDiscInput" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (Number(pos.discountValue) ? pos.discountValue : '') + '" oninput="setPosDiscountValue(this.value)">' +
               '</div>' +
             '</div>' +
 
@@ -3285,8 +3286,8 @@
             (pos.paymentMethod === 'Tunai' ?
               '<div class="form-group">' +
                 '<label class="form-label">Uang Tunai Diterima (Rp)</label>' +
-                '<input type="number" id="posCashInput" min="0" class="form-control" value="' + (pos.cashReceived || '') + '" placeholder="Masukkan nominal tunai..." oninput="setPosCashReceived(this.value, true)">' +
-                '<div style="display:flex;gap:6px;margin-top:8px;">' +
+                '<input type="number" id="posCashInput" min="0" inputmode="numeric" class="form-control" value="' + (pos.cashReceived || '') + '" placeholder="Masukkan nominal tunai..." oninput="setPosCashReceived(this.value, true)">' +
+                '<div id="posCashQuick" style="display:flex;gap:6px;margin-top:8px;">' +
                   '<button type="button" class="btn ' + (grandTotal > 0 && Number(pos.cashReceived) === grandTotal ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(' + grandTotal + ')">Uang Pas</button>' +
                   '<button type="button" class="btn ' + (Number(pos.cashReceived) === 50000 ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(50000)">50.000</button>' +
                   '<button type="button" class="btn ' + (Number(pos.cashReceived) === 100000 ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(100000)">100.000</button>' +
@@ -3311,7 +3312,7 @@
                     '<span style="font-size:0.75rem;color:#6E470F;">Nilai: ' + formatRupiah(maxRedeemRp) + '</span>' +
                   '</div>' +
                   '<div style="display:flex;gap:6px;align-items:center;">' +
-                    '<input type="number" min="0" max="' + maxRedeemRp + '" step="' + redemptionRate + '" class="form-control" style="background:#FFFFFF;min-height:36px;" placeholder="Tukar rupiah poin..." value="' + (currentRedeemRp || '') + '" oninput="setPosRedeemPoints(this.value)">' +
+                    '<input type="number" min="0" max="' + maxRedeemRp + '" step="' + redemptionRate + '" class="form-control" style="background:#FFFFFF;min-height:36px;" placeholder="Tukar rupiah poin..." value="' + (currentRedeemRp || '') + '" oninput="setPosRedeemPoints(this.value, true)" onchange="setPosRedeemPoints(this.value)">' +
                     '<button type="button" class="btn btn-secondary btn-sm" style="min-height:36px;white-space:nowrap;" onclick="setPosRedeemPoints(' + maxRedeemRp + ')">Tukar Semua</button>' +
                   '</div>' +
                 '</div>';
@@ -3319,7 +3320,7 @@
               return redeemSection;
             }() +
 
-            '<div style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:14px;">' +
+            '<div id="posSummary" style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:14px;">' +
               '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;"><span>Subtotal</span><span>' + formatRupiah(subtotal) + '</span></div>' +
               (Number(pos.redeemPointsRp || 0) > 0 ? '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;color:#B7791F;"><span>Tukar Poin Loyalitas</span><span>-' + formatRupiah(pos.redeemPointsRp) + '</span></div>' : '') +
               '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:6px;color:var(--danger);"><span>Diskon Total</span><span>-' + formatRupiah(orderDiscountNominal) + '</span></div>' +
@@ -3338,14 +3339,30 @@
         '<div class="mobile-pos-bar">' +
           '<div>' +
             '<div style="font-size:0.72rem;color:var(--text-muted);font-weight:600;display:flex;align-items:center;gap:6px;"><i data-lucide="shopping-cart" style="width:15px;height:15px;"></i> Keranjang (' + pos.cart.length + ' item)</div>' +
-            '<div style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal) + '</div>' +
+            '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal) + '</div>' +
           '</div>' +
           '<button type="button" class="btn btn-primary btn-sm" onclick="scrollToCart()">Bayar</button>' +
         '</div>';
 
+      if (APP_STATE.posRenderTarget) { APP_STATE.posRenderTarget.innerHTML = html; return; }
       document.getElementById('mainContent').innerHTML = html;
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
+
+    /* Perbarui sebagian halaman Kasir saja (tanpa mengganti kolom yang sedang diketik),
+       agar keyboard HP tidak tertutup dan halaman tidak melompat ke atas. */
+    function patchPosPage(ids) {
+      if (!document.getElementById('posSummary')) { renderPosPage(); return; }
+      var tmp = document.createElement('div');
+      APP_STATE.posRenderTarget = tmp;
+      try { renderPosPage(); } finally { APP_STATE.posRenderTarget = null; }
+      ids.forEach(function(id) {
+        var cur = document.getElementById(id), next = tmp.querySelector('#' + id);
+        if (cur && next) cur.innerHTML = next.innerHTML;
+      });
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    var POS_TOTAL_PARTS = ['posSummary', 'posCashQuick', 'posMobileTotal'];
 
     function quickAddService(id) {
       navigateTo('pos');
@@ -3364,7 +3381,7 @@
 
     function setPosSearch(val) {
       APP_STATE.pos.searchQuery = val;
-      renderPosPage();
+      patchPosPage(['posCatalog']);
     }
 
     function getDefaultBarberId() {
@@ -3667,10 +3684,10 @@
 
     function setPosDiscountValue(val) {
       APP_STATE.pos.discountValue = Math.max(0, Number(val || 0));
-      renderPosPage();
+      patchPosPage(POS_TOTAL_PARTS);
     }
 
-    function setPosRedeemPoints(val) {
+    function setPosRedeemPoints(val, typing) {
       var pos = APP_STATE.pos;
       var cust = APP_STATE.data.customers.find(function(c) { return c.id === pos.selectedCustomerId; });
       var custPoints = cust ? Number(cust.loyalty_points || 0) : 0;
@@ -3688,7 +3705,7 @@
       if (redeemRp > subtotal) redeemRp = subtotal;
 
       pos.redeemPointsRp = redeemRp;
-      renderPosPage();
+      if (typing) patchPosPage(POS_TOTAL_PARTS); else renderPosPage();
     }
 
     function setPosPaymentMethod(m) {
@@ -3696,17 +3713,9 @@
       renderPosPage();
     }
 
-    function setPosCashReceived(val, preserveFocus) {
+    function setPosCashReceived(val, typing) {
       APP_STATE.pos.cashReceived = Math.max(0, Number(val || 0));
-      renderPosPage();
-      if (preserveFocus) {
-        var inp = document.getElementById('posCashInput');
-        if (inp) {
-          inp.focus();
-          var len = String(inp.value || '').length;
-          try { inp.setSelectionRange(len, len); } catch (e) {}
-        }
-      }
+      if (typing) patchPosPage(POS_TOTAL_PARTS); else renderPosPage();
     }
 
     /* Yang memproses pembayaran wajib terdaftar sebagai staf & sedang buka shift */
