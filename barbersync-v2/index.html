@@ -1291,7 +1291,8 @@
       }
     }
       /* ===== Kasir di HP: katalog ringkas, keranjang lembar bawah ===== */
-    .pos-shift-top, .pos-sheet-head, .pos-sheet-backdrop { display: none; }
+    .pos-shift-top, .pos-sheet-head, .pos-sheet-backdrop, .pos-tile .pr .mt { display: none; }
+    .pos-tile .pr .mt { color: var(--text-muted); font-weight: 500; }
     @media (max-width: 767px) {
       .pos-catalog-grid { grid-template-columns: 1fr !important; gap: 8px !important; }
       .pos-catalog-grid .pos-tile { display: grid; grid-template-columns: 48px 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 8px 10px; border-radius: 14px; }
@@ -1299,14 +1300,16 @@
       .pos-catalog-grid .pos-tile .thumb svg, .pos-tile .thumb i { width: 22px; height: 22px; }
       .pos-catalog-grid .pos-tile .nm { grid-column: 2; padding: 0; font-size: 0.86rem; }
       .pos-catalog-grid .pos-tile .pr { grid-column: 2; padding: 0; margin: 0; font-size: 0.8rem; }
-      .pos-catalog-grid .pos-tile .chip { position: static; grid-column: 3; grid-row: 2; background: none; padding: 0; text-align: right; }
-      .pos-catalog-grid .pos-tile .fav { position: static; grid-column: 3; grid-row: 1; justify-self: end; width: 30px; height: 30px; }
+      .pos-catalog-grid .pos-tile .fav { position: static; grid-column: 3; grid-row: 1 / 3; justify-self: end; width: 32px; height: 32px; }
       .pos-catalog-grid .pos-tile:hover { transform: none; }
       .pos-history-btn { display: none !important; }
       .pos-shift-top { display: block; }
-      .pos-shift-top > div { margin-bottom: 12px !important; padding: 8px 10px !important; font-size: 0.76rem !important; line-height: 1.35; display: flex; align-items: center; gap: 10px; }
-      .pos-shift-top > div > div { margin: 0 !important; flex-shrink: 0; }
-      .pos-shift-top .btn { white-space: nowrap; }
+      .pos-shift-bar { display: flex; align-items: center; gap: 10px; background: #FDECEC; border: 1px solid #F5C2C2; color: #9B1C1C; border-radius: 14px; padding: 8px 8px 8px 12px; margin-bottom: 12px; font-size: 0.78rem; line-height: 1.3; }
+      .pos-shift-bar span { flex: 1; min-width: 0; }
+      .pos-shift-bar .btn { white-space: nowrap; flex-shrink: 0; }
+      .pos-catalog-grid .pos-tile .thumb .chip { display: none; }
+      .pos-catalog-grid .pos-tile .pr .mt { display: inline; }
+      .mobile-pos-bar.empty { display: none; }
       .pos-cart-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 58; margin: 0; max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
         border-radius: 22px 22px 0 0 !important; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) !important; transform: translateY(105%); transition: transform .25s ease; visibility: hidden; box-shadow: 0 -12px 40px rgba(13,42,112,.25); }
       .pos-cart-panel.open { transform: none; visibility: visible; }
@@ -3274,7 +3277,7 @@
           '<span class="fav" aria-hidden="true"><i data-lucide="plus"></i></span>' +
           '<div class="thumb"><span class="chip">' + chip + '</span><i data-lucide="' + (item.type === 'service' ? 'scissors' : 'package') + '"></i></div>' +
           '<div class="nm">' + escapeHtml(item.name) + '</div>' +
-          '<div class="pr">' + formatRupiah(item.price) + '</div>' +
+          '<div class="pr">' + formatRupiah(item.price) + '<span class="mt"> · ' + chip + '</span></div>' +
         '</button>';
       }).join('');
 
@@ -3396,7 +3399,7 @@
       var html =
         '<div class="pos-layout">' +
           '<div>' +
-            '<div class="pos-shift-top">' + posShiftGateHtml() + '</div>' +
+            '<div class="pos-shift-top">' + posShiftTopHtml() + '</div>' +
             '<div class="card" style="margin-bottom:16px;">' +
               '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
                 '<div class="seg-tabs">' +
@@ -3525,7 +3528,7 @@
           '</div>' +
         '</div>' +
 
-        '<div class="mobile-pos-bar">' +
+        '<div class="mobile-pos-bar' + (pos.cart.length ? '' : ' empty') + '">' +
           '<div>' +
             '<div style="font-size:0.72rem;color:var(--text-muted);font-weight:600;display:flex;align-items:center;gap:6px;"><i data-lucide="shopping-cart" style="width:15px;height:15px;"></i> Keranjang (' + pos.cart.length + ' item)</div>' +
             '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal) + '</div>' +
@@ -3959,6 +3962,14 @@
           : '<b>Anda belum buka shift.</b> Buka shift dan isi modal awal laci kas untuk bisa menerima pembayaran.' +
             '<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')">Buka Shift Sekarang</button></div>') +
       '</div>';
+    }
+
+    function posShiftTopHtml() {
+      var b = posShiftBlock();
+      if (!b) return '';
+      if (b === 'nostaff') return '<div class="pos-shift-bar"><span><b>Akun belum terdaftar sebagai staf.</b> Daftarkan di Data Barber agar bisa menerima pembayaran.</span></div>';
+      return '<div class="pos-shift-bar"><span><b>Belum buka shift.</b> Wajib sebelum menerima pembayaran.</span>' +
+        '<button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')">Buka Shift</button></div>';
     }
 
     function checkoutPos() {
