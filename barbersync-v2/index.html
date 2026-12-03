@@ -1072,33 +1072,6 @@
     }
 
 
-    /* ===== Kasir di HP: katalog ringkas, keranjang lembar bawah ===== */
-    .pos-shift-top, .pos-sheet-head, .pos-sheet-backdrop { display: none; }
-    @media (max-width: 767px) {
-      .pos-catalog-grid { grid-template-columns: 1fr !important; gap: 8px !important; }
-      .pos-tile { display: grid; grid-template-columns: 48px 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 8px 10px; border-radius: 14px; }
-      .pos-tile .thumb { grid-row: 1 / 3; height: 48px; width: 48px; margin: 0; border-radius: 12px; position: static; }
-      .pos-tile .thumb svg, .pos-tile .thumb i { width: 22px; height: 22px; }
-      .pos-tile .nm { grid-column: 2; padding: 0; font-size: 0.86rem; }
-      .pos-tile .pr { grid-column: 2; padding: 0; margin: 0; font-size: 0.8rem; }
-      .pos-tile .chip { position: static; grid-column: 3; grid-row: 2; background: none; padding: 0; text-align: right; }
-      .pos-tile .fav { position: static; grid-column: 3; grid-row: 1; justify-self: end; width: 30px; height: 30px; }
-      .pos-tile:hover { transform: none; }
-      .pos-history-btn { display: none !important; }
-      .pos-shift-top { display: block; }
-      .pos-shift-top > div { margin-bottom: 12px !important; }
-      .pos-cart-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 58; margin: 0; max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
-        border-radius: 22px 22px 0 0 !important; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) !important; transform: translateY(105%); transition: transform .25s ease; visibility: hidden; box-shadow: 0 -12px 40px rgba(13,42,112,.25); }
-      .pos-cart-panel.open { transform: none; visibility: visible; }
-      .pos-sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: inherit; background-color: #fff; z-index: 2; padding: 14px 0 10px; margin-bottom: 4px; }
-      .pos-sheet-head::before { content: ""; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: #D5DCEA; }
-      .pos-cart-panel .pos-cart-title { display: none !important; }
-      .pos-cart-items { max-height: none !important; }
-      .pos-sheet-backdrop.open { display: block; position: fixed; inset: 0; z-index: 57; background: rgba(15,23,42,.45); }
-      body.pos-sheet-lock { overflow: hidden; }
-      body.pos-sheet-lock .mobile-pos-bar { display: none; }
-    }
-
     /* ----- Judul halaman di header HP ----- */
     .topbar-brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56vw; font-size: 1.05rem; }
     .topbar-avatar { border: none; cursor: pointer; font-family: inherit; }
@@ -1317,6 +1290,35 @@
         display: none !important;
       }
     }
+      /* ===== Kasir di HP: katalog ringkas, keranjang lembar bawah ===== */
+    .pos-shift-top, .pos-sheet-head, .pos-sheet-backdrop { display: none; }
+    @media (max-width: 767px) {
+      .pos-catalog-grid { grid-template-columns: 1fr !important; gap: 8px !important; }
+      .pos-catalog-grid .pos-tile { display: grid; grid-template-columns: 48px 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; padding: 8px 10px; border-radius: 14px; }
+      .pos-catalog-grid .pos-tile .thumb { grid-row: 1 / 3; height: 48px; width: 48px; margin: 0; border-radius: 12px; position: static; }
+      .pos-catalog-grid .pos-tile .thumb svg, .pos-tile .thumb i { width: 22px; height: 22px; }
+      .pos-catalog-grid .pos-tile .nm { grid-column: 2; padding: 0; font-size: 0.86rem; }
+      .pos-catalog-grid .pos-tile .pr { grid-column: 2; padding: 0; margin: 0; font-size: 0.8rem; }
+      .pos-catalog-grid .pos-tile .chip { position: static; grid-column: 3; grid-row: 2; background: none; padding: 0; text-align: right; }
+      .pos-catalog-grid .pos-tile .fav { position: static; grid-column: 3; grid-row: 1; justify-self: end; width: 30px; height: 30px; }
+      .pos-catalog-grid .pos-tile:hover { transform: none; }
+      .pos-history-btn { display: none !important; }
+      .pos-shift-top { display: block; }
+      .pos-shift-top > div { margin-bottom: 12px !important; padding: 8px 10px !important; font-size: 0.76rem !important; line-height: 1.35; display: flex; align-items: center; gap: 10px; }
+      .pos-shift-top > div > div { margin: 0 !important; flex-shrink: 0; }
+      .pos-shift-top .btn { white-space: nowrap; }
+      .pos-cart-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 58; margin: 0; max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
+        border-radius: 22px 22px 0 0 !important; padding: 0 16px calc(16px + env(safe-area-inset-bottom)) !important; transform: translateY(105%); transition: transform .25s ease; visibility: hidden; box-shadow: 0 -12px 40px rgba(13,42,112,.25); }
+      .pos-cart-panel.open { transform: none; visibility: visible; }
+      .pos-sheet-head { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; background: inherit; background-color: #fff; z-index: 2; padding: 14px 0 10px; margin-bottom: 4px; }
+      .pos-sheet-head::before { content: ""; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: #D5DCEA; }
+      .pos-cart-panel .pos-cart-title { display: none !important; }
+      .pos-cart-items { max-height: none !important; }
+      .pos-sheet-backdrop.open { display: block; position: fixed; inset: 0; z-index: 57; background: rgba(15,23,42,.45); }
+      body.pos-sheet-lock { overflow: hidden; }
+      body.pos-sheet-lock .mobile-pos-bar { display: none; }
+    }
+
   </style>
 </head>
 <body>
