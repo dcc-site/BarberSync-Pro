@@ -1364,8 +1364,28 @@
     .sch-branch { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-muted); }
     .sch-branch select { width: auto; max-width: 300px; min-height: 38px; font-size: 0.85rem; }
     .sch-branch-ro { font-weight: 600; color: var(--text); }
-    .sch-ro-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); font-size: 0.82rem; font-weight: 600; }
-    .sch-day input:disabled { opacity: 1; background: #F5F7FB; color: var(--text); cursor: default; }
+    .schv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .schv-lock { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+    .schv-lock svg { width: 13px; height: 13px; }
+    .schv-list { margin-top: 12px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+    .schv-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--border); }
+    .schv-row:first-child { border-top: 0; }
+    .schv-row.today { background: var(--primary-soft); }
+    .schv-row.off .schv-day { color: var(--text-muted); }
+    .schv-day { font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .schv-today { font-size: 0.66rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--primary); color: #fff; }
+    .schv-main { display: flex; align-items: center; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; min-width: 0; }
+    .schv-time { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .schv-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.78rem; color: var(--text-muted); }
+    .schv-meta span { display: inline-flex; align-items: center; gap: 4px; }
+    .schv-meta svg { width: 13px; height: 13px; }
+    .schv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 767px) {
+      .schv-row { grid-template-columns: 1fr; gap: 4px; }
+      .schv-main { justify-content: flex-start; }
+      .schv-grid { grid-template-columns: 1fr; }
+      .schv-head { flex-direction: column; gap: 8px; }
+    }
     .perm-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; margin: 0 6px 8px 0; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 0.84rem; cursor: pointer; user-select: none; }
     .perm-chip input, .perm-all input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
     .perm-chip:has(input:checked) { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); font-weight: 600; }
@@ -2668,12 +2688,51 @@
         '</div>';
       }).join('');
 
+      if (!canEdit) {
+        // tampilan hanya-lihat (barber & manajer): ringkasan jadwal, bukan formulir
+        var todayWd = new Date(String(d.serverDate).slice(0, 10) + 'T00:00:00Z').getUTCDay();
+        var workDays = 0;
+        var viewRows = SCH_DAY_ORDER.map(function(wd) {
+          var s = sched.find(function(x) { return Number(x.weekday) === wd; });
+          var working = s ? s.is_working : true;
+          if (working) workDays++;
+          var st = s ? s.start_time : shopOpen, en = s ? s.end_time : shopClose;
+          var br = (s && s.branch_id) || (barber && barber.branch_id) || '';
+          var meta = [];
+          if (working && branchList.length) meta.push('<span><i data-lucide="map-pin"></i>' + escapeHtml(br ? getBranchName(br) : 'Semua cabang') + '</span>');
+          if (working && s && s.max_bookings != null && s.max_bookings !== '') meta.push('<span><i data-lucide="users"></i>Maks. ' + escapeHtml(s.max_bookings) + ' booking</span>');
+          return '<div class="schv-row' + (working ? '' : ' off') + (wd === todayWd ? ' today' : '') + '">' +
+            '<div class="schv-day">' + SCH_DAY_NAMES[wd] + (wd === todayWd ? '<span class="schv-today">Hari ini</span>' : '') + '</div>' +
+            '<div class="schv-main">' +
+              (working ? '<div class="schv-time">' + escapeHtml(st) + ' &ndash; ' + escapeHtml(en) + '</div>' : '<span class="badge badge-gray">Libur</span>') +
+              (meta.length ? '<div class="schv-meta">' + meta.join('') + '</div>' : '') +
+            '</div>' +
+          '</div>';
+        }).join('');
+        var emptyLine = function(t) { return '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">' + t + '</div>'; };
+        container.innerHTML =
+          '<div class="card" style="margin-bottom:16px;">' +
+            '<div class="schv-head">' +
+              '<div><h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' &ndash; ' + escapeHtml(barber.name) : '') + '</h3>' +
+              '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">' + workDays + ' hari kerja per minggu</div></div>' +
+              '<span class="schv-lock"><i data-lucide="lock"></i> Diatur oleh Owner</span>' +
+            '</div>' +
+            (canPick ? '<div style="margin:12px 0 4px;">' + pickerHtml + '</div>' : '') +
+            '<div class="schv-list">' + viewRows + '</div>' +
+            '<p style="font-size:0.78rem;color:var(--text-muted);margin:12px 0 0;">Perlu ganti jadwal, cabang, atau izin libur? Hubungi Owner.</p>' +
+          '</div>' +
+          '<div class="schv-grid">' +
+            '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Libur Mendatang</h3>' + (offRows || emptyLine('Tidak ada jadwal libur mendatang.')) + '</div>' +
+            (hasModule('booking_slots') ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking Khusus</h3>' + (slotRows || emptyLine('Tidak ada slot khusus untuk tanggal mendatang.')) + '</div>' : '') +
+          '</div>';
+        return;
+      }
+
       container.innerHTML =
         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
           '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking pada hari & jam kerja yang dicentang. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
             (branchList.length ? ' Cabang tiap hari menentukan lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch ? ' (pilih "Penempatan" untuk mengikuti cabang di Data Barber).' : '.') : '') + '</p>' +
-          (canEdit ? '' : '<div class="sch-ro-note"><i data-lucide="lock" style="width:15px;height:15px;flex-shrink:0;"></i> Jadwal kerja hanya dapat diubah oleh Owner. Hubungi Owner jika perlu perubahan jadwal, libur, atau slot booking.</div>') +
           pickerHtml + dayRows +
           (canEdit ? '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' : '') +
         '</div>' +
