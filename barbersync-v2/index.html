@@ -4843,7 +4843,7 @@
         var acts =
           (isActionable ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + b.id + '\')"><i data-lucide="shopping-bag" style="width:14px;height:14px;"></i> Bayar</button>' : '') +
           (isActionable && b.status === 'pending' ? '<button type="button" class="btn btn-soft btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')"><i data-lucide="check" style="width:14px;height:14px;"></i> Konfirmasi</button>' : '') +
-          (isActionable && isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')">Masuk Antrean</button>' : '') +
+          (isActionable && isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')"><span class="bk-lbl">Masuk </span>Antrean</button>' : '') +
           '<a href="' + waLink + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm bk-ic" title="Kirim konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i><span class="bk-lbl"> WA</span></a>' +
           (isActionable ? '<button type="button" class="btn btn-secondary btn-sm bk-ic" title="Batalkan booking" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')"><i data-lucide="x" style="width:14px;height:14px;"></i><span class="bk-lbl"> Batal</span></button>' : '');
         return '<div class="bk-item' + (isActionable ? '' : ' closed') + (b.status === 'pending' ? ' pending' : '') + '">' +
