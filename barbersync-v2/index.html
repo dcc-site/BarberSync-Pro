@@ -1270,6 +1270,47 @@
     .shift-staff.is-off { background: #FAFBFD; }
     .shift-staff.is-off .pr-name { color: var(--text-muted); }
     .shift-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    .bk-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+    .bk-head-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+    .bk-icon-btn { width: 36px; padding: 0 !important; justify-content: center; }
+    .bk-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px; scrollbar-width: none; }
+    .bk-tabs::-webkit-scrollbar { display: none; }
+    .bk-tab { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font: inherit; font-size: 0.82rem; font-weight: 600; color: var(--text); cursor: pointer; }
+    .bk-tab span { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: #EEF1F6; font-size: 0.72rem; text-align: center; }
+    .bk-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .bk-tab.active span { background: rgba(255,255,255,0.22); }
+    .bk-group { margin-top: 10px; }
+    .bk-day { display: flex; align-items: baseline; gap: 8px; padding: 10px 2px 6px; border-bottom: 1px solid var(--border); }
+    .bk-day b { font-size: 0.92rem; font-weight: 800; }
+    .bk-day span { font-size: 0.78rem; color: var(--text-muted); }
+    .bk-day em { margin-left: auto; font-style: normal; font-size: 0.74rem; color: var(--text-muted); }
+    .bk-item { display: flex; gap: 14px; padding: 14px 2px; border-bottom: 1px solid var(--border); }
+    .bk-item:last-child { border-bottom: 0; }
+    .bk-item.closed { opacity: 0.62; }
+    .bk-time { width: 64px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 8px 4px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); height: fit-content; }
+    .bk-item.pending .bk-time { background: #FBEFD9; color: #8A5A12; }
+    .bk-time b { font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .bk-time span { font-size: 0.68rem; font-weight: 600; opacity: 0.85; }
+    .bk-body { flex: 1; min-width: 0; }
+    .bk-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .bk-name { font-weight: 700; font-size: 0.95rem; }
+    .bk-svc { font-size: 0.83rem; margin-top: 2px; }
+    .bk-svc b { color: var(--primary); font-weight: 700; }
+    .bk-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: 0.76rem; color: var(--text-muted); }
+    .bk-meta span, .bk-note { display: inline-flex; align-items: center; gap: 4px; }
+    .bk-meta svg, .bk-note svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .bk-note { margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: #F5F7FB; font-size: 0.78rem; color: var(--text-muted); }
+    .bk-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .bk-acts:empty { display: none; }
+    .bk-empty { text-align: center; padding: 32px 12px; color: var(--text-muted); font-size: 0.88rem; }
+    .bk-empty svg { width: 32px; height: 32px; margin-bottom: 6px; opacity: 0.6; }
+    @media (max-width: 767px) {
+      .bk-head-acts { width: 100%; }
+      .bk-head-acts .btn-primary { flex: 1; }
+      .bk-item { gap: 10px; }
+      .bk-time { width: 56px; }
+      .bk-acts .btn { flex: 1 1 auto; justify-content: center; }
+    }
     .shift-kpi3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
     @media (max-width: 767px) {
       .shift-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
@@ -4741,6 +4782,14 @@
       renderBookingPage();
     }
 
+    function bookingDayLabel(day, today) {
+      var dt = new Date(day + 'T00:00:00Z');
+      var diff = Math.round((dt - new Date(today + 'T00:00:00Z')) / 86400000);
+      var names = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      var rel = diff === 0 ? 'Hari ini' : (diff === 1 ? 'Besok' : (diff === -1 ? 'Kemarin' : names[dt.getUTCDay()]));
+      return { rel: rel, full: names[dt.getUTCDay()] + ', ' + shortDate(day) };
+    }
+
     function renderBookingPage() {
       var today = APP_STATE.data.serverDate;
       var closed = ['done', 'cancelled', 'skipped'];
@@ -4762,75 +4811,84 @@
         history: allBookings.filter(isHistory).length,
         all: allBookings.length
       };
+      var pendingCount = allBookings.filter(function(a) { return a.status === 'pending' && String(a.appointment_date).slice(0, 10) >= today; }).length;
       var filterBar = BOOKING_FILTERS.map(function(f) {
-        return '<button type="button" class="btn btn-sm ' + (bookingFilter === f.id ? 'btn-primary' : 'btn-secondary') + '" onclick="setBookingFilter(\'' + f.id + '\')">' +
-          f.label + ' (' + counts[f.id] + ')</button>';
+        return '<button type="button" class="bk-tab' + (bookingFilter === f.id ? ' active' : '') + '" onclick="setBookingFilter(\'' + f.id + '\')">' +
+          f.label + ' <span>' + counts[f.id] + '</span></button>';
       }).join('');
       var emptyMsg = { upcoming: 'Tidak ada booking mendatang.', today: 'Tidak ada booking untuk hari ini.', history: 'Belum ada riwayat booking.', all: 'Belum ada data booking.' }[bookingFilter];
+      var multiBranch = getActiveBranches().length > 1;
 
-      var rows = bookings.map(function(b) {
+      var itemHtml = function(b) {
         var cust = APP_STATE.data.customers.find(function(c) { return c.id === b.customer_id; });
         var waMsg = 'Halo ' + (cust ? cust.name : 'Kak') + ', konfirmasi jadwal booking di *' +
           (APP_STATE.data.settings.shop_name || 'BarberSync Pro') + '*:\n' +
           'Tanggal: ' + b.appointment_date + ' pukul ' + b.appointment_time + '\n' +
           'Layanan: ' + getServiceName(b.service_id) + '\n' +
           (b.price != null && b.price !== '' ? 'Harga booking: ' + formatRupiah(b.price) + '\n' : '') +
-          'Barber: ' + getBarberName(b.barber_id) + '\nKami tunggu kedatangannya!';
+          'Barber: ' + getBarberName(b.barber_id) + '\n' +
+          (multiBranch && b.branch_id ? 'Cabang: ' + getBranchName(b.branch_id) + '\n' : '') +
+          'Kami tunggu kedatangannya!';
         var waLink = 'https://wa.me/' + (cust ? waPhone(cust.phone) : '') + '?text=' + encodeURIComponent(waMsg);
-
-        var badgeCls = b.status === 'confirmed' ? 'badge-green' : (b.status === 'done' ? 'badge-blue' : (b.status === 'cancelled' ? 'badge-red' : 'badge-amber'));
-        var isActionable = b.status !== 'done' && b.status !== 'cancelled' && b.status !== 'skipped';
+        var badgeCls = b.status === 'confirmed' ? 'badge-green' : (b.status === 'done' ? 'badge-blue' : (b.status === 'cancelled' || b.status === 'skipped' ? 'badge-red' : 'badge-amber'));
+        var isActionable = closed.indexOf(b.status) === -1;
         var isToday = String(b.appointment_date).slice(0, 10) === today;
+        var meta = [
+          '<span><i data-lucide="scissors"></i>' + escapeHtml(getBarberName(b.barber_id)) + '</span>',
+          (multiBranch && b.branch_id ? '<span><i data-lucide="map-pin"></i>' + escapeHtml(getBranchName(b.branch_id)) + '</span>' : ''),
+          (b.source === 'website' ? '<span><i data-lucide="globe"></i>Website</span>' : '')
+        ].join('');
+        var acts =
+          (isActionable ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + b.id + '\')"><i data-lucide="shopping-bag" style="width:14px;height:14px;"></i> Bayar</button>' : '') +
+          (isActionable && b.status === 'pending' ? '<button type="button" class="btn btn-soft btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')"><i data-lucide="check" style="width:14px;height:14px;"></i> Konfirmasi</button>' : '') +
+          (isActionable && isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')">Masuk Antrean</button>' : '') +
+          '<a href="' + waLink + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm" title="Kirim konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> WA</a>' +
+          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')">Batal</button>' : '');
+        return '<div class="bk-item' + (isActionable ? '' : ' closed') + (b.status === 'pending' ? ' pending' : '') + '">' +
+          '<div class="bk-time"><b>' + escapeHtml(b.appointment_time || '-') + '</b><span>' + escapeHtml(b.queue_number || '') + '</span></div>' +
+          '<div class="bk-body">' +
+            '<div class="bk-top"><div class="bk-name">' + escapeHtml(getCustomerName(b.customer_id)) + '</div>' +
+              '<span class="badge ' + badgeCls + '">' + escapeHtml(BOOKING_STATUS_LABEL[b.status] || b.status) + '</span></div>' +
+            '<div class="bk-svc">' + escapeHtml(getServiceName(b.service_id)) +
+              (b.price != null && b.price !== '' ? ' <b>' + formatRupiah(b.price) + '</b>' : '') +
+              (b.duration_minutes ? ' &middot; ' + b.duration_minutes + ' mnt' : '') + '</div>' +
+            '<div class="bk-meta">' + meta + '</div>' +
+            (b.notes ? '<div class="bk-note"><i data-lucide="sticky-note"></i>' + escapeHtml(b.notes) + '</div>' : '') +
+            '<div class="bk-acts">' + acts + '</div>' +
+          '</div>' +
+        '</div>';
+      };
 
-        return '<tr>' +
-          '<td><strong>' + escapeHtml(b.queue_number) + '</strong></td>' +
-          '<td>' +
-            '<strong>' + escapeHtml(getCustomerName(b.customer_id)) + '</strong>' +
-            (b.notes ? '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">' + escapeHtml(b.notes) + '</div>' : '') +
-          '</td>' +
-          '<td>' + escapeHtml(getServiceName(b.service_id)) + (b.price != null && b.price !== '' ? '<div style="font-size:0.75rem;color:var(--primary);font-weight:700;margin-top:2px;">' + formatRupiah(b.price) + (b.duration_minutes ? ' &middot; ' + b.duration_minutes + ' mnt' : '') + '</div>' : '') + '</td>' +
-          '<td>' + escapeHtml(getBarberName(b.barber_id)) + aptBranchHtml(b) + '</td>' +
-          '<td>' + escapeHtml(b.appointment_date) + ' • <strong>' + escapeHtml(b.appointment_time) + '</strong></td>' +
-          '<td><span class="badge ' + badgeCls + '">' + escapeHtml(BOOKING_STATUS_LABEL[b.status] || b.status) + '</span>' + (b.source === 'website' ? '<div style="font-size:0.7rem;color:var(--text-muted);margin-top:4px;">via Website</div>' : '') + '</td>' +
-          '<td>' +
-            '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-              (isActionable ?
-                '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + b.id + '\')"><i data-lucide="shopping-bag" style="width:14px;height:14px;"></i> Bayar</button>'
-                : '') +
-              '<a href="' + waLink + '" target="_blank" class="btn btn-wa btn-sm" title="Kirim Konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> WA</a>' +
-              (isActionable ?
-                (b.status === 'pending' ? '<button type="button" class="btn btn-primary btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')">Konfirmasi</button>' : '') +
-                (isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')">Masuk Antrean</button>' : '') +
-                '<button type="button" class="btn btn-secondary btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')">Batal</button>'
-                : '') +
-            '</div>' +
-          '</td>' +
-        '</tr>';
+      // kelompokkan per tanggal
+      var groups = [], cur = null;
+      bookings.forEach(function(b) {
+        var day = String(b.appointment_date).slice(0, 10);
+        if (!cur || cur.day !== day) { cur = { day: day, items: [] }; groups.push(cur); }
+        cur.items.push(b);
+      });
+      var listHtml = groups.map(function(g) {
+        var lb = bookingDayLabel(g.day, today);
+        return '<div class="bk-group">' +
+          '<div class="bk-day"><b>' + escapeHtml(lb.rel) + '</b><span>' + escapeHtml(lb.rel === lb.full.split(',')[0] ? shortDate(g.day) : lb.full) + '</span><em>' + g.items.length + ' booking</em></div>' +
+          g.items.map(itemHtml).join('') +
+        '</div>';
       }).join('');
 
       var html =
         '<div class="card">' +
-          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">' +
+          '<div class="bk-head">' +
             '<div>' +
               '<h3 style="font-size:1.05rem;font-weight:800;">Daftar Reservasi Booking</h3>' +
-              '<p style="font-size:0.8rem;color:var(--text-muted);">Booking dari website pelanggan dan booking yang ditambahkan staf</p>' +
+              '<p style="font-size:0.8rem;color:var(--text-muted);">Booking dari website pelanggan dan yang ditambahkan staf' + (pendingCount ? ' &middot; <b style="color:#8A5A12;">' + pendingCount + ' menunggu konfirmasi</b>' : '') + '</p>' +
             '</div>' +
-            '<div style="display:flex;align-items:center;gap:8px;">' +
-              '<span class="badge badge-green"><i data-lucide="globe" style="width:13px;height:13px;"></i> Sinkronisasi Website</span>' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="refreshAllData()"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Refresh</button>' +
+            '<div class="bk-head-acts">' +
+              '<button type="button" class="btn btn-primary btn-sm" onclick="openBookingModal()"><i data-lucide="plus" style="width:14px;height:14px;"></i> Tambah Booking</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()" title="Salin link booking untuk pelanggan"><i data-lucide="link" style="width:14px;height:14px;"></i> Link Pelanggan</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm bk-icon-btn" onclick="refreshAllData()" title="Muat ulang"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i></button>' +
             '</div>' +
           '</div>' +
-          '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">' +
-            '<button type="button" class="btn btn-primary btn-sm" onclick="openBookingModal()"><i data-lucide="plus" style="width:14px;height:14px;"></i> Tambah Booking</button>' +
-            '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()"><i data-lucide="link" style="width:14px;height:14px;"></i> Salin Link Booking Pelanggan</button>' +
-          '</div>' +
-          '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">' + filterBar + '</div>' +
-          '<div class="table-responsive">' +
-            '<table class="data-table">' +
-              '<thead><tr><th>Kode</th><th>Pelanggan</th><th>Layanan</th><th>Barber</th><th>Jadwal</th><th>Status</th><th>Aksi</th></tr></thead>' +
-              '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-muted);">' + emptyMsg + '</td></tr>') + '</tbody>' +
-            '</table>' +
-          '</div>' +
+          '<div class="bk-tabs">' + filterBar + '</div>' +
+          (listHtml || '<div class="bk-empty"><i data-lucide="calendar-x"></i><div>' + emptyMsg + '</div></div>') +
         '</div>';
 
       document.getElementById('mainContent').innerHTML = html;
@@ -4858,9 +4916,7 @@
       var custOpts = '<option value="__new__">+ Pelanggan baru</option>' + d.customers.map(function(c) {
         return '<option value="' + c.id + '">' + escapeHtml(c.name) + ' (' + escapeHtml(c.phone) + ')</option>';
       }).join('');
-      var brbOpts = d.barbers.filter(function(b) { return (b.staff_role || 'barber') !== 'cashier'; }).map(function(b) {
-        return '<option value="' + b.id + '">' + escapeHtml(b.name) + '</option>';
-      }).join('');
+      var brbOpts = d.barbers.some(function(b) { return (b.staff_role || 'barber') !== 'cashier'; }) ? 'ok' : '';
       var srvOpts = d.services.filter(function(s) { return s.is_active; }).map(function(s) {
         return '<option value="' + s.id + '">' + escapeHtml(s.name) + ' (' + formatRupiah(s.booking_price != null && s.booking_price !== '' ? s.booking_price : s.price) + ', ' + (s.booking_duration_minutes != null && s.booking_duration_minutes !== '' ? s.booking_duration_minutes : s.duration_minutes) + ' mnt)</option>';
       }).join('');
@@ -4876,9 +4932,10 @@
             '<div class="form-group"><label class="form-label">Nama Pelanggan Baru</label><input type="text" id="bkNewName" class="form-control" placeholder="Nama lengkap"></div>' +
             '<div class="form-group"><label class="form-label">Nomor WhatsApp</label><input type="tel" id="bkNewPhone" class="form-control" placeholder="08xxxxxxxxxx"></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label">Barber</label><select id="bkBrb" class="form-control" onchange="loadBookingSlots()" required>' + brbOpts + '</select></div>' +
           '<div class="form-group"><label class="form-label">Layanan</label><select id="bkSrv" class="form-control" onchange="loadBookingSlots()" required>' + srvOpts + '</select></div>' +
-          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="bkDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '" onchange="loadBookingSlots()" required></div>' +
+          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="bkDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '" onchange="fillBookingBarbers(); loadBookingSlots()" required></div>' +
+          '<div class="form-group"><label class="form-label">Barber</label><select id="bkBrb" class="form-control" onchange="loadBookingSlots()" required></select>' +
+            '<div id="bkBrbInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
           '<div class="form-group"><label class="form-label">Jam</label><select id="bkTime" class="form-control" required><option value="">Memuat jam tersedia...</option></select>' +
             '<div id="bkTimeInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Hanya jam yang sesuai slot jadwal barber dan belum terisi yang bisa dipilih.</div></div>' +
           '<div class="form-group"><label class="form-label">Catatan (Opsional)</label><input type="text" id="bkNotes" class="form-control" placeholder="Permintaan model potongan..."></div>' +
@@ -4888,7 +4945,41 @@
           '</div>' +
         '</form>';
       openModal(html);
+      fillBookingBarbers();
       loadBookingSlots();
+    }
+
+    // Pilihan barber di form booking mengikuti jadwal kerja pada tanggal terpilih (dan filter cabang).
+    function fillBookingBarbers() {
+      var sel = document.getElementById('bkBrb');
+      var dateEl = document.getElementById('bkDate');
+      if (!sel || !dateEl) return;
+      var date = dateEl.value || APP_STATE.data.serverDate;
+      var prev = sel.value;
+      var f = activeBranchFilter();
+      var multi = getActiveBranches().length > 1;
+      var list = (APP_STATE.data.barbers || []).filter(function(b) {
+        if ((b.staff_role || 'barber') === 'cashier' || b.status === 'off') return false;
+        var br = barberBranchOn(b.id, date);
+        return !f || !br || br === f;
+      }).map(function(b) {
+        var sch = staffScheduleOn(b, date) || { working: true };
+        return { b: b, sch: sch, br: barberBranchOn(b.id, date) };
+      });
+      list.sort(function(x, y) { return (x.sch.working ? 0 : 1) - (y.sch.working ? 0 : 1) || String(x.b.name).localeCompare(String(y.b.name)); });
+      var working = list.filter(function(x) { return x.sch.working; });
+      sel.innerHTML = list.map(function(x) {
+        var lbl = x.b.name + (x.sch.working
+          ? ' · ' + x.sch.start + '–' + x.sch.end + (multi && x.br ? ' · ' + getBranchName(x.br) : '')
+          : ' — ' + (x.sch.off || 'Libur'));
+        return '<option value="' + x.b.id + '"' + (x.sch.working ? '' : ' disabled') + '>' + escapeHtml(lbl) + '</option>';
+      }).join('') || '<option value="">Tidak ada barber</option>';
+      var keep = working.some(function(x) { return x.b.id === prev; });
+      sel.value = keep ? prev : (working[0] ? working[0].b.id : '');
+      var info = document.getElementById('bkBrbInfo');
+      if (info) info.textContent = working.length
+        ? working.length + ' barber bertugas pada tanggal ini' + (f ? ' di ' + getBranchName(f) : '') + '. Barber yang libur tidak bisa dipilih.'
+        : 'Tidak ada barber yang bertugas pada tanggal ini. Pilih tanggal lain.';
     }
 
     var bookingSlotReq = 0;
