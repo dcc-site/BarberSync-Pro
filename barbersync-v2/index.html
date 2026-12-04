@@ -1322,6 +1322,35 @@
       body.pos-sheet-lock .mobile-pos-bar { display: none; }
     }
 
+
+    /* ===== Tahap 3: tabel jadi kartu di HP, dashboard ringkas ===== */
+    @media (max-width: 767px) {
+      table.data-table.tbl-cards { min-width: 0; border-collapse: separate; }
+      table.tbl-cards thead { display: none; }
+      table.tbl-cards, table.tbl-cards tbody { display: block; width: 100%; }
+      table.tbl-cards tr { display: block; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 10px 14px; margin-bottom: 10px; box-shadow: var(--shadow-sm); }
+      table.tbl-cards tbody tr:hover td { background: none; }
+      table.tbl-cards td { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 4px 0 !important; border: none !important; font-size: 0.84rem; text-align: right !important; }
+      table.tbl-cards td::before { content: attr(data-label); flex: 0 0 auto; max-width: 42%; text-align: left; color: var(--text-muted); font-size: 0.74rem; font-weight: 500; padding-top: 2px; }
+      table.tbl-cards td > .tc-v { min-width: 0; overflow-wrap: anywhere; }
+      table.tbl-cards td:first-child { text-align: left !important; font-size: 0.95rem; padding-bottom: 6px !important; }
+      table.tbl-cards td:first-child::before { display: none; }
+      table.tbl-cards td:first-child > .tc-v { font-weight: 600; }
+      table.tbl-cards td.tc-act { justify-content: flex-end; border-top: 1px solid #EEF1F7 !important; margin-top: 6px; padding-top: 10px !important; }
+      table.tbl-cards td.tc-act::before { display: none; }
+      table.tbl-cards td.tc-empty { display: none; }
+      table.tbl-cards td.tc-full { display: block; text-align: center !important; color: var(--text-muted); padding: 14px 0 !important; }
+      table.tbl-cards td.tc-full::before { display: none; }
+      table.tbl-cards tr:has(td.tc-full) { box-shadow: none; border-style: dashed; }
+      .table-responsive:has(table.tbl-cards) { overflow: visible; }
+      /* dashboard */
+      .hello-title, .hero-dots, .search-row .square-btn { display: none !important; }
+      .hello-block { margin-bottom: 8px; }
+      .kpi-grid .kpi-dup { display: none !important; }
+      .kpi-grid > .kpi-card:last-child { grid-column: 1 / -1; }
+      .dash-bottom > :last-child { order: -1; }
+      .dash-chart { height: 180px !important; }
+    }
   </style>
 </head>
 <body>
@@ -2125,6 +2154,42 @@
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
     document.addEventListener('click', closeProfileMenu);
+
+    /* Tabel -> kartu di HP: beri label kolom pada setiap sel (CSS yang menata) */
+    function cardifyTables(root) {
+      (root || document).querySelectorAll('table.data-table').forEach(function(tb) {
+        var heads = [].map.call(tb.querySelectorAll('thead th'), function(th) { return th.textContent.trim(); });
+        if (!heads.length) return;
+        tb.classList.add('tbl-cards');
+        tb.querySelectorAll('tbody tr').forEach(function(tr) {
+          var col = 0;
+          [].forEach.call(tr.children, function(td) {
+            if (td.tagName !== 'TD' || td.hasAttribute('data-tc')) { col += td.colSpan || 1; return; }
+            td.setAttribute('data-tc', '1');
+            if (td.colSpan > 1) { td.classList.add('tc-full'); col += td.colSpan; return; }
+            var label = heads[col] || '';
+            col++;
+            td.setAttribute('data-label', label);
+            if (/^aksi$/i.test(label)) { td.classList.add('tc-act'); return; }
+            var v = document.createElement('span');
+            v.className = 'tc-v';
+            while (td.firstChild) v.appendChild(td.firstChild);
+            td.appendChild(v);
+            if (!v.textContent.trim() && !v.querySelector('input,select,button,img,svg,i')) td.classList.add('tc-empty');
+          });
+        });
+      });
+    }
+    (function() {
+      var mc = document.getElementById('mainContent');
+      if (!mc || typeof MutationObserver === 'undefined') return;
+      var pending = false;
+      new MutationObserver(function() {
+        if (pending) return;
+        pending = true;
+        Promise.resolve().then(function() { pending = false; cardifyTables(mc); });
+      }).observe(mc, { childList: true, subtree: true });
+    })();
 
     function renderBottomNav() {
       var el = document.getElementById('bottomNav');
@@ -3046,7 +3111,7 @@
       });
 
       var kpiHtml =
-        '<div class="card kpi-card dark">' +
+        '<div class="card kpi-card dark' + (isOwner ? ' kpi-dup' : '') + '">' +
           '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="trending-up"></i></span></div>' +
           '<div class="kpi-label">' + 'Omzet hari ini' + '</div>' +
           '<div class="kpi-val">' + formatRupiah(omzetToday) + '</div>' +
@@ -3058,7 +3123,7 @@
           '<div class="kpi-val">' + activeQueue.length + ' pelanggan' + '</div>' +
           '<div class="kpi-sub">' + 'Menunggu & sedang dilayani' + '</div>' +
         '</div>' +
-        '<div class="card kpi-card">' +
+        '<div class="card kpi-card' + (isOwner ? '' : ' kpi-dup') + '">' +
           '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="wallet"></i></span></div>' +
           '<div class="kpi-label">' + (isOwner ? 'Estimasi laba bersih' : 'Total komisi hari ini') + '</div>' +
           '<div class="kpi-val">' + formatRupiah(isOwner ? netProfitToday : commToday) + '</div>' +
@@ -3166,13 +3231,13 @@
         '</div>' +
         '<div class="sec-head"><h3>Ringkasan Hari Ini</h3></div>' +
         '<div class="kpi-grid">' + kpiHtml + '</div>' +
-        '<div class="grid-2">' +
+        '<div class="grid-2 dash-bottom">' +
           '<div class="card">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
               '<h3 style="font-size:1rem;font-weight:800;">Tren Pendapatan 7 Hari Terakhir</h3>' +
               '<span class="badge badge-gray">7 hari</span>' +
             '</div>' +
-            '<div style="height:240px;position:relative;"><canvas id="dashboardRevenueChart"></canvas></div>' +
+            '<div class="dash-chart" style="height:240px;position:relative;"><canvas id="dashboardRevenueChart"></canvas></div>' +
           '</div>' +
 
           '<div class="card">' +
