@@ -1373,6 +1373,31 @@
       .sch-time input { flex: 1 1 0; width: auto; font-size: 0.85rem; }
       .card h3, .card h4 { min-width: 0; }
     }
+
+    /* ===== Notifikasi booking baru ===== */
+    .topbar-icon-btn .notif-count, .nav-count { min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #E5484D; color: #fff; font-size: 0.62rem; font-weight: 700; line-height: 17px; text-align: center; }
+    .topbar-icon-btn .notif-count { position: absolute; top: 3px; right: 2px; border: 2px solid var(--bg-main); box-sizing: content-box; }
+    .notif-count.hidden { display: none; }
+    .header-bell { background: #fff; border: 1px solid var(--border); }
+    .nav-item .nav-count { margin-left: auto; }
+    #bottomNav button { position: relative; }
+    #bottomNav .nav-count { position: absolute; top: 0; left: 50%; margin-left: 6px; }
+    .sidebar:not(.expanded-tablet) .nav-item .nav-count { position: absolute; top: 4px; right: 6px; }
+    @media (min-width: 1024px) { .sidebar .nav-item .nav-count { position: static; } }
+    .nav-item { position: relative; }
+    .live-toast { position: fixed; z-index: 90; top: 16px; right: 16px; width: min(380px, calc(100vw - 24px)); display: flex; gap: 12px; align-items: flex-start;
+      background: #fff; border: 1px solid var(--primary-border); border-left: 4px solid var(--primary); border-radius: 16px; padding: 12px 12px 12px 14px;
+      box-shadow: 0 18px 40px rgba(13, 42, 112, 0.22); transform: translateY(-140%); opacity: 0; transition: transform .25s ease, opacity .25s ease; pointer-events: none; }
+    .live-toast.show { transform: none; opacity: 1; pointer-events: auto; }
+    .live-toast .lt-ic { width: 38px; height: 38px; border-radius: 12px; background: var(--primary-soft); color: var(--primary); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .live-toast .lt-ic svg { width: 20px; height: 20px; }
+    .live-toast .lt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.8rem; color: var(--text-muted); }
+    .live-toast .lt-body b { color: var(--text-main); font-size: 0.92rem; }
+    .live-toast .lt-body span { overflow-wrap: anywhere; }
+    .live-toast .lt-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+    .live-toast .lt-x { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 2px; display: inline-flex; }
+    .live-toast .lt-x svg { width: 16px; height: 16px; }
+    @media (max-width: 767px) { .live-toast { left: 12px; right: 12px; width: auto; top: 10px; } }
   </style>
 </head>
 <body>
@@ -1443,7 +1468,7 @@
       </div>
       <div style="display:flex;align-items:center;gap:6px;">
         <span id="mobileRoleBadge" class="badge badge-green">Owner</span>
-        <button type="button" class="topbar-icon-btn" onclick="openNotifTarget()" aria-label="Notifikasi"><i data-lucide="bell" style="width:21px;height:21px;"></i><span id="notifDot" class="dot hidden"></span></button>
+        <button type="button" class="topbar-icon-btn" onclick="openNotifTarget()" aria-label="Notifikasi"><i data-lucide="bell" style="width:21px;height:21px;"></i><span id="notifDot" class="notif-count hidden"></span></button>
         <button type="button" id="topbarAvatar" class="topbar-avatar" onclick="toggleProfileMenu(event)" aria-label="Akun saya">B</button>
       </div>
     </header>
@@ -1502,6 +1527,7 @@
           <button type="button" class="btn btn-primary btn-sm" onclick="navigateTo('pos')">
             <i data-lucide="plus-circle" style="width:15px;height:15px;"></i> Kasir Baru
           </button>
+          <button type="button" class="topbar-icon-btn header-bell" onclick="openNotifTarget()" aria-label="Notifikasi" title="Booking menunggu konfirmasi"><i data-lucide="bell" style="width:20px;height:20px;"></i><span id="notifDotDesk" class="notif-count hidden"></span></button>
           <button type="button" id="headerAvatar" class="topbar-avatar" onclick="toggleProfileMenu(event)" aria-label="Akun saya" title="Akun saya">B</button>
         </div>
       </header>
@@ -1619,6 +1645,7 @@
         },
 
         getAllAppData: function() { return rpc('get_all_app_data'); },
+        getLiveUpdates: function() { return rpc('get_live_updates'); },
 
         createTransaction: function(t, payload) { return rpc('create_transaction', { payload: payload }); },
         voidTransaction: function(t, id, reason) { return rpc('void_transaction', { p_id: id, p_reason: reason || null }); },
@@ -2031,6 +2058,7 @@
     })();
 
     function handleLogout() {
+      stopLiveUpdates();
       try { if (window.__sbSignOut) window.__sbSignOut(); } catch (e) {}
       APP_STATE.currentUser = null;
       APP_STATE.authToken = null;
@@ -2055,7 +2083,9 @@
             APP_STATE.reportFilter.endDate = data.serverDate;
           }
           document.getElementById('headerDateBadge').textContent = data.serverDate;
+          liveMarkSeen(data.appointments);
           if (isInitial) {
+            startLiveUpdates();
             navigateTo('dashboard');
           } else {
             renderActivePage();
@@ -2170,12 +2200,189 @@
       m.innerHTML = '<div class="pm-name">' + escapeHtml(u.name || '') + '</div><div class="pm-role">' + escapeHtml(currentRoleLabel()) + '</div>' +
         (hasModule('shifts') ? '<button type="button" onclick="closeProfileMenu();navigateTo(\'shifts\')"><i data-lucide="clock"></i> Shift saya</button>' : '') +
         '<button type="button" onclick="closeProfileMenu();refreshAllData()"><i data-lucide="refresh-cw"></i> Sinkronkan data</button>' +
+        (liveCanAskPermission() ? '<button type="button" onclick="closeProfileMenu();liveAskPermission(true)"><i data-lucide="bell-ring"></i> Aktifkan notifikasi</button>' : '') +
         '<button type="button" class="danger" onclick="closeProfileMenu();handleLogout()"><i data-lucide="log-out"></i> Keluar</button>';
       m.addEventListener('click', function(e) { e.stopPropagation(); });
       document.body.appendChild(m);
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
     document.addEventListener('click', closeProfileMenu);
+
+    /* =========================================================================
+       PEMBARUAN LANGSUNG: cek booking baru & status shift tiap menit (ringan)
+       ========================================================================= */
+    var LIVE = { timer: null, busy: false, seen: null, last: 0, audio: null };
+    var LIVE_INTERVAL_MS = 60000;
+    var LIVE_PAGES = ['dashboard', 'booking', 'queue', 'shifts'];
+
+    function liveMarkSeen(list) {
+      if (!LIVE.seen) LIVE.seen = {};
+      (list || []).forEach(function(a) { LIVE.seen[a.id] = 1; });
+    }
+    function startLiveUpdates() {
+      if (LIVE.timer) clearInterval(LIVE.timer);
+      LIVE.timer = setInterval(pollLiveUpdates, LIVE_INTERVAL_MS);
+    }
+    function stopLiveUpdates() {
+      if (LIVE.timer) clearInterval(LIVE.timer);
+      LIVE.timer = null; LIVE.seen = null; LIVE.busy = false;
+      var box = document.getElementById('liveToast');
+      if (box) box.remove();
+    }
+    document.addEventListener('visibilitychange', function() {
+      if (!document.hidden && LIVE.timer && Date.now() - LIVE.last > 20000) pollLiveUpdates();
+    });
+
+    function pollLiveUpdates() {
+      if (LIVE.busy || !APP_STATE.authToken || !APP_STATE.data) return;
+      LIVE.busy = true; LIVE.last = Date.now();
+      google.script.run
+        .withSuccessHandler(function(r) { LIVE.busy = false; if (LIVE.timer && r) applyLiveUpdates(r); })
+        .withFailureHandler(function(err) {
+          LIVE.busy = false;
+          if (err && (err.expired || /Sesi (berakhir|tidak valid)/i.test(String(err.message || err)))) stopLiveUpdates();
+        })
+        .getLiveUpdates(APP_STATE.authToken);
+    }
+
+    function liveSig(list) {
+      return JSON.stringify((list || []).slice().sort(function(a, b) { return String(a.id) < String(b.id) ? -1 : 1; }));
+    }
+    function liveRelevantBooking(a) {
+      if (a.type !== 'booking' || ['pending', 'confirmed', 'waiting'].indexOf(a.status) === -1) return false;
+      var me = APP_STATE.currentUser || {};
+      if (me.role !== 'barber') return true;
+      var mine = getMyStaffRow();
+      return !!mine && String(a.barber_id) === String(mine.id);
+    }
+
+    function applyLiveUpdates(r) {
+      var d = APP_STATE.data;
+      var since = String(r.sinceDate || '').slice(0, 10);
+      if (!since) return;
+      var inRange = function(v) { return String(v || '').slice(0, 10) >= since; };
+      var oldA = (d.appointments || []).filter(function(a) { return inRange(a.appointment_date); });
+      var oldS = (d.barberShifts || []).filter(function(x) { return inRange(x.shift_date); });
+      var newA = r.appointments || [], newS = r.barberShifts || [];
+      var changed = liveSig(oldA) !== liveSig(newA) || liveSig(oldS) !== liveSig(newS);
+
+      var custIdx = {};
+      (d.customers || []).forEach(function(c, i) { custIdx[c.id] = i; });
+      (r.customers || []).forEach(function(c) {
+        if (custIdx[c.id] != null) d.customers[custIdx[c.id]] = c; else d.customers.push(c);
+      });
+      if (changed) {
+        d.appointments = (d.appointments || []).filter(function(a) { return !inRange(a.appointment_date); }).concat(newA);
+        d.barberShifts = (d.barberShifts || []).filter(function(x) { return !inRange(x.shift_date); }).concat(newS);
+      }
+      if (r.serverDate && r.serverDate !== d.serverDate) {
+        d.serverDate = r.serverDate;
+        var hb = document.getElementById('headerDateBadge');
+        if (hb) hb.textContent = r.serverDate;
+        changed = true;
+      }
+
+      var fresh = LIVE.seen ? newA.filter(function(a) { return !LIVE.seen[a.id] && liveRelevantBooking(a); }) : [];
+      liveMarkSeen(newA);
+      updateNotifDot();
+      if (fresh.length && hasModule('booking')) liveNotify(fresh);
+      if (changed && LIVE_PAGES.indexOf(APP_STATE.activePage) !== -1 && liveSafeToRender()) {
+        var y = window.scrollY;
+        renderActivePage();
+        window.scrollTo(0, y);
+      }
+    }
+
+    /* Jangan render ulang saat pengguna sedang mengisi form / membuka jendela */
+    function liveSafeToRender() {
+      if (typeof Swal !== 'undefined' && Swal.isVisible && Swal.isVisible()) return false;
+      if (document.querySelector('.modal-overlay:not(.hidden), #profileMenu')) return false;
+      var ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return false;
+      return true;
+    }
+
+    function liveBookingLine(a) {
+      var dt = String(a.appointment_date || '').slice(0, 10);
+      var parts = [getCustomerName(a.customer_id)];
+      parts.push((typeof shortDate === 'function' ? shortDate(dt) : dt) + (a.appointment_time ? ' ' + String(a.appointment_time).slice(0, 5) : ''));
+      if (a.barber_id) parts.push(getBarberName(a.barber_id));
+      return parts.join(' · ');
+    }
+
+    function liveNotify(list) {
+      var title = list.length > 1 ? list.length + ' booking baru' : 'Booking baru';
+      var lines = list.slice(0, 3).map(liveBookingLine);
+      if (list.length > 3) lines.push('+' + (list.length - 3) + ' lainnya');
+      liveBeep();
+      var box = document.getElementById('liveToast');
+      if (!box) { box = document.createElement('div'); box.id = 'liveToast'; box.className = 'live-toast'; document.body.appendChild(box); }
+      box.innerHTML =
+        '<div class="lt-ic"><i data-lucide="calendar-plus"></i></div>' +
+        '<div class="lt-body"><b>' + escapeHtml(title) + '</b>' + lines.map(function(l) { return '<span>' + escapeHtml(l) + '</span>'; }).join('') + '</div>' +
+        '<div class="lt-acts"><button type="button" class="btn btn-primary btn-sm" onclick="liveCloseToast();navigateTo(\'booking\')">Lihat</button>' +
+        '<button type="button" class="lt-x" onclick="liveCloseToast()" aria-label="Tutup"><i data-lucide="x"></i></button></div>';
+      box.classList.add('show');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      clearTimeout(LIVE.toastTimer);
+      LIVE.toastTimer = setTimeout(liveCloseToast, 30000);
+      try {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          var n = new Notification(title, { body: lines.join('\n'), tag: 'bs-booking', renotify: true });
+          n.onclick = function() { window.focus(); liveCloseToast(); navigateTo('booking'); n.close(); };
+        }
+      } catch (e) {}
+    }
+    function liveCloseToast() {
+      var box = document.getElementById('liveToast');
+      if (box) box.classList.remove('show');
+    }
+
+    /* Bunyi pendek (tanpa file suara). Browser mengizinkan setelah ada sentuhan/klik pertama. */
+    function liveAudioCtx() {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!LIVE.audio) { try { LIVE.audio = new AC(); } catch (e) { return null; } }
+      return LIVE.audio;
+    }
+    document.addEventListener('pointerdown', function unlockLiveAudio() {
+      var c = liveAudioCtx();
+      if (c && c.state === 'suspended') c.resume();
+      document.removeEventListener('pointerdown', unlockLiveAudio);
+    });
+    function liveBeep() {
+      var c = liveAudioCtx();
+      if (!c) return;
+      try {
+        if (c.state === 'suspended') c.resume();
+        [0, 0.18].forEach(function(t, i) {
+          var o = c.createOscillator(), g = c.createGain();
+          o.type = 'sine'; o.frequency.value = i ? 1175 : 880;
+          g.gain.setValueAtTime(0.0001, c.currentTime + t);
+          g.gain.exponentialRampToValueAtTime(0.25, c.currentTime + t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + t + 0.16);
+          o.connect(g); g.connect(c.destination);
+          o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.18);
+        });
+      } catch (e) {}
+    }
+
+    function liveCanAskPermission() {
+      return 'Notification' in window && Notification.permission === 'default' && hasModule('booking');
+    }
+    function liveAskPermission(explicit) {
+      if (!('Notification' in window)) { if (explicit) showToast('info', 'Browser ini tidak mendukung notifikasi.'); return; }
+      if (Notification.permission === 'default') {
+        try {
+          Notification.requestPermission().then(function(p) {
+            if (p === 'granted') showToast('success', 'Notifikasi booking aktif.');
+            else if (explicit) showToast('info', 'Notifikasi tidak diizinkan di browser ini.');
+          });
+        } catch (e) {}
+      } else if (explicit) {
+        showToast('info', Notification.permission === 'granted' ? 'Notifikasi sudah aktif.' : 'Notifikasi diblokir. Izinkan lewat pengaturan situs di browser.');
+      }
+    }
 
     /* Tabel -> kartu di HP: beri label kolom pada setiap sel (CSS yang menata) */
     function cardifyTables(root) {
@@ -2247,11 +2454,23 @@
     }
 
     function updateNotifDot() {
-      var d = document.getElementById('notifDot');
-      if (d) d.classList.toggle('hidden', !(pendingBookingCount() > 0));
+      var n = hasModule('booking') ? pendingBookingCount() : 0;
+      var txt = n > 9 ? '9+' : String(n);
+      ['notifDot', 'notifDotDesk'].forEach(function(id) {
+        var d = document.getElementById(id);
+        if (d) { d.textContent = txt; d.classList.toggle('hidden', !(n > 0)); }
+      });
+      document.querySelectorAll('#sidebarNav .nav-item, #bottomNav button').forEach(function(b) {
+        if (String(b.getAttribute('onclick') || '').indexOf("navigateTo('booking')") === -1) return;
+        var c = b.querySelector('.nav-count');
+        if (!(n > 0)) { if (c) c.remove(); return; }
+        if (!c) { c = document.createElement('span'); c.className = 'nav-count'; b.appendChild(c); }
+        c.textContent = txt;
+      });
     }
 
     function openNotifTarget() {
+      liveAskPermission();
       if (hasModule('booking')) navigateTo('booking');
       else if (hasModule('queue')) navigateTo('queue');
       else showToast('info', 'Tidak ada notifikasi baru.');
