@@ -1359,7 +1359,7 @@
     .sch-time { display: flex; align-items: center; gap: 6px; }
     .sch-time input { width: 118px; min-width: 0; padding-left: 10px; padding-right: 6px; }
     .sch-quota { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-muted); }
-    .sch-quota input { width: 84px; }
+    .sch-quota input { width: 96px; }
     .sch-day:has(.sch-name input:not(:checked)) .sch-time, .sch-day:has(.sch-name input:not(:checked)) .sch-quota { opacity: .45; }
     .perm-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; margin: 0 6px 8px 0; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 0.84rem; cursor: pointer; user-select: none; }
     .perm-chip input, .perm-all input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
@@ -1367,10 +1367,10 @@
     .perm-all { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border-radius: 999px; background: var(--primary-soft); font-size: 0.8rem; font-weight: 700; color: var(--primary); cursor: pointer; white-space: nowrap; }
     .card .btn, .sec-head .btn { white-space: nowrap; }
     @media (max-width: 767px) {
-      .sch-day { display: grid; grid-template-columns: auto 1fr; }
-      .sch-time { justify-content: flex-end; }
-      .sch-time input { width: 104px; font-size: 0.85rem; }
-      .sch-quota { grid-column: 1 / -1; justify-content: space-between; }
+      .sch-day { display: grid; grid-template-columns: 1fr auto; row-gap: 8px; }
+      .sch-quota { grid-column: 2; grid-row: 1; }
+      .sch-time { grid-column: 1 / -1; grid-row: 2; }
+      .sch-time input { flex: 1 1 0; width: auto; font-size: 0.85rem; }
       .card h3, .card h4 { min-width: 0; }
     }
   </style>
