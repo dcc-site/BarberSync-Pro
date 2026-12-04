@@ -18,13 +18,32 @@ begin
     ('SB-B', null, 'Bima', 'percent', 40, 'available', 'barber', 'BRC-001'),
     ('SB-M', u_m, 'Mira', 'percent', 0, 'available', 'barber', 'BRC-T2');
 
-  -- 1. barber tidak boleh mengubah cabang; nilai yang dikirim diabaikan
+  -- 1. barber & manajer tidak boleh mengubah jadwal kerja (hanya Owner)
   perform set_config('request.jwt.claims', json_build_object('sub', u_a)::text, true);
-  perform save_barber_schedule(jsonb_build_object('days', jsonb_build_array(
-    jsonb_build_object('weekday', v_wd, 'is_working', true, 'start_time', '10:00', 'end_time', '18:00', 'branch_id', 'BRC-T2'))));
-  if (select branch_id from barber_schedules where barber_id = 'SB-A' and weekday = v_wd) is not null then
-    raise exception 'TES GAGAL 1: barber bisa mengubah cabang';
-  end if;
+  begin
+    perform save_barber_schedule(jsonb_build_object('days', jsonb_build_array(
+      jsonb_build_object('weekday', v_wd, 'is_working', true, 'start_time', '10:00', 'end_time', '18:00', 'branch_id', 'BRC-T2'))));
+    raise exception 'TES GAGAL 1: barber bisa menyimpan jadwal';
+  exception when others then
+    if sqlerrm like 'TES GAGAL%' then raise; end if;
+    if sqlerrm not like 'Hanya Owner%' then raise exception 'TES GAGAL 1: pesan tak terduga: %', sqlerrm; end if;
+  end;
+  begin
+    perform save_barber_time_off(jsonb_build_object('off_date', v_tmr));
+    raise exception 'TES GAGAL 1: barber bisa menambah libur';
+  exception when others then if sqlerrm like 'TES GAGAL%' then raise; end if;
+  end;
+  begin
+    perform save_barber_slot_day(jsonb_build_object('slot_date', v_tmr, 'start_time', '10:00', 'end_time', '12:00'));
+    raise exception 'TES GAGAL 1: barber bisa membuka slot';
+  exception when others then if sqlerrm like 'TES GAGAL%' then raise; end if;
+  end;
+  perform set_config('request.jwt.claims', json_build_object('sub', u_m)::text, true);
+  begin
+    perform save_barber_schedule(jsonb_build_object('barber_id', 'SB-M', 'days', '[]'::jsonb));
+    raise exception 'TES GAGAL 1: manajer bisa menyimpan jadwal';
+  exception when others then if sqlerrm like 'TES GAGAL%' then raise; end if;
+  end;
   if barber_branch_on('SB-A', v_tmr) is distinct from 'BRC-001' then raise exception 'TES GAGAL 1: cabang default seharusnya cabang penempatan'; end if;
 
   -- 2. owner menempatkan Andi di Cabang Dua untuk besok & hari ini
@@ -39,11 +58,10 @@ begin
     jsonb_build_object('weekday', v_wd, 'is_working', true, 'start_time', '10:00', 'end_time', '18:00', 'branch_id', 'BRC-T2'),
     jsonb_build_object('weekday', v_wd0, 'is_working', true, 'start_time', '00:00', 'end_time', '23:59', 'branch_id', 'BRC-T2'))));
   if barber_branch_on('SB-A', v_tmr) is distinct from 'BRC-T2' then raise exception 'TES GAGAL 2: cabang per hari tidak tersimpan'; end if;
-  -- barber menyimpan ulang jadwalnya: cabang dari owner tetap
-  perform set_config('request.jwt.claims', json_build_object('sub', u_a)::text, true);
-  perform save_barber_schedule(jsonb_build_object('days', jsonb_build_array(
-    jsonb_build_object('weekday', v_wd, 'is_working', true, 'start_time', '10:00', 'end_time', '19:00', 'branch_id', ''))));
-  if barber_branch_on('SB-A', v_tmr) is distinct from 'BRC-T2' then raise exception 'TES GAGAL 2: cabang hilang saat barber menyimpan jadwal'; end if;
+  -- owner menyimpan tanpa field cabang: cabang tetap
+  perform save_barber_schedule(jsonb_build_object('barber_id', 'SB-A', 'days', jsonb_build_array(
+    jsonb_build_object('weekday', v_wd, 'is_working', true, 'start_time', '10:00', 'end_time', '19:00'))));
+  if barber_branch_on('SB-A', v_tmr) is distinct from 'BRC-T2' then raise exception 'TES GAGAL 2: cabang hilang saat jadwal disimpan tanpa cabang'; end if;
 
   -- 3. daftar barber booking online per cabang & tanggal
   perform set_config('request.jwt.claims', '', true);
