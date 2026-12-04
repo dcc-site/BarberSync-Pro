@@ -1274,6 +1274,14 @@
     .bk-head-acts { display: flex; flex-wrap: wrap; gap: 8px; }
     .bk-icon-btn { width: 36px; padding: 0 !important; justify-content: center; }
     .pr-adv span, .pr-adv b { color: #B45309 !important; font-weight: 600; }
+    .nav-badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 0.7rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+    .nav-badge:empty { display: none; }
+    .adv-row.pending .trx-ic { background: #E0E7FF; color: #3730A3; }
+    .adv-row.closed { opacity: .6; }
+    .adv-row.closed .trx-ic { background: #F1F5F9; color: #64748B; }
+    .adv-review { margin-top: 6px; font-size: 0.76rem; color: var(--text-muted); }
+    .adv-review b { color: var(--text-main); }
+    .adv-pending-card { border: 1px solid #C7D2FE; background: #F8FAFF; }
     .adv-filter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 6px; }
     .adv-filter .bk-tabs { margin-bottom: 0; }
     .adv-row.repaid { opacity: .72; }
@@ -1811,6 +1819,9 @@
         saveEmployeeAdvance: function(t, payload) { return rpc('save_employee_advance', { payload: payload }); },
         setEmployeeAdvanceRepaid: function(t, id, repaid) { return rpc('set_employee_advance_repaid', { p_id: id, p_repaid: !!repaid }); },
         deleteEmployeeAdvance: function(t, id) { return rpc('delete_employee_advance', { p_id: id }); },
+        requestEmployeeAdvance: function(t, payload) { return rpc('request_employee_advance', { payload: payload }); },
+        cancelEmployeeAdvanceRequest: function(t, id) { return rpc('cancel_employee_advance_request', { p_id: id }); },
+        reviewEmployeeAdvance: function(t, payload) { return rpc('review_employee_advance', { payload: payload }); },
         getPayroll: function(t, month) { return rpc('payroll_rows', { p_month: month }); },
         setPayrollProtection: function(t, payload) { return rpc('set_payroll_protection', { payload: payload }); },
         shiftOpen: function(t, payload) { return rpc('shift_open', { payload: payload }); },
@@ -2221,7 +2232,7 @@
       if (u.role === 'owner') return true;
       if (id === 'transactions') return hasModule('pos');
       if (id === 'shifts') return u.role === 'manager' || !!getMyStaffRow();
-      if (id === 'advances' && u.role !== 'manager') return !!getMyStaffRow();
+      if (id === 'advances') { if (getMyStaffRow()) return true; if (u.role !== 'manager') return false; }
       var target = MENU_CONFIG.find(function(m) { return m.id === id; });
       var mods = getEffectiveModules();
       if (mods && mods[0] === 'all') return target ? target.roles.indexOf(u.role) !== -1 : true;
@@ -2250,6 +2261,7 @@
           html += '<button type="button" class="nav-item ' + activeClass + '" onclick="navigateTo(\'' + item.id + '\')">' +
             '<i data-lucide="' + item.icon + '" style="width:19px;height:19px;flex-shrink:0;"></i>' +
             '<span class="nav-text">' + escapeHtml(item.label) + '</span>' +
+            (item.id === 'advances' ? '<span class="nav-badge" data-badge="advances"></span>' : '') +
           '</button>';
         });
       });
@@ -2262,6 +2274,8 @@
           '<i data-lucide="log-out" style="width:19px;height:19px;flex-shrink:0;"></i><span class="nav-text">Keluar</span></button></div>';
 
       navEl.innerHTML = html;
+      paintAdvanceBadge();
+      maybeRefreshAdvances();
       renderBottomNav();
       if (typeof lucide !== 'undefined') lucide.createIcons();
       if (!navEl.__moreHook) { navEl.__moreHook = true; navEl.addEventListener('scroll', updateSidebarMoreHint); window.addEventListener('resize', updateSidebarMoreHint); }
@@ -6149,21 +6163,53 @@
     }
     function loadAdvances(cb) {
       google.script.run
-        .withSuccessHandler(function(rows) { APP_STATE.advances = rows || []; if (cb) cb(); })
+        .withSuccessHandler(function(rows) { APP_STATE.advances = rows || []; APP_STATE.advLoadedAt = Date.now(); paintAdvanceBadge(); if (cb) cb(); })
         .withFailureHandler(function(err) {
           var box = document.getElementById('advBody');
           if (box) box.innerHTML = '<div class="card" style="color:var(--danger);">Gagal memuat data bon: ' + escapeHtml((err && err.message) || String(err)) + '</div>';
         })
         .listEmployeeAdvances(APP_STATE.authToken);
     }
+    function reloadAdvances() {
+      APP_STATE.payrollCache = null;
+      loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); });
+    }
+    // pengajuan yang bisa diproses akun ini (manajer tidak memproses pengajuannya sendiri)
+    function advanceCanReview(a) {
+      if (!advanceCanManage() || a.status !== 'pending') return false;
+      var me = getMyStaffRow();
+      return (APP_STATE.currentUser || {}).role === 'owner' || !me || me.id !== a.barber_id;
+    }
+    function paintAdvanceBadge() {
+      var el = document.querySelector('[data-badge="advances"]');
+      if (!el) return;
+      var n = (APP_STATE.advances || []).filter(advanceCanReview).length;
+      el.textContent = n ? String(n) : '';
+      el.title = n ? n + ' pengajuan bon menunggu persetujuan' : '';
+    }
+    function maybeRefreshAdvances() {
+      if (!advanceCanManage() || !APP_STATE.authToken) return;
+      if (APP_STATE.advLoading || (APP_STATE.advLoadedAt && Date.now() - APP_STATE.advLoadedAt < 60000)) return;
+      APP_STATE.advLoading = true;
+      loadAdvances(function() { APP_STATE.advLoading = false; });
+      setTimeout(function() { APP_STATE.advLoading = false; }, 15000);
+    }
     function renderAdvancesPage() {
       var canManage = advanceCanManage();
+      var mine = getMyStaffRow();
       document.getElementById('mainContent').innerHTML =
         '<div class="card" style="margin-bottom:16px;">' +
           '<div class="bk-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
             '<div><h3 style="font-size:1.05rem;font-weight:800;">' + (canManage ? 'Bon Karyawan' : 'Bon Saya') + '</h3>' +
-            '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Bon aktif otomatis memotong gaji pada bulan potong yang dipilih (lihat Gaji &amp; Komisi). Bon yang dikembalikan tunai ditandai <b>Lunas</b> agar tidak memotong gaji.</div></div>' +
-            (canManage ? '<button type="button" class="btn btn-primary btn-sm" onclick="openAdvanceModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Catat Bon</button>' : '') +
+            '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">' +
+              (canManage
+                ? 'Karyawan mengajukan bon, lalu Owner/Manajer menyetujui atau menolak. Bon yang disetujui otomatis memotong gaji pada bulan potong yang dipilih (lihat Gaji &amp; Komisi). Bon yang dikembalikan tunai ditandai <b>Lunas</b>.'
+                : 'Ajukan bon (kasbon) ke Owner/Manajer. Setelah disetujui, bon akan memotong gaji Anda pada bulan potong yang dipilih.') +
+            '</div></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              (mine ? '<button type="button" class="btn ' + (canManage ? 'btn-secondary' : 'btn-primary') + ' btn-sm" onclick="openAdvanceRequestModal()"><i data-lucide="send" style="width:15px;height:15px;"></i> Ajukan Bon</button>' : '') +
+              (canManage ? '<button type="button" class="btn btn-primary btn-sm" onclick="openAdvanceModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Catat Bon</button>' : '') +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div id="advBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Memuat data bon...</div></div>';
@@ -6172,10 +6218,55 @@
       loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); });
     }
     function setAdvanceFilter(f) { APP_STATE.advanceFilter = f; drawAdvances(); }
+    var ADV_STATUS = {
+      pending: ['badge-amber', 'Menunggu persetujuan'], active: ['badge-blue', 'Aktif'], repaid: ['badge-green', 'Lunas tunai'],
+      rejected: ['badge-red', 'Ditolak'], cancelled: ['badge-gray', 'Dibatalkan']
+    };
+    function advanceRowHtml(a, canManage) {
+      var me = APP_STATE.currentUser || {};
+      var mine = getMyStaffRow();
+      var st = ADV_STATUS[a.status] || ['badge-gray', a.status];
+      var closed = a.status === 'rejected' || a.status === 'cancelled';
+      var acts = '';
+      if (advanceCanReview(a)) {
+        acts += '<button type="button" class="btn btn-primary btn-sm" style="width:auto;padding:0 10px;" onclick="openAdvanceReviewModal(\'' + a.id + '\')">Setujui</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="rejectAdvance(\'' + a.id + '\')">Tolak</button>';
+      } else if (a.status === 'pending' && mine && mine.id === a.barber_id) {
+        acts += '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="cancelAdvanceRequest(\'' + a.id + '\')">Batalkan</button>';
+      }
+      if (canManage && a.status === 'active') {
+        acts += '<button type="button" class="btn btn-soft btn-sm" style="width:auto;padding:0 10px;" title="Dikembalikan tunai, tidak memotong gaji" onclick="toggleAdvanceRepaid(\'' + a.id + '\', true)">Lunas</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" title="Ubah" onclick="openAdvanceModal(\'' + a.id + '\')"><i data-lucide="pencil" style="width:14px;height:14px;"></i></button>';
+      }
+      if (canManage && a.status === 'repaid') {
+        acts += '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="toggleAdvanceRepaid(\'' + a.id + '\', false)">Aktifkan</button>';
+      }
+      if (me.role === 'owner' && a.status !== 'pending') acts += '<button type="button" class="btn btn-danger btn-sm" title="Hapus" onclick="deleteAdvance(\'' + a.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>';
+
+      var when = a.status === 'repaid' ? 'Dikembalikan ' + escapeHtml(String(a.repaid_at || '').slice(0, 10))
+        : closed ? (a.status === 'rejected' ? 'Ditolak ' : 'Dibatalkan ') + escapeHtml(String(a.reviewed_at || '').slice(0, 10))
+        : 'Potong gaji ' + escapeHtml(payrollMonthLabel(a.deduct_month));
+      var review = '';
+      if (a.status === 'pending' && !advanceCanReview(a) && canManage && mine && mine.id === a.barber_id && me.role !== 'owner') review = '<div class="adv-review">Pengajuan Anda sendiri disetujui oleh Owner.</div>';
+      if (a.status === 'rejected' && a.review_note) review = '<div class="adv-review">Alasan ditolak: <b>' + escapeHtml(a.review_note) + '</b></div>';
+      else if (a.review_note && a.status !== 'cancelled') review = '<div class="adv-review">Catatan persetujuan: <b>' + escapeHtml(a.review_note) + '</b></div>';
+      if (a.requested_amount != null && Number(a.requested_amount) !== Number(a.amount)) review += '<div class="adv-review">Diajukan ' + formatRupiah(a.requested_amount) + ', disetujui ' + formatRupiah(a.amount) + '</div>';
+
+      return '<div class="trx-row adv-row ' + (closed ? 'closed' : a.status) + '">' +
+        '<div class="trx-ic"><i data-lucide="' + (a.status === 'repaid' ? 'check' : a.status === 'pending' ? 'hourglass' : closed ? 'x' : 'hand-coins') + '"></i></div>' +
+        '<div class="trx-main"><div class="trx-top"><b>' + escapeHtml(a.barber_name || getBarberName(a.barber_id)) + '</b>' +
+          '<span class="badge ' + st[0] + '">' + st[1] + '</span></div>' +
+          '<div class="trx-sub"><span class="adv-month"><i data-lucide="calendar" style="width:12px;height:12px;"></i>' + when + '</span></div>' +
+          (a.notes ? '<div class="trx-items">' + escapeHtml(a.notes) + '</div>' : '') +
+          review +
+          '<div class="trx-when">' + (a.source === 'request' ? 'Diajukan ' : 'Bon tanggal ') + escapeHtml(a.source === 'request' ? String(a.created_at || a.advance_date).slice(0, 16).replace('T', ' ') : a.advance_date) +
+            (getActiveBranches().length > 1 && a.branch_id ? ' &middot; ' + escapeHtml(getBranchName(a.branch_id)) : '') + '</div></div>' +
+        '<div class="trx-side"><div class="trx-total">' + formatRupiah(a.amount) + '</div>' + (acts ? '<div class="trx-act">' + acts + '</div>' : '') + '</div>' +
+      '</div>';
+    }
     function drawAdvances() {
       var box = document.getElementById('advBody');
       if (!box) return;
-      var me = APP_STATE.currentUser || {};
       var canManage = advanceCanManage();
       var f = activeBranchFilter();
       var all = (APP_STATE.advances || []).filter(function(a) {
@@ -6184,16 +6275,14 @@
         return (a.branch_id || (b && b.branch_id) || '') === f || !(a.branch_id || (b && b.branch_id));
       });
       var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
-      var filter = APP_STATE.advanceFilter || 'active';
-      var active = all.filter(function(a) { return a.status === 'active'; });
+      var by = function(st) { return all.filter(function(a) { return a.status === st; }); };
+      var pending = by('pending'), active = by('active'), repaid = by('repaid');
+      var closed = all.filter(function(a) { return a.status === 'rejected' || a.status === 'cancelled'; });
       var sum = function(arr) { return arr.reduce(function(t, a) { return t + Number(a.amount || 0); }, 0); };
       var thisMonth = active.filter(function(a) { return a.deduct_month === cur; });
-      var repaidMonth = all.filter(function(a) { return a.status === 'repaid' && String(a.repaid_at || '').slice(0, 7) === cur; });
-      var list = all.filter(function(a) {
-        return filter === 'all' ? true : filter === 'repaid' ? a.status === 'repaid' : a.status === 'active';
-      });
+      var filter = APP_STATE.advanceFilter || (pending.length ? 'pending' : 'active');
+      var list = filter === 'all' ? all : filter === 'closed' ? closed : by(filter);
 
-      // ringkasan per karyawan (bon aktif)
       var per = {};
       active.forEach(function(a) {
         var k = a.barber_id;
@@ -6208,40 +6297,134 @@
       var tab = function(id, label, n) {
         return '<button type="button" class="bk-tab' + (filter === id ? ' active' : '') + '" onclick="setAdvanceFilter(\'' + id + '\')">' + label + ' <span>' + n + '</span></button>';
       };
-      var rows = list.map(function(a) {
-        var repaid = a.status === 'repaid';
-        var acts = '';
-        if (canManage) {
-          acts += repaid
-            ? '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="toggleAdvanceRepaid(\'' + a.id + '\', false)">Aktifkan</button>'
-            : '<button type="button" class="btn btn-soft btn-sm" style="width:auto;padding:0 10px;" title="Dikembalikan tunai, tidak memotong gaji" onclick="toggleAdvanceRepaid(\'' + a.id + '\', true)">Lunas</button>' +
-              '<button type="button" class="btn btn-secondary btn-sm" title="Ubah" onclick="openAdvanceModal(\'' + a.id + '\')"><i data-lucide="pencil" style="width:14px;height:14px;"></i></button>';
-        }
-        if (me.role === 'owner') acts += '<button type="button" class="btn btn-danger btn-sm" title="Hapus" onclick="deleteAdvance(\'' + a.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>';
-        return '<div class="trx-row adv-row' + (repaid ? ' repaid' : '') + '">' +
-          '<div class="trx-ic"><i data-lucide="' + (repaid ? 'check' : 'hand-coins') + '"></i></div>' +
-          '<div class="trx-main"><div class="trx-top"><b>' + escapeHtml(a.barber_name || getBarberName(a.barber_id)) + '</b>' +
-            (repaid ? '<span class="badge badge-green">Lunas tunai</span>' : '<span class="badge badge-amber">Aktif</span>') + '</div>' +
-            '<div class="trx-sub"><span class="adv-month"><i data-lucide="calendar" style="width:12px;height:12px;"></i>' +
-              (repaid ? 'Dikembalikan ' + escapeHtml(String(a.repaid_at || '').slice(0, 10)) : 'Potong gaji ' + escapeHtml(payrollMonthLabel(a.deduct_month))) + '</span></div>' +
-            (a.notes ? '<div class="trx-items">' + escapeHtml(a.notes) + '</div>' : '') +
-            '<div class="trx-when">Bon tanggal ' + escapeHtml(a.advance_date) + (getActiveBranches().length > 1 && a.branch_id ? ' &middot; ' + escapeHtml(getBranchName(a.branch_id)) : '') + '</div></div>' +
-          '<div class="trx-side"><div class="trx-total">' + formatRupiah(a.amount) + '</div>' + (acts ? '<div class="trx-act">' + acts + '</div>' : '') + '</div>' +
-        '</div>';
-      }).join('');
+      var toReview = pending.filter(advanceCanReview);
+      var rows = list.map(function(a) { return advanceRowHtml(a, canManage); }).join('');
+      var empty = { pending: 'Tidak ada pengajuan yang menunggu.', active: 'Tidak ada bon aktif.', repaid: 'Belum ada bon yang lunas tunai.', closed: 'Tidak ada pengajuan yang ditolak/dibatalkan.', all: 'Belum ada catatan bon.' }[filter];
 
       box.innerHTML =
         '<div class="kpi-grid trx-kpi">' +
-          '<div class="card kpi-card dark"><div class="kpi-label">Total bon aktif</div><div class="kpi-val">' + formatRupiah(sum(active)) + '</div></div>' +
+          '<div class="card kpi-card dark"><div class="kpi-label">' + (canManage ? 'Total bon aktif' : 'Bon aktif saya') + '</div><div class="kpi-val">' + formatRupiah(sum(active)) + '</div></div>' +
           '<div class="card kpi-card"><div class="kpi-label">Dipotong gaji ' + escapeHtml(payrollMonthLabel(cur)) + '</div><div class="kpi-val">' + formatRupiah(sum(thisMonth)) + '</div></div>' +
-          '<div class="card kpi-card"><div class="kpi-label">Lunas tunai bulan ini</div><div class="kpi-val">' + formatRupiah(sum(repaidMonth)) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Menunggu persetujuan</div><div class="kpi-val">' + pending.length + ' <small style="font-size:0.75rem;font-weight:600;color:var(--text-muted);">(' + formatRupiah(sum(pending)) + ')</small></div></div>' +
         '</div>' +
+        (toReview.length && filter !== 'pending' ? '<div class="card adv-pending-card" style="margin-bottom:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+          '<div><b>' + toReview.length + ' pengajuan bon</b> menunggu persetujuan Anda.</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="setAdvanceFilter(\'pending\')">Lihat pengajuan</button></div>' : '') +
         (canManage && perHtml ? '<div class="card" style="margin-bottom:16px;padding:14px 16px;"><h3 style="font-size:0.95rem;font-weight:800;margin-bottom:6px;">Bon aktif per karyawan</h3>' + perHtml + '</div>' : '') +
         '<div class="card" style="padding:14px 16px;">' +
-          '<div class="adv-filter"><div class="bk-tabs">' + tab('active', 'Aktif', active.length) + tab('repaid', 'Lunas', all.length - active.length) + tab('all', 'Semua', all.length) + '</div></div>' +
-          (rows || '<div style="text-align:center;color:var(--text-muted);padding:24px;">' + (filter === 'active' ? 'Tidak ada bon aktif.' : 'Belum ada catatan bon.') + '</div>') +
+          '<div class="adv-filter"><div class="bk-tabs">' +
+            tab('pending', 'Menunggu', pending.length) + tab('active', 'Aktif', active.length) + tab('repaid', 'Lunas', repaid.length) +
+            tab('closed', 'Ditolak/Batal', closed.length) + tab('all', 'Semua', all.length) +
+          '</div></div>' +
+          (rows || '<div style="text-align:center;color:var(--text-muted);padding:24px;">' + empty + '</div>') +
         '</div>';
       if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    function advMonthOptions(selected, from) {
+      var p = from.split('-'), y = Number(p[0]), m = Number(p[1]), out = '';
+      for (var i = 0; i < 4; i++) {
+        var v = y + '-' + (m < 10 ? '0' : '') + m;
+        out += '<option value="' + v + '"' + (v === selected ? ' selected' : '') + '>' + payrollMonthLabel(v) + '</option>';
+        m++; if (m > 12) { m = 1; y++; }
+      }
+      return out;
+    }
+    function openAdvanceRequestModal() {
+      var mine = getMyStaffRow();
+      if (!mine) { showToast('warning', 'Akun Anda belum terhubung ke data karyawan.'); return; }
+      var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Ajukan Bon</h3>' +
+        '<div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(mine.name) + ' &middot; pengajuan akan diperiksa Owner/Manajer. Jika disetujui, bon memotong gaji pada bulan yang dipilih.</div>' +
+        '<form onsubmit="submitAdvanceRequest(event)">' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nominal (Rp)</label><input type="number" min="1" step="1" id="arAmt" class="form-control" required></div>' +
+            '<div class="form-group"><label class="form-label">Potong dari gaji</label><select id="arMonth" class="form-control">' + advMonthOptions(cur, cur) + '</select></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Alasan / keperluan</label><input type="text" id="arNotes" class="form-control" maxlength="200" required placeholder="Contoh: biaya sekolah anak"></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Kirim Pengajuan</button>' +
+          '</div>' +
+        '</form>');
+    }
+    function submitAdvanceRequest(event) {
+      event.preventDefault();
+      var payload = {
+        amount: Number(document.getElementById('arAmt').value || 0),
+        deduct_month: document.getElementById('arMonth').value,
+        notes: document.getElementById('arNotes').value.trim()
+      };
+      if (!(payload.amount > 0)) { showToast('warning', 'Nominal bon harus lebih dari 0.'); return; }
+      if (!payload.notes) { showToast('warning', 'Alasan pengajuan wajib diisi.'); return; }
+      closeModal();
+      showLoading('Mengirim pengajuan...');
+      google.script.run
+        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); APP_STATE.advanceFilter = 'pending'; reloadAdvances(); })
+        .withFailureHandler(handleServerError)
+        .requestEmployeeAdvance(APP_STATE.authToken, payload);
+    }
+    function cancelAdvanceRequest(id) {
+      var go = function() {
+        showLoading('Membatalkan...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+          .withFailureHandler(handleServerError)
+          .cancelEmployeeAdvanceRequest(APP_STATE.authToken, id);
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Batalkan pengajuan bon?', icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, batalkan', cancelButtonText: 'Tidak' })
+          .then(function(x) { if (x && x.isConfirmed) go(); });
+      } else if (confirm('Batalkan pengajuan bon ini?')) go();
+    }
+    function openAdvanceReviewModal(id) {
+      var a = (APP_STATE.advances || []).find(function(x) { return x.id === id; });
+      if (!a) return;
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Setujui Pengajuan Bon</h3>' +
+        '<div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:10px;">' + escapeHtml(a.barber_name || getBarberName(a.barber_id)) + ' mengajukan ' + formatRupiah(a.amount) + '.</div>' +
+        (a.notes ? '<div class="reward-strip" style="margin-bottom:14px;padding:10px 14px;"><div class="tx"><b>Alasan</b><span>' + escapeHtml(a.notes) + '</span></div></div>' : '') +
+        '<form onsubmit="submitAdvanceReview(event, \'' + a.id + '\')">' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nominal disetujui (Rp)</label><input type="number" min="1" step="1" id="avAmt" class="form-control" value="' + Number(a.amount) + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Potong dari gaji</label><select id="avMonth" class="form-control">' + advMonthOptions(a.deduct_month, String(a.advance_date).slice(0, 7)) + '</select></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="avNote" class="form-control" maxlength="200" placeholder="Contoh: diambil dari laci kasir"></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Setujui Bon</button>' +
+          '</div>' +
+        '</form>');
+    }
+    function submitAdvanceReview(event, id) {
+      event.preventDefault();
+      var payload = { id: id, approve: true, amount: Number(document.getElementById('avAmt').value || 0),
+                      deduct_month: document.getElementById('avMonth').value, note: document.getElementById('avNote').value.trim() };
+      if (!(payload.amount > 0)) { showToast('warning', 'Nominal bon harus lebih dari 0.'); return; }
+      closeModal();
+      showLoading('Menyetujui bon...');
+      google.script.run
+        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+        .withFailureHandler(handleServerError)
+        .reviewEmployeeAdvance(APP_STATE.authToken, payload);
+    }
+    function rejectAdvance(id) {
+      var go = function(reason) {
+        showLoading('Menolak pengajuan...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+          .withFailureHandler(handleServerError)
+          .reviewEmployeeAdvance(APP_STATE.authToken, { id: id, approve: false, note: reason });
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Tolak pengajuan bon?', input: 'text', inputLabel: 'Alasan penolakan (akan dilihat karyawan)', inputAttributes: { maxlength: 200 },
+                    showCancelButton: true, confirmButtonText: 'Tolak', cancelButtonText: 'Batal', confirmButtonColor: '#C2412F',
+                    inputValidator: function(v) { return (v || '').trim() ? undefined : 'Alasan wajib diisi'; } })
+          .then(function(x) { if (x && x.isConfirmed) go(String(x.value).trim()); });
+      } else {
+        var r = prompt('Alasan penolakan:');
+        if (r && r.trim()) go(r.trim());
+      }
     }
     function openAdvanceModal(id) {
       var a = id ? (APP_STATE.advances || []).find(function(x) { return x.id === id; }) : null;
@@ -6299,7 +6482,7 @@
       closeModal();
       showLoading('Menyimpan bon...');
       google.script.run
-        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); APP_STATE.payrollCache = null; loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); }); })
+        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
         .withFailureHandler(handleServerError)
         .saveEmployeeAdvance(APP_STATE.authToken, payload);
     }
@@ -6307,7 +6490,7 @@
       var go = function() {
         showLoading('Menyimpan...');
         google.script.run
-          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); APP_STATE.payrollCache = null; loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); }); })
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
           .withFailureHandler(handleServerError)
           .setEmployeeAdvanceRepaid(APP_STATE.authToken, id, repaid);
       };
@@ -6320,7 +6503,7 @@
       var go = function() {
         showLoading('Menghapus bon...');
         google.script.run
-          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); APP_STATE.payrollCache = null; loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); }); })
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
           .withFailureHandler(handleServerError)
           .deleteEmployeeAdvance(APP_STATE.authToken, id);
       };
