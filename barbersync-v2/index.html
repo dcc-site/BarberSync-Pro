@@ -2220,7 +2220,7 @@
       (list || []).forEach(function(a) { LIVE.seen[a.id] = 1; });
     }
     function startLiveUpdates() {
-      stopLiveUpdates();
+      if (LIVE.timer) clearInterval(LIVE.timer);
       LIVE.timer = setInterval(pollLiveUpdates, LIVE_INTERVAL_MS);
     }
     function stopLiveUpdates() {
