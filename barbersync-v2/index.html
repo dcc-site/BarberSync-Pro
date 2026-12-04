@@ -1305,11 +1305,14 @@
     .bk-empty { text-align: center; padding: 32px 12px; color: var(--text-muted); font-size: 0.88rem; }
     .bk-empty svg { width: 32px; height: 32px; margin-bottom: 6px; opacity: 0.6; }
     @media (max-width: 767px) {
-      .bk-head-acts { width: 100%; }
-      .bk-head-acts .btn-primary { flex: 1; }
+      .bk-head-acts { width: 100%; flex-wrap: nowrap; }
+      .bk-head-acts .btn-primary { flex: 1; justify-content: center; }
+      .bk-lbl { display: none; }
       .bk-item { gap: 10px; }
       .bk-time { width: 56px; }
-      .bk-acts .btn { flex: 1 1 auto; justify-content: center; }
+      .bk-acts { flex-wrap: nowrap; }
+      .bk-acts .btn { flex: 1 1 auto; justify-content: center; min-width: 0; padding-left: 8px; padding-right: 8px; }
+      .bk-acts .bk-ic { flex: 0 0 38px; width: 38px; padding: 0; }
     }
     .shift-kpi3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
     @media (max-width: 767px) {
@@ -4842,8 +4845,8 @@
           (isActionable ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + b.id + '\')"><i data-lucide="shopping-bag" style="width:14px;height:14px;"></i> Bayar</button>' : '') +
           (isActionable && b.status === 'pending' ? '<button type="button" class="btn btn-soft btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')"><i data-lucide="check" style="width:14px;height:14px;"></i> Konfirmasi</button>' : '') +
           (isActionable && isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')">Masuk Antrean</button>' : '') +
-          '<a href="' + waLink + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm" title="Kirim konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i> WA</a>' +
-          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')">Batal</button>' : '');
+          '<a href="' + waLink + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm bk-ic" title="Kirim konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i><span class="bk-lbl"> WA</span></a>' +
+          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm bk-ic" title="Batalkan booking" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')"><i data-lucide="x" style="width:14px;height:14px;"></i><span class="bk-lbl"> Batal</span></button>' : '');
         return '<div class="bk-item' + (isActionable ? '' : ' closed') + (b.status === 'pending' ? ' pending' : '') + '">' +
           '<div class="bk-time"><b>' + escapeHtml(b.appointment_time || '-') + '</b><span>' + escapeHtml(b.queue_number || '') + '</span></div>' +
           '<div class="bk-body">' +
@@ -4883,7 +4886,7 @@
             '</div>' +
             '<div class="bk-head-acts">' +
               '<button type="button" class="btn btn-primary btn-sm" onclick="openBookingModal()"><i data-lucide="plus" style="width:14px;height:14px;"></i> Tambah Booking</button>' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()" title="Salin link booking untuk pelanggan"><i data-lucide="link" style="width:14px;height:14px;"></i> Link Pelanggan</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()" title="Salin link booking untuk pelanggan"><i data-lucide="link" style="width:14px;height:14px;"></i> Link<span class="bk-lbl"> Pelanggan</span></button>' +
               '<button type="button" class="btn btn-secondary btn-sm bk-icon-btn" onclick="refreshAllData()" title="Muat ulang"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i></button>' +
             '</div>' +
           '</div>' +
