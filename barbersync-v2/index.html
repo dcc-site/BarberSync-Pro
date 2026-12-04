@@ -1351,6 +1351,28 @@
       .dash-bottom > :last-child { order: -1; }
       .dash-chart { height: 180px !important; }
     }
+
+    /* ===== Tahap 4: perapian ===== */
+    .sch-day { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .sch-name { display: flex; align-items: center; gap: 8px; min-width: 96px; font-weight: 700; cursor: pointer; }
+    .sch-name input { width: 18px; height: 18px; }
+    .sch-time { display: flex; align-items: center; gap: 6px; }
+    .sch-time input { width: 118px; min-width: 0; padding-left: 10px; padding-right: 6px; }
+    .sch-quota { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-muted); }
+    .sch-quota input { width: 96px; }
+    .sch-day:has(.sch-name input:not(:checked)) .sch-time, .sch-day:has(.sch-name input:not(:checked)) .sch-quota { opacity: .45; }
+    .perm-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; margin: 0 6px 8px 0; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 0.84rem; cursor: pointer; user-select: none; }
+    .perm-chip input, .perm-all input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
+    .perm-chip:has(input:checked) { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); font-weight: 600; }
+    .perm-all { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border-radius: 999px; background: var(--primary-soft); font-size: 0.8rem; font-weight: 700; color: var(--primary); cursor: pointer; white-space: nowrap; }
+    .card .btn, .sec-head .btn { white-space: nowrap; }
+    @media (max-width: 767px) {
+      .sch-day { display: grid; grid-template-columns: 1fr auto; row-gap: 8px; }
+      .sch-quota { grid-column: 2; grid-row: 1; }
+      .sch-time { grid-column: 1 / -1; grid-row: 2; }
+      .sch-time input { flex: 1 1 0; width: auto; font-size: 0.85rem; }
+      .card h3, .card h4 { min-width: 0; }
+    }
   </style>
 </head>
 <body>
@@ -2317,8 +2339,12 @@
       var mine = d.barbers.find(function(b) { return b.user_id === u.id; });
       var canPick = u.role === 'owner' || u.role === 'manager';
       if (!canPick) return mine ? mine.id : '';
-      var valid = d.barbers.some(function(b) { return b.id === APP_STATE.scheduleBarberId; });
-      if (!valid) APP_STATE.scheduleBarberId = mine ? mine.id : (d.barbers[0] ? d.barbers[0].id : '');
+      var eligible = d.barbers.filter(function(b) { return (b.staff_role || 'barber') !== 'cashier'; });
+      var valid = eligible.some(function(b) { return b.id === APP_STATE.scheduleBarberId; });
+      if (!valid) {
+        var mineOk = mine && eligible.some(function(b) { return b.id === mine.id; });
+        APP_STATE.scheduleBarberId = mineOk ? mine.id : (eligible[0] ? eligible[0].id : '');
+      }
       return APP_STATE.scheduleBarberId;
     }
 
@@ -2363,17 +2389,17 @@
         var working = s ? s.is_working : true;
         var st = s ? s.start_time : shopOpen;
         var en = s ? s.end_time : shopClose;
-        return '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--border);">' +
-          '<label style="display:flex;align-items:center;gap:8px;min-width:120px;font-weight:700;cursor:pointer;">' +
+        return '<div class="sch-day">' +
+          '<label class="sch-name">' +
             '<input type="checkbox" id="schWork' + wd + '"' + (working ? ' checked' : '') + '> ' + SCH_DAY_NAMES[wd] +
           '</label>' +
-          '<div style="display:flex;align-items:center;gap:6px;">' +
-            '<input type="time" id="schStart' + wd + '" class="form-control" style="width:120px;" value="' + st + '">' +
+          '<div class="sch-time">' +
+            '<input type="time" id="schStart' + wd + '" class="form-control" value="' + st + '">' +
             '<span>-</span>' +
-            '<input type="time" id="schEnd' + wd + '" class="form-control" style="width:120px;" value="' + en + '">' +
+            '<input type="time" id="schEnd' + wd + '" class="form-control" value="' + en + '">' +
           '</div>' +
-          '<label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:var(--text-muted);width:100%;">Kuota booking/hari ' +
-            '<input type="number" min="1" max="100" id="schMax' + wd + '" class="form-control" style="width:90px;" placeholder="Bebas" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '"></label>' +
+          '<label class="sch-quota">Kuota/hari ' +
+            '<input type="number" min="1" max="100" id="schMax' + wd + '" class="form-control" placeholder="Bebas" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '"></label>' +
         '</div>';
       }).join('');
 
@@ -2407,8 +2433,8 @@
 
       container.innerHTML =
         '<div class="card" style="margin-bottom:16px;">' +
-          '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja' + (barber ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking pada hari dan jam kerja ini. Kuota booking/hari (opsional): batas jumlah booking per hari; kosong = tidak dibatasi. Jam operasional toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.</p>' +
+          '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking pada hari & jam kerja yang dicentang. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.</p>' +
           pickerHtml + dayRows +
           '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' +
         '</div>' +
@@ -3143,7 +3169,7 @@
           '<td>' + escapeHtml(getCustomerName(a.customer_id)) + '</td>' +
           '<td>' + escapeHtml(getBarberName(a.barber_id)) + '</td>' +
           '<td>' + escapeHtml(a.appointment_time) + '</td>' +
-          '<td><span class="badge ' + badgeCls + '">' + escapeHtml(a.status) + '</span></td>' +
+          '<td><span class="badge ' + badgeCls + '">' + escapeHtml(statusLabel(a.status)) + '</span></td>' +
         '</tr>';
       }).join('');
 
@@ -3429,7 +3455,7 @@
         var shiftBarberOpts = '<option value="">-- Pilih Barber per Layanan --</option>' +
           APP_STATE.data.barbers.map(function(b) {
             var sel = String(pos.defaultShiftBarberId) === String(b.id) ? 'selected' : '';
-            return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + ' (' + escapeHtml(b.status) + ')</option>';
+            return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + ' (' + escapeHtml(statusLabel(b.status)) + ')</option>';
           }).join('');
         shiftBarberSelectorHtml =
           '<div style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--radius-sm);padding:10px;margin-bottom:12px;">' +
@@ -3449,7 +3475,7 @@
           '<td>' + escapeHtml(getCustomerName(t.customer_id)) + '</td>' +
           '<td>' + formatRupiah(t.total) + '</td>' +
           '<td>' + escapeHtml(t.payment_method) + '</td>' +
-          '<td><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'VOID' : 'PAID') + '</span></td>' +
+          '<td><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'Dibatalkan' : 'Lunas') + '</span></td>' +
           '<td>' +
             '<div style="display:flex;gap:6px;">' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="viewTransactionReceipt(\'' + t.id + '\')" title="Lihat Struk"><i data-lucide="printer" style="width:14px;height:14px;"></i></button>' +
@@ -3516,7 +3542,7 @@
             '<div class="form-group">' +
               '<label class="form-label">Metode Pembayaran</label>' +
               '<select class="form-control" onchange="setPosPaymentMethod(this.value)">' +
-                '<option value="Tunai" ' + (pos.paymentMethod === 'Tunai' ? 'selected' : '') + '>Tunai (Cash)</option>' +
+                '<option value="Tunai" ' + (pos.paymentMethod === 'Tunai' ? 'selected' : '') + '>Tunai</option>' +
                 '<option value="QRIS" ' + (pos.paymentMethod === 'QRIS' ? 'selected' : '') + '>QRIS</option>' +
                 '<option value="Transfer" ' + (pos.paymentMethod === 'Transfer' ? 'selected' : '') + '>Transfer Bank</option>' +
                 '<option value="Debit" ' + (pos.paymentMethod === 'Debit' ? 'selected' : '') + '>Kartu Debit</option>' +
@@ -4162,7 +4188,7 @@
         return '<div class="trx-row' + (isVoid ? ' void' : '') + '">' +
           '<div class="trx-ic"><i data-lucide="' + (isVoid ? 'receipt' : 'receipt-text') + '"></i></div>' +
           '<div class="trx-main">' +
-            '<div class="trx-top"><b>' + escapeHtml(t.invoice_no) + '</b><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'VOID' : 'PAID') + '</span></div>' +
+            '<div class="trx-top"><b>' + escapeHtml(t.invoice_no) + '</b><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'Dibatalkan' : 'Lunas') + '</span></div>' +
             '<div class="trx-sub">' + escapeHtml(getCustomerName(t.customer_id)) + ' &middot; ' + escapeHtml(t.payment_method || '-') + (getActiveBranches().length ? ' &middot; ' + escapeHtml(getBranchName(t.branch_id)) : '') + '</div>' +
             (names ? '<div class="trx-items">' + escapeHtml(names) + '</div>' : '') +
             '<div class="trx-when">' + escapeHtml(when) + '</div>' +
@@ -4432,6 +4458,10 @@
     }
 
     /* ---- Booking: tambah manual oleh staf & link booking pelanggan ---- */
+    function statusLabel(v) {
+      var m = { available: 'Tersedia', busy: 'Sibuk', off: 'Libur', active: 'Aktif', inactive: 'Nonaktif', suspended: 'Ditangguhkan' };
+      return m[v] || BOOKING_STATUS_LABEL[v] || v || '';
+    }
     var BOOKING_STATUS_LABEL = { pending: 'Menunggu Konfirmasi', confirmed: 'Terkonfirmasi', waiting: 'Masuk Antrean', in_progress: 'Dilayani', done: 'Selesai', cancelled: 'Dibatalkan', skipped: 'Dilewati' };
 
     function copyBookingLink() {
@@ -4738,7 +4768,7 @@
       var settingsBanner = isOwnerOrManager ?
         '<div style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--radius-sm);padding:12px;margin-bottom:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">' +
           '<div>' +
-            '<div style="font-weight:700;font-size:0.875rem;color:var(--primary);margin-bottom:2px;"><i data-lucide="award" style="width:16px;height:16px;vertical-align:text-bottom;"></i> Kebijakan Poin Loyalitas (Loyalty Points)</div>' +
+            '<div style="font-weight:700;font-size:0.875rem;color:var(--primary);margin-bottom:2px;"><i data-lucide="award" style="width:16px;height:16px;vertical-align:text-bottom;"></i> Kebijakan Poin Loyalitas</div>' +
             '<div style="font-size:0.8rem;color:var(--text-muted);">Setiap kelipatan <strong>' + formatRupiah(ptsPerAmount) + '</strong> transaksi pembayaran, pelanggan otomatis mendapat <strong>' + ptsEarned + ' Poin</strong>.</div>' +
           '</div>' +
           '<button type="button" class="btn btn-primary btn-sm" onclick="openLoyaltySettingsModal()">Atur Poin Loyalitas</button>' +
@@ -4894,7 +4924,7 @@
               '<div style="font-size:0.78rem;color:var(--text-muted);">Login: ' + escapeHtml(staffEmail) + '</div>' +
               '<div style="font-size:0.78rem;color:var(--text-muted);">Cabang: ' + escapeHtml(b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div>' +
             '</div>' +
-            '<span class="badge ' + statusBadge + '">' + escapeHtml(b.status) + '</span>' +
+            '<span class="badge ' + statusBadge + '">' + escapeHtml(statusLabel(b.status)) + '</span>' +
           '</div>' +
           '<div style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-size:0.82rem;margin-bottom:12px;">' +
             '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Gaji Pokok / bln:</span><strong>' + formatRupiah(b.base_salary || 0) + '</strong></div>' +
@@ -5899,7 +5929,7 @@
           '<td><strong>' + escapeHtml(u.name) + '</strong></td>' +
           '<td>' + escapeHtml(u.email) + '</td>' +
           '<td><span class="badge badge-green" style="text-transform:uppercase;">' + escapeHtml(roleDisplay) + '</span></td>' +
-          '<td><span class="badge ' + (u.status === 'active' ? 'badge-blue' : 'badge-red') + '">' + escapeHtml(u.status) + '</span></td>' +
+          '<td><span class="badge ' + (u.status === 'active' ? 'badge-blue' : 'badge-red') + '">' + escapeHtml(statusLabel(u.status)) + '</span></td>' +
           '<td>' +
             '<div style="display:flex;gap:6px;">' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="openUserModal(\'' + u.id + '\')">Edit</button>' +
@@ -5940,7 +5970,7 @@
         '<div class="card" style="border-color: #F2CFC6; background: #FBEDEA;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">' +
             '<div>' +
-              '<h3 style="font-size:1.05rem;font-weight:800;color: var(--danger);margin-bottom:4px;">Penghapusan Data Contoh (Sample Data)</h3>' +
+              '<h3 style="font-size:1.05rem;font-weight:800;color: var(--danger);margin-bottom:4px;">Hapus Data Contoh</h3>' +
               '<p style="font-size:0.85rem;color: #7A2A1E;">Hapus seluruh data sampel (staff, pelanggan, produk, layanan, transaksi, pengeluaran) untuk memulai pencatatan toko baru yang bersih.</p>' +
             '</div>' +
             '<button type="button" class="btn btn-danger" onclick="confirmClearSampleData()"><i data-lucide="trash-2" style="width:16px;height:16px;"></i> Hapus Data Contoh</button>' +
@@ -6037,7 +6067,7 @@
 
         var checkBoxes = modOptions.map(function(m) {
           var checked = isAll || arr.indexOf(m.id) !== -1;
-          return '<label style="display:inline-flex;align-items:center;gap:6px;margin-right:14px;margin-bottom:6px;font-size:0.85rem;cursor:pointer;">' +
+          return '<label class="perm-chip">' +
             '<input type="checkbox" class="perm-chk-' + r.id + '" value="' + m.id + '" ' + (checked ? 'checked' : '') + '> ' +
             escapeHtml(m.label) +
           '</label>';
@@ -6046,7 +6076,7 @@
         return '<div class="card" style="margin-bottom:14px;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
             '<h4 style="font-size:1rem;font-weight:800;text-transform:uppercase;">Peran: ' + escapeHtml(r.label) + '</h4>' +
-            '<label style="font-size:0.8rem;font-weight:700;color:var(--primary);cursor:pointer;"><input type="checkbox" id="permAll_' + r.id + '" ' + (isAll ? 'checked' : '') + ' onchange="toggleAllPerms(\'' + r.id + '\', this.checked)"> Akses Semua Modul</label>' +
+            '<label class="perm-all"><input type="checkbox" id="permAll_' + r.id + '" ' + (isAll ? 'checked' : '') + ' onchange="toggleAllPerms(\'' + r.id + '\', this.checked)"> Pilih semua</label>' +
           '</div>' +
           '<div id="permContainer_' + r.id + '" style="' + (isAll ? 'opacity:0.5;pointer-events:none;' : '') + '">' + checkBoxes + '</div>' +
         '</div>';
@@ -6070,7 +6100,7 @@
         var userArr = userIsAll ? [] : baseMods.split(',');
         var userChecks = modOptions.map(function(m) {
           var checked = userIsAll || userArr.indexOf(m.id) !== -1;
-          return '<label style="display:inline-flex;align-items:center;gap:6px;margin-right:14px;margin-bottom:6px;font-size:0.85rem;cursor:pointer;">' +
+          return '<label class="perm-chip">' +
             '<input type="checkbox" class="perm-user-chk" value="' + m.id + '" ' + (checked ? 'checked' : '') + '> ' + escapeHtml(m.label) + '</label>';
         }).join('');
         var userOptions = staffUsers.map(function(u) {
@@ -6112,7 +6142,7 @@
               '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:12px;">Log Aktivitas Sistem</h3>' +
               '<div class="table-responsive" style="max-height:500px;overflow-y:auto;">' +
                 '<table class="data-table">' +
-                  '<thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Keterangan</th></tr></thead>' +
+                  '<thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Keterangan</th></tr></thead>' +
                   '<tbody>' + (activityRows || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Belum ada aktivitas tercatat.</td></tr>') + '</tbody>' +
                 '</table>' +
               '</div>' +
