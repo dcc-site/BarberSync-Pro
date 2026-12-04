@@ -1261,6 +1261,16 @@
     .shift-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .shift-loc { display: inline-flex; align-items: center; gap: 3px; font-size: 0.72rem; color: var(--primary); text-decoration: none; background: var(--primary-soft); padding: 3px 8px; border-radius: 99px; }
     .shift-acts { display: flex; gap: 6px; justify-content: flex-end; }
+    .shift-sched, .shift-info { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.76rem; color: var(--text-muted); }
+    .shift-sched { margin: -10px 4px 18px; }
+    .shift-info { margin-top: 3px; }
+    .shift-sched span, .shift-info span { display: inline-flex; align-items: center; gap: 4px; }
+    .shift-sched svg, .shift-info svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .shift-sched .late, .shift-info .late { color: #C2410C; font-weight: 600; }
+    .shift-staff.is-off { background: #FAFBFD; }
+    .shift-staff.is-off .pr-name { color: var(--text-muted); }
+    .shift-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+    @media (max-width: 767px) { .shift-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
     .pr-shift { display: flex; gap: 8px; align-items: flex-start; font-size: 0.75rem; color: var(--text-main); background: var(--surface-2); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
     .pr-shift svg { flex-shrink: 0; margin-top: 2px; color: var(--primary); }
 
@@ -3172,22 +3182,55 @@
       var today = APP_STATE.data.serverDate || '';
       var todays = shiftsOf(me.id).filter(function(s) { return String(s.shift_date) === today; });
       var todayMin = todays.reduce(function(a, s) { return a + liveMinutes(s); }, 0);
+      var sch = staffScheduleOn(me, today);
+      var multiBranch = getActiveBranches().length > 1;
+      var schLine = !sch ? '' : '<div class="shift-sched">' +
+        '<span><i data-lucide="calendar-clock"></i>' + (sch.working ? 'Jadwal hari ini ' + escapeHtml(sch.start) + ' &ndash; ' + escapeHtml(sch.end) : escapeHtml(sch.off || 'Libur') + ' hari ini') + '</span>' +
+        (sch.working && multiBranch ? '<span><i data-lucide="map-pin"></i>' + escapeHtml(sch.branch ? getBranchName(sch.branch) : 'Semua cabang') + '</span>' : '') +
+        (todays.length && shiftLateMin(todays[0], sch) ? '<span class="late"><i data-lucide="alert-circle"></i>Terlambat ' + lateText(shiftLateMin(todays[0], sch)) + '</span>' : '') +
+      '</div>';
       if (open) {
         return '<div class="shift-card on">' +
           '<div class="shift-ic"><i data-lucide="clock"></i></div>' +
           '<div class="shift-tx"><b>Sedang bertugas</b><span>Buka shift ' + wibTime(open.opened_at) + ' WIB &middot; ' + durText(liveMinutes(open)) + (open.opening_cash != null ? ' &middot; modal ' + formatRupiah(open.opening_cash) : '') + '</span></div>' +
           '<button type="button" class="btn btn-sm shift-btn-close" onclick="doShift(\'close\')"><i data-lucide="log-out" style="width:14px;height:14px;"></i> Tutup Shift</button>' +
-        '</div>';
+        '</div>' + schLine;
       }
       return '<div class="shift-card' + (todays.length ? ' done' : ' off') + '">' +
         '<div class="shift-ic"><i data-lucide="' + (todays.length ? 'check-circle' : 'alarm-clock') + '"></i></div>' +
         '<div class="shift-tx"><b>' + (todays.length ? 'Shift hari ini selesai' : 'Belum buka shift') + '</b><span>' +
           (todays.length ? 'Total ' + durText(todayMin) + ' hari ini' : 'Wajib buka shift & isi modal laci kas sebelum melayani') + '</span></div>' +
         '<button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')"><i data-lucide="log-in" style="width:14px;height:14px;"></i> Buka Shift</button>' +
-      '</div>';
+      '</div>' + schLine;
     }
 
     function setShiftDate(v) { APP_STATE.shiftDate = v || ''; renderActivePage(); }
+
+    // Jadwal staf pada tanggal (YYYY-MM-DD): slot khusus > jadwal mingguan > jam buka toko.
+    // null = tidak memakai jadwal (kasir).
+    function staffScheduleOn(b, dateStr) {
+      if (!b || (b.staff_role || 'barber') === 'cashier') return null;
+      var D = APP_STATE.data, st = D.settings || {};
+      var day = String(dateStr).slice(0, 10);
+      var res = { working: true, start: st.booking_open_time || '09:00', end: st.booking_close_time || '21:00', branch: barberBranchOn(b.id, day), off: '' };
+      var slot = (D.barberSlotDays || []).find(function(x) { return x.barber_id === b.id && String(x.slot_date).slice(0, 10) === day; });
+      var wd = new Date(day + 'T00:00:00Z').getUTCDay();
+      var sc = (D.barberSchedules || []).find(function(x) { return x.barber_id === b.id && Number(x.weekday) === wd; });
+      if (slot) { res.start = slot.start_time; res.end = slot.end_time; }
+      else if (sc) { res.working = !!sc.is_working; res.start = sc.start_time; res.end = sc.end_time; if (!sc.is_working) res.off = 'Libur mingguan'; }
+      var to = (D.barberTimeOff || []).find(function(t) { return t.barber_id === b.id && String(t.off_date).slice(0, 10) === day && (!t.start_time || !t.end_time); });
+      if (to) { res.working = false; res.off = to.reason ? 'Libur: ' + to.reason : 'Libur'; }
+      return res;
+    }
+    function hmToMin(t) { var m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+    // keterlambatan buka shift pertama dibanding jam mulai jadwal (toleransi 10 menit)
+    function shiftLateMin(firstShift, sch) {
+      if (!firstShift || !sch || !sch.working) return 0;
+      var a = hmToMin(wibTime(firstShift.opened_at)), b = hmToMin(sch.start);
+      if (a == null || b == null) return 0;
+      return a - b > 10 ? a - b : 0;
+    }
+    function lateText(m) { return m >= 60 ? Math.floor(m / 60) + ' j ' + (m % 60) + ' mnt' : m + ' mnt'; }
 
     function shiftRowHtml(s, canManage) {
       var me = APP_STATE.currentUser || {};
@@ -3232,26 +3275,41 @@
           return sh ? sh.branch_id : barberBranchOn(b.id, day);
         };
         var staff = (APP_STATE.data.barbers || []).filter(function(b) { var br = dayBranch(b); return !f || !br || br === f; });
-        var onDuty = 0, done = 0, absent = 0;
-        var rows = staff.map(function(b) {
+        var onDuty = 0, done = 0, absent = 0, offCnt = 0;
+        var multiBranch = getActiveBranches().length > 1;
+        var cards = staff.map(function(b) {
           var ss = shiftsOf(b.id).filter(function(s) { return String(s.shift_date) === day; });
           var open = ss.filter(function(s) { return !s.closed_at; }).pop();
           var total = ss.reduce(function(a, s) { return a + liveMinutes(s); }, 0);
-          var st;
-          if (open) { st = '<span class="badge badge-green">Bertugas</span>'; onDuty++; }
-          else if (ss.length) { st = '<span class="badge badge-blue">Sudah pulang</span>'; done++; }
-          else { st = '<span class="badge badge-gray">' + (day === today ? 'Belum datang' : 'Tidak masuk') + '</span>'; absent++; }
+          var sch = staffScheduleOn(b, day);
+          var isOff = !ss.length && sch && !sch.working;
+          var st, rank;
+          if (open) { st = '<span class="badge badge-green">Bertugas</span>'; onDuty++; rank = 0; }
+          else if (ss.length) { st = '<span class="badge badge-blue">Sudah pulang</span>'; done++; rank = 2; }
+          else if (isOff) { st = '<span class="badge badge-gray">Libur</span>'; offCnt++; rank = 3; }
+          else { st = '<span class="badge badge-amber">' + (day === today ? 'Belum datang' : 'Tidak masuk') + '</span>'; absent++; rank = 1; }
+          var late = shiftLateMin(ss[0], sch);
+          var info = [];
+          if (sch) info.push('<span><i data-lucide="calendar-clock"></i>' + (sch.working ? escapeHtml(sch.start) + ' &ndash; ' + escapeHtml(sch.end) : escapeHtml(sch.off || 'Libur')) + '</span>');
+          else info.push('<span><i data-lucide="user"></i>Kasir</span>');
+          if (multiBranch) info.push('<span><i data-lucide="map-pin"></i>' + escapeHtml(dayBranch(b) ? getBranchName(dayBranch(b)) : 'Semua cabang') + '</span>');
+          if (ss.length) info.push('<span><i data-lucide="timer"></i>' + durText(total) + '</span>');
+          if (late) info.push('<span class="late"><i data-lucide="alert-circle"></i>Terlambat ' + lateText(late) + '</span>');
           var btn = day !== today ? '' : (open
             ? '<button type="button" class="btn btn-secondary btn-sm" onclick="doShift(\'close\', \'' + b.id + '\')">Tutup shift</button>'
             : '<button type="button" class="btn btn-soft btn-sm" onclick="doShift(\'open\', \'' + b.id + '\')">Buka shift</button>');
-          return '<div class="card shift-staff">' +
+          return { rank: rank, name: String(b.name || ''), html: '<div class="card shift-staff' + (isOff ? ' is-off' : '') + '">' +
             '<div class="shift-staff-top"><span class="cs-av">' + escapeHtml(String(b.name || '?').charAt(0).toUpperCase()) + '</span>' +
-              '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(b.name) + '</div><div class="pr-sub">' + escapeHtml(dayBranch(b) ? getBranchName(dayBranch(b)) : 'Semua cabang') + (ss.length ? ' &middot; total ' + durText(total) : '') + '</div></div>' +
+              '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(b.name) + '</div>' +
+              '<div class="shift-info">' + info.join('') + '</div></div>' +
               st + '</div>' +
             (ss.length ? ss.map(function(s) { return shiftRowHtml(s, true); }).join('') : '') +
             (btn ? '<div class="shift-acts" style="margin-top:8px;">' + btn + '</div>' : '') +
-          '</div>';
-        }).join('');
+          '</div>' };
+        });
+        // urutan: bertugas, belum datang, sudah pulang, libur
+        cards.sort(function(a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
+        var rows = cards.map(function(c) { return c.html; }).join('');
 
         html +=
           '<div class="card" style="margin:16px 0;">' +
@@ -3259,10 +3317,11 @@
               '<input type="date" class="form-control" style="width:auto;min-height:42px;" value="' + day + '" max="' + today + '" onchange="setShiftDate(this.value)"></div>' +
             '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Semua staf wajib buka shift (dengan modal laci kas) sebelum melayani atau menerima pembayaran, dan tutup shift (hitung uang laci) saat pulang.</div>' +
           '</div>' +
-          '<div class="kpi-grid trx-kpi">' +
+          '<div class="kpi-grid shift-kpi">' +
             '<div class="card kpi-card dark"><div class="kpi-label">Bertugas</div><div class="kpi-val">' + onDuty + '</div></div>' +
-            '<div class="card kpi-card"><div class="kpi-label">Sudah pulang</div><div class="kpi-val">' + done + '</div></div>' +
             '<div class="card kpi-card"><div class="kpi-label">' + (day === today ? 'Belum datang' : 'Tidak masuk') + '</div><div class="kpi-val">' + absent + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">Sudah pulang</div><div class="kpi-val">' + done + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">Libur</div><div class="kpi-val">' + offCnt + '</div></div>' +
           '</div>' +
           '<div class="pr-grid">' + (rows || '<div class="card">Belum ada data staf.</div>') + '</div>';
       }
