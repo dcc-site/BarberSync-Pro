@@ -1270,7 +1270,14 @@
     .shift-staff.is-off { background: #FAFBFD; }
     .shift-staff.is-off .pr-name { color: var(--text-muted); }
     .shift-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
-    @media (max-width: 767px) { .shift-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+    .shift-kpi3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+    @media (max-width: 767px) {
+      .shift-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+      .shift-kpi3 { gap: 8px !important; }
+      .shift-kpi3 .kpi-card { padding: 12px !important; min-height: 0 !important; }
+      .shift-kpi3 .kpi-label { font-size: 0.7rem !important; }
+      .shift-kpi3 .kpi-val { font-size: 1.15rem !important; }
+    }
     .pr-shift { display: flex; gap: 8px; align-items: flex-start; font-size: 0.75rem; color: var(--text-main); background: var(--surface-2); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
     .pr-shift svg { flex-shrink: 0; margin-top: 2px; color: var(--primary); }
 
@@ -3334,7 +3341,7 @@
         mineList.forEach(function(s) { perDay[s.shift_date] = (perDay[s.shift_date] || 0) + liveMinutes(s); });
         var days = Object.keys(perDay).length, full = Object.keys(perDay).filter(function(k) { return perDay[k] >= 480; }).length;
         var mins = Object.keys(perDay).reduce(function(a, k) { return a + perDay[k]; }, 0);
-        html += '<div class="kpi-grid trx-kpi" style="margin-top:16px;">' +
+        html += '<div class="kpi-grid shift-kpi3" style="margin-top:16px;">' +
             '<div class="card kpi-card dark"><div class="kpi-label">Hari kerja ' + escapeHtml(payrollMonthLabel(month)) + '</div><div class="kpi-val">' + days + '</div></div>' +
             '<div class="card kpi-card"><div class="kpi-label">Hari ≥ 8 jam</div><div class="kpi-val">' + full + '</div></div>' +
             '<div class="card kpi-card"><div class="kpi-label">Total jam</div><div class="kpi-val">' + durText(mins) + '</div></div>' +
