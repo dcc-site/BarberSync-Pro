@@ -64,7 +64,7 @@
 <div class="wrap">
   <header class="hero">
     <h1 id="shopName">Booking Online</h1>
-    <p>Pilih layanan, barber, dan jam yang Anda inginkan.</p>
+    <p id="heroSub">Pilih layanan, barber, dan jam yang Anda inginkan.</p>
   </header>
 
   <div id="loading" class="card muted">Memuat data...</div>
@@ -76,20 +76,29 @@
       <div id="services" class="opts"></div>
     </section>
 
+    <section class="card hidden" id="branchSec">
+      <h2><span class="num">2</span> Pilih Cabang</h2>
+      <div id="branches" class="opts"></div>
+    </section>
+
     <section class="card">
-      <h2><span class="num">2</span> Pilih Barber</h2>
+      <h2><span class="num">2</span> Pilih Tanggal</h2>
+      <div id="dates" class="dates"></div>
+    </section>
+
+    <section class="card">
+      <h2><span class="num">3</span> Pilih Barber</h2>
       <div id="barbers" class="opts"></div>
     </section>
 
     <section class="card">
-      <h2><span class="num">3</span> Pilih Tanggal &amp; Jam</h2>
-      <div id="dates" class="dates"></div>
-      <div id="slotInfo" class="muted" style="margin:10px 0 8px;"></div>
+      <h2><span class="num">4</span> Pilih Jam</h2>
+      <div id="slotInfo" class="muted" style="margin:0 0 8px;"></div>
       <div id="slots" class="slots"></div>
     </section>
 
     <section class="card">
-      <h2><span class="num">4</span> Data Anda</h2>
+      <h2><span class="num">5</span> Data Anda</h2>
       <label for="name">Nama</label>
       <input id="name" name="name" maxlength="60" required placeholder="Nama lengkap" autocomplete="name">
       <label for="phone">Nomor WhatsApp</label>
@@ -119,8 +128,9 @@
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
   var opts = null;
-  var state = { service: null, barber: null, date: null, time: null };
-  var slotReq = 0;
+  var state = { service: null, branch: null, barber: null, date: null, time: null };
+  var slotReq = 0, barberReq = 0;
+  var dayBarbers = null; // barber yang bertugas pada tanggal (dan cabang) terpilih
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -176,11 +186,51 @@
     }).join('') || '<div class="muted">Belum ada layanan yang tersedia.</div>';
   }
 
+  function useBranches() { return opts.branches.length > 0; }
+
+  function renderBranches() {
+    $('branches').innerHTML = opts.branches.map(function (b) {
+      return '<button type="button" class="opt' + (state.branch && state.branch.id === b.id ? ' sel' : '') + '" data-id="' + esc(b.id) + '">' +
+        '<b>' + esc(b.name) + '</b>' + (b.address ? '<span>' + esc(b.address) + '</span>' : '') + '</button>';
+    }).join('');
+  }
+
+  // nomor langkah mengikuti bagian yang tampil
+  function renumber() {
+    var n = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('#form > section'), function (sec) {
+      var num = sec.querySelector('.num');
+      if (num && !sec.classList.contains('hidden')) num.textContent = ++n;
+    });
+  }
+
   function renderBarbers() {
-    $('barbers').innerHTML = opts.barbers.map(function (b) {
+    var box = $('barbers');
+    if (useBranches() && !state.branch) { box.innerHTML = '<div class="muted">Pilih cabang terlebih dahulu.</div>'; return; }
+    if (!state.date) { box.innerHTML = '<div class="muted">Pilih tanggal untuk melihat barber yang bertugas.</div>'; return; }
+    if (dayBarbers === null) { box.innerHTML = '<div class="muted">Memuat barber yang bertugas...</div>'; return; }
+    box.innerHTML = dayBarbers.map(function (b) {
       return '<button type="button" class="opt' + (state.barber && state.barber.id === b.id ? ' sel' : '') + '" data-id="' + esc(b.id) + '">' +
         '<b>' + esc(b.name) + '</b>' + (b.specialty ? '<span>' + esc(b.specialty) + '</span>' : '') + '</button>';
-    }).join('') || '<div class="muted">Belum ada barber yang tersedia.</div>';
+    }).join('') || '<div class="muted">Tidak ada barber yang bertugas' + (state.branch ? ' di ' + esc(state.branch.name) : '') + ' pada tanggal ini. Silakan pilih tanggal' + (useBranches() && opts.branches.length > 1 ? ' atau cabang' : '') + ' lain.</div>';
+  }
+
+  function loadBarbers() {
+    dayBarbers = null;
+    renderBarbers();
+    if ((useBranches() && !state.branch) || !state.date) { state.barber = null; loadSlots(); return; }
+    var my = ++barberReq;
+    rpc('public_day_barbers', { p_date: state.date, p_branch: state.branch ? state.branch.id : null }).then(function (list) {
+      return list;
+    }, function () {
+      return opts.barbers; // server lama: tampilkan semua barber
+    }).then(function (list) {
+      if (my !== barberReq) return;
+      dayBarbers = list || [];
+      if (state.barber && !dayBarbers.some(function (b) { return b.id === state.barber.id; })) state.barber = null;
+      renderBarbers();
+      loadSlots();
+    });
   }
 
   function renderDates() {
@@ -200,7 +250,7 @@
     var box = $('slots'), info = $('slotInfo');
     box.innerHTML = '';
     if (!state.service || !state.barber || !state.date) {
-      info.textContent = 'Pilih layanan, barber, dan tanggal untuk melihat jam yang tersedia.';
+      info.textContent = 'Pilih layanan, ' + (useBranches() ? 'cabang, ' : '') + 'tanggal, dan barber untuk melihat jam yang tersedia.';
       updateSummary();
       return;
     }
@@ -234,12 +284,13 @@
 
   function updateSummary() {
     var s = state;
-    var ready = s.service && s.barber && s.date && s.time;
+    var ready = s.service && s.barber && s.date && s.time && (!useBranches() || s.branch);
     $('summary').innerHTML = ready
       ? '<div><b>Layanan</b> ' + esc(s.service.name) + ' (' + rupiah(svcPrice(s.service)) + ')</div>' +
+        (s.branch ? '<div><b>Cabang</b> ' + esc(s.branch.name) + '</div>' : '') +
         '<div><b>Barber</b> ' + esc(s.barber.name) + '</div>' +
         '<div><b>Jadwal</b> ' + esc(fmtDate(s.date)) + ', pukul ' + esc(s.time) + '</div>'
-      : 'Lengkapi pilihan layanan, barber, tanggal, dan jam.';
+      : 'Lengkapi pilihan layanan, ' + (useBranches() ? 'cabang, ' : '') + 'tanggal, barber, dan jam.';
     $('summary').classList.toggle('muted', !ready);
     $('submitBtn').disabled = !ready;
   }
@@ -260,6 +311,11 @@
     state.service = opts.services.find(function (s) { return s.id === el.dataset.id; });
     select(this, el); showError(''); loadSlots();
   });
+  $('branches').addEventListener('click', function (e) {
+    var el = e.target.closest('.opt'); if (!el) return;
+    state.branch = opts.branches.find(function (b) { return b.id === el.dataset.id; });
+    select(this, el); showError(''); loadBarbers();
+  });
   $('barbers').addEventListener('click', function (e) {
     var el = e.target.closest('.opt'); if (!el) return;
     state.barber = opts.barbers.find(function (b) { return b.id === el.dataset.id; });
@@ -268,7 +324,7 @@
   $('dates').addEventListener('click', function (e) {
     var el = e.target.closest('.opt'); if (!el) return;
     state.date = el.dataset.date;
-    select(this, el); showError(''); loadSlots();
+    select(this, el); showError(''); loadBarbers();
   });
   $('slots').addEventListener('click', function (e) {
     var el = e.target.closest('.opt'); if (!el || el.disabled) return;
@@ -287,7 +343,7 @@
     btn.disabled = true; btn.textContent = 'Mengirim...';
     rpc('public_create_booking', { payload: {
       name: name, phone: phone, notes: $('notes').value.trim(),
-      service_id: state.service.id, barber_id: state.barber.id,
+      service_id: state.service.id, barber_id: state.barber.id, branch_id: state.branch ? state.branch.id : '',
       date: state.date, time: state.time, website: $('website').value
     } }).then(function (r) {
       showSuccess(r, name);
@@ -302,7 +358,7 @@
     $('form').classList.add('hidden');
     var shopPhone = normPhone(opts.shop_phone);
     var waText = 'Halo ' + (opts.shop_name || '') + ', saya ' + name + ' sudah booking online.\n' +
-      'Kode: ' + r.code + '\nLayanan: ' + state.service.name + '\nBarber: ' + state.barber.name +
+      'Kode: ' + r.code + '\nLayanan: ' + state.service.name + (state.branch ? '\nCabang: ' + state.branch.name : '') + '\nBarber: ' + state.barber.name +
       '\nJadwal: ' + fmtDate(state.date) + ' pukul ' + state.time;
     $('success').innerHTML =
       '<div class="muted">Kode booking Anda</div>' +
@@ -310,6 +366,7 @@
       '<p style="margin:0 0 12px;">' + esc(r.message || 'Booking berhasil dikirim.') + '</p>' +
       '<div class="summary" style="text-align:left;" >' +
         '<div><b>Layanan</b> ' + esc(state.service.name) + '</div>' +
+        (state.branch ? '<div><b>Cabang</b> ' + esc(state.branch.name) + (state.branch.address ? '<br><span class="muted">' + esc(state.branch.address) + '</span>' : '') + '</div>' : '') +
         '<div><b>Barber</b> ' + esc(state.barber.name) + '</div>' +
         '<div><b>Jadwal</b> ' + esc(fmtDate(state.date)) + ', pukul ' + esc(state.time) + '</div>' +
       '</div>' +
@@ -326,12 +383,23 @@
     opts = o || {};
     opts.services = opts.services || [];
     opts.barbers = opts.barbers || [];
+    opts.branches = opts.branches || [];
+    if (opts.branches.length === 1) state.branch = opts.branches[0]; // satu cabang: langsung terpilih
+    if (opts.branches.length > 1) {
+      $('branchSec').classList.remove('hidden');
+      $('heroSub').textContent = 'Pilih layanan, cabang, tanggal, barber, dan jam yang Anda inginkan.';
+    }
+    renumber();
     if (opts.shop_name) {
       $('shopName').textContent = 'Booking ' + opts.shop_name;
       document.title = 'Booking Online - ' + opts.shop_name;
     }
-    renderServices(); renderBarbers(); renderDates();
-    loadSlots();
+    renderServices(); renderBranches(); renderDates();
+    // tanggal hari ini langsung terpilih agar barber yang bertugas langsung tampil
+    state.date = opts.today;
+    var first = $('dates').querySelector('.opt');
+    if (first) first.classList.add('sel');
+    loadBarbers();
     $('loading').classList.add('hidden');
     $('form').classList.remove('hidden');
   }).catch(function (e) {

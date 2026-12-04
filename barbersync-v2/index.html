@@ -1360,7 +1360,10 @@
     .sch-time input { width: 118px; min-width: 0; padding-left: 10px; padding-right: 6px; }
     .sch-quota { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-muted); }
     .sch-quota input { width: 96px; }
-    .sch-day:has(.sch-name input:not(:checked)) .sch-time, .sch-day:has(.sch-name input:not(:checked)) .sch-quota { opacity: .45; }
+    .sch-day:has(.sch-name input:not(:checked)) .sch-time, .sch-day:has(.sch-name input:not(:checked)) .sch-quota, .sch-day:has(.sch-name input:not(:checked)) .sch-branch { opacity: .45; }
+    .sch-branch { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-muted); }
+    .sch-branch select { width: 210px; min-height: 38px; font-size: 0.85rem; }
+    .sch-branch-ro { font-weight: 600; color: var(--text); }
     .perm-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; margin: 0 6px 8px 0; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 0.84rem; cursor: pointer; user-select: none; }
     .perm-chip input, .perm-all input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
     .perm-chip:has(input:checked) { background: var(--primary-soft); border-color: var(--primary-border); color: var(--primary); font-weight: 600; }
@@ -1371,6 +1374,8 @@
       .sch-quota { grid-column: 2; grid-row: 1; }
       .sch-time { grid-column: 1 / -1; grid-row: 2; }
       .sch-time input { flex: 1 1 0; width: auto; font-size: 0.85rem; }
+      .sch-branch { grid-column: 1 / -1; grid-row: 3; }
+      .sch-branch select { flex: 1; width: auto; }
       .card h3, .card h4 { min-width: 0; }
     }
 
@@ -2500,7 +2505,7 @@
     }
 
     function installBranchBars() {
-      ['renderDashboard', 'renderPosPage', 'renderTransactionsPage', 'renderShiftsPage', 'renderReportsPage', 'renderCommissionsPage', 'renderExpensesPage'].forEach(function(n) {
+      ['renderDashboard', 'renderPosPage', 'renderTransactionsPage', 'renderShiftsPage', 'renderBookingPage', 'renderQueuePage', 'renderReportsPage', 'renderCommissionsPage', 'renderExpensesPage'].forEach(function(n) {
         var f = window[n];
         if (typeof f === 'function' && !f.__branchBar) { window[n] = withBranchBar(f); window[n].__branchBar = true; }
       });
@@ -2603,6 +2608,9 @@
       }
 
       var sched = (d.barberSchedules || []).filter(function(s) { return s.barber_id === bid; });
+      var branchList = getActiveBranches();
+      var canSetBranch = u.role === 'owner' && branchList.length > 0;
+      var homeBranch = barber && barber.branch_id ? getBranchName(barber.branch_id) : 'Semua cabang';
       var dayRows = SCH_DAY_ORDER.map(function(wd) {
         var s = sched.find(function(x) { return Number(x.weekday) === wd; });
         var working = s ? s.is_working : true;
@@ -2619,6 +2627,12 @@
           '</div>' +
           '<label class="sch-quota">Kuota/hari ' +
             '<input type="number" min="1" max="100" id="schMax' + wd + '" class="form-control" placeholder="Bebas" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '"></label>' +
+          (canSetBranch
+            ? '<label class="sch-branch"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i><select id="schBranch' + wd + '" class="form-control">' +
+                '<option value="">' + escapeHtml('Penempatan (' + homeBranch + ')') + '</option>' +
+                branchList.map(function(br) { return '<option value="' + br.id + '"' + (s && s.branch_id === br.id ? ' selected' : '') + '>' + escapeHtml(br.name) + '</option>'; }).join('') +
+              '</select></label>'
+            : (branchList.length ? '<span class="sch-branch sch-branch-ro"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i>' + escapeHtml(s && s.branch_id ? getBranchName(s.branch_id) : homeBranch) + '</span>' : '')) +
         '</div>';
       }).join('');
 
@@ -2653,7 +2667,8 @@
       container.innerHTML =
         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking pada hari & jam kerja yang dicentang. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.</p>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking pada hari & jam kerja yang dicentang. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
+            (branchList.length ? ' Cabang tiap hari menentukan lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch ? ' (pilih "Penempatan" untuk mengikuti cabang di Data Barber).' : '; hanya Owner yang dapat mengubahnya.') : '') + '</p>' +
           pickerHtml + dayRows +
           '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' +
         '</div>' +
@@ -2722,6 +2737,8 @@
           end_time: document.getElementById('schEnd' + wd).value,
           max_bookings: document.getElementById('schMax' + wd).value === '' ? null : Number(document.getElementById('schMax' + wd).value)
         });
+        var brSel = document.getElementById('schBranch' + wd);
+        if (brSel) days[days.length - 1].branch_id = brSel.value;
       }
       showLoading('Menyimpan jadwal...');
       google.script.run
@@ -3142,7 +3159,12 @@
 
       if (canManage) {
         var f = activeBranchFilter();
-        var staff = (APP_STATE.data.barbers || []).filter(function(b) { return !f || !b.branch_id || b.branch_id === f; });
+        // cabang tiap staf pada hari itu: cabang shift-nya, atau cabang di jadwal kerja hari itu
+        var dayBranch = function(b) {
+          var sh = shiftsOf(b.id).filter(function(s) { return String(s.shift_date) === day && s.branch_id; }).pop();
+          return sh ? sh.branch_id : barberBranchOn(b.id, day);
+        };
+        var staff = (APP_STATE.data.barbers || []).filter(function(b) { var br = dayBranch(b); return !f || !br || br === f; });
         var onDuty = 0, done = 0, absent = 0;
         var rows = staff.map(function(b) {
           var ss = shiftsOf(b.id).filter(function(s) { return String(s.shift_date) === day; });
@@ -3157,7 +3179,7 @@
             : '<button type="button" class="btn btn-soft btn-sm" onclick="doShift(\'open\', \'' + b.id + '\')">Buka shift</button>');
           return '<div class="card shift-staff">' +
             '<div class="shift-staff-top"><span class="cs-av">' + escapeHtml(String(b.name || '?').charAt(0).toUpperCase()) + '</span>' +
-              '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(b.name) + '</div><div class="pr-sub">' + escapeHtml(b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + (ss.length ? ' &middot; total ' + durText(total) : '') + '</div></div>' +
+              '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(b.name) + '</div><div class="pr-sub">' + escapeHtml(dayBranch(b) ? getBranchName(dayBranch(b)) : 'Semua cabang') + (ss.length ? ' &middot; total ' + durText(total) : '') + '</div></div>' +
               st + '</div>' +
             (ss.length ? ss.map(function(s) { return shiftRowHtml(s, true); }).join('') : '') +
             (btn ? '<div class="shift-acts" style="margin-top:8px;">' + btn + '</div>' : '') +
@@ -3278,6 +3300,25 @@
     function inBranch(row) {
       var f = activeBranchFilter();
       return !f || (row && row.branch_id === f);
+    }
+    // booking/antrean: tampil di cabang tempat barber bertugas pada tanggal itu;
+    // booking tanpa cabang tampil di semua cabang; barber selalu melihat booking miliknya.
+    function aptInBranch(a) {
+      var f = activeBranchFilter();
+      if (!f || !a.branch_id || a.branch_id === f) return true;
+      var mine = getMyStaffRow();
+      return !!mine && String(a.barber_id) === String(mine.id);
+    }
+    function aptBranchHtml(a) {
+      if (getActiveBranches().length < 2 || !a.branch_id) return '';
+      return '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;"><i data-lucide="map-pin" style="width:11px;height:11px;vertical-align:-1px;"></i> ' + escapeHtml(getBranchName(a.branch_id)) + '</div>';
+    }
+    // cabang tempat barber bertugas pada tanggal (YYYY-MM-DD) menurut jadwal mingguan
+    function barberBranchOn(barberId, dateStr) {
+      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === barberId; });
+      var wd = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z').getUTCDay();
+      var s = (APP_STATE.data.barberSchedules || []).find(function(x) { return x.barber_id === barberId && Number(x.weekday) === wd; });
+      return (s && s.branch_id) || (b && b.branch_id) || '';
     }
     function setBranchFilter(v) {
       APP_STATE.branchFilter = v || '';
@@ -4569,7 +4610,7 @@
     function renderBookingPage() {
       var today = APP_STATE.data.serverDate;
       var closed = ['done', 'cancelled', 'skipped'];
-      var allBookings = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking'; });
+      var allBookings = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking' && aptInBranch(a); });
       var isHistory = function(a) { return String(a.appointment_date).slice(0, 10) < today || closed.indexOf(a.status) !== -1; };
       var bookings = allBookings.filter(function(a) {
         var d = String(a.appointment_date).slice(0, 10);
@@ -4614,7 +4655,7 @@
             (b.notes ? '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">' + escapeHtml(b.notes) + '</div>' : '') +
           '</td>' +
           '<td>' + escapeHtml(getServiceName(b.service_id)) + (b.price != null && b.price !== '' ? '<div style="font-size:0.75rem;color:var(--primary);font-weight:700;margin-top:2px;">' + formatRupiah(b.price) + (b.duration_minutes ? ' &middot; ' + b.duration_minutes + ' mnt' : '') + '</div>' : '') + '</td>' +
-          '<td>' + escapeHtml(getBarberName(b.barber_id)) + '</td>' +
+          '<td>' + escapeHtml(getBarberName(b.barber_id)) + aptBranchHtml(b) + '</td>' +
           '<td>' + escapeHtml(b.appointment_date) + ' • <strong>' + escapeHtml(b.appointment_time) + '</strong></td>' +
           '<td><span class="badge ' + badgeCls + '">' + escapeHtml(BOOKING_STATUS_LABEL[b.status] || b.status) + '</span>' + (b.source === 'website' ? '<div style="font-size:0.7rem;color:var(--text-muted);margin-top:4px;">via Website</div>' : '') + '</td>' +
           '<td>' +
@@ -4854,7 +4895,7 @@
     function renderQueuePage() {
       var today = APP_STATE.data.serverDate;
       var queues = APP_STATE.data.appointments.filter(function(a) {
-        return String(a.appointment_date) === today && ['waiting', 'in_progress', 'done', 'skipped'].indexOf(a.status) !== -1;
+        return String(a.appointment_date) === today && ['waiting', 'in_progress', 'done', 'skipped'].indexOf(a.status) !== -1 && aptInBranch(a);
       });
 
       var cardsHtml = queues.map(function(q) {
@@ -4868,7 +4909,7 @@
           '</div>' +
           '<div style="font-weight:700;font-size:1rem;">' + escapeHtml(getCustomerName(q.customer_id)) + '</div>' +
           '<div style="font-size:0.82rem;color:var(--text-muted);margin-top:4px;">Layanan: <strong>' + escapeHtml(getServiceName(q.service_id)) + '</strong></div>' +
-          '<div style="font-size:0.82rem;color:var(--text-muted);">Barber: <strong>' + escapeHtml(getBarberName(q.barber_id)) + '</strong> • ' + escapeHtml(q.appointment_time) + '</div>' +
+          '<div style="font-size:0.82rem;color:var(--text-muted);">Barber: <strong>' + escapeHtml(getBarberName(q.barber_id)) + '</strong> • ' + escapeHtml(q.appointment_time) + '</div>' + aptBranchHtml(q) +
           '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;">' +
             (q.status === 'waiting' ? '<button type="button" class="btn btn-primary btn-sm" onclick="changeAptStatus(\'' + q.id + '\', \'in_progress\')">Mulai Layani</button>' : '') +
             (q.status === 'in_progress' ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + q.id + '\')">Selesai & Bayar POS</button>' : '') +
