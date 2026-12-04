@@ -5817,7 +5817,7 @@
               '<button type="button" class="square-btn" style="width:42px;height:42px;' + (month >= cur ? 'opacity:.4;' : '') + '" onclick="shiftPayrollMonth(1)" ' + (month >= cur ? 'disabled' : '') + ' aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
             '</div>' +
           '</div>' +
-          '<div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + tambahan proteksi gaji + bonus target. Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan, produk tanpa komisi). Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div>' +
+          '<div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + tambahan proteksi gaji + bonus target. Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan, produk tanpa komisi). Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div>' +
         '</div>' +
         '<div id="payrollBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Menghitung gaji ' + escapeHtml(payrollMonthLabel(month)) + '...</div></div>';
       document.getElementById('mainContent').innerHTML = html;
