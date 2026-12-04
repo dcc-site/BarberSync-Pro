@@ -1171,7 +1171,7 @@
     .trx-act .btn-sm { min-height: 32px; width: 34px; padding: 0; }
     .seg-tab { white-space: nowrap; }
     .trx-kpi { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
-    @media (max-width: 767px) { .trx-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } .trx-kpi > :first-child { grid-column: 1 / -1; } }
+    @media (max-width: 767px) { .trx-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } .trx-kpi > :first-child { grid-column: 1 / -1; } .kpi-grid.trx-kpi > .kpi-card:last-child { grid-column: auto; } }
     @media (max-width: 767px) {
       .trx-dates { width: 100%; } .trx-dates .form-control { flex: 1; min-width: 0; }
       .trx-filters select.form-control { flex: 1; min-width: 0 !important; }
