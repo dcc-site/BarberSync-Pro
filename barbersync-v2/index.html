@@ -1273,6 +1273,7 @@
     .shift-kpi3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
     @media (max-width: 767px) {
       .shift-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+      .kpi-grid.shift-kpi > .kpi-card:last-child, .kpi-grid.shift-kpi3 > .kpi-card:last-child { grid-column: auto; }
       .shift-kpi3 { gap: 8px !important; }
       .shift-kpi3 .kpi-card { padding: 12px !important; min-height: 0 !important; }
       .shift-kpi3 .kpi-label { font-size: 0.7rem !important; }
