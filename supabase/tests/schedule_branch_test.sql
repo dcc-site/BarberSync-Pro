@@ -64,6 +64,9 @@ begin
   if barber_branch_on('SB-A', v_tmr) is distinct from 'BRC-T2' then raise exception 'TES GAGAL 2: cabang hilang saat jadwal disimpan tanpa cabang'; end if;
 
   -- 3. daftar barber booking online per cabang & tanggal
+  -- (booking online hanya untuk tanggal yang dibuka di Slot Booking)
+  perform save_barber_slot_day(jsonb_build_object('barber_id', 'SB-A', 'slot_date', v_tmr, 'start_time', '10:00', 'end_time', '19:00'));
+  perform save_barber_slot_day(jsonb_build_object('barber_id', 'SB-B', 'slot_date', v_tmr, 'start_time', '09:00', 'end_time', '21:00'));
   perform set_config('request.jwt.claims', '', true);
   r := public_day_barbers(v_tmr, 'BRC-T2');
   if not exists (select 1 from jsonb_array_elements(r) x where x->>'id' = 'SB-A') then raise exception 'TES GAGAL 3: Andi seharusnya ada di Cabang Dua'; end if;
