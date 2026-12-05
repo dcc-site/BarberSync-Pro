@@ -1282,6 +1282,9 @@
     .adv-review { margin-top: 6px; font-size: 0.76rem; color: var(--text-muted); }
     .adv-review b { color: var(--text-main); }
     .adv-pending-card { border: 1px solid #C7D2FE; background: #F8FAFF; }
+    .set-sub { font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin: 18px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .set-check { display: inline-flex; align-items: center; gap: 6px; margin: 8px 14px 0 0; font-size: 0.86rem; cursor: pointer; }
+    .set-check input { width: 16px; height: 16px; }
     .adv-filter { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 6px; }
     .adv-filter .bk-tabs { margin-bottom: 0; }
     .adv-row.repaid { opacity: .72; }
@@ -1344,25 +1347,29 @@
     /* =========================================================================
        ATURAN CETAK STRUK THERMAL & LAPORAN (@media print)
        ========================================================================= */
+    #receiptPrintRoot { display: none; }
+    .rc { font-family: 'Courier New', Courier, monospace; color: #111; font-size: 12px; line-height: 1.35; width: 100%; max-width: 80mm; margin: 0 auto; background: #fff; }
+    .rc.w58 { max-width: 58mm; font-size: 11px; }
+    .rc-c { text-align: center; }
+    .rc-logo { display: block; max-width: 60%; max-height: 64px; height: auto; margin: 0 auto 4px; object-fit: contain; }
+    .rc-shop { font-weight: 700; font-size: 1.15em; }
+    .rc-sm { font-size: 0.92em; }
+    .rc-hr { border: 0; border-top: 1px dashed #111; margin: 6px 0; }
+    .rc-row { display: flex; justify-content: space-between; gap: 8px; }
+    .rc-row > span:last-child { white-space: nowrap; text-align: right; }
+    .rc-item { margin: 3px 0; }
+    .rc-item .rc-sub { font-size: 0.92em; padding-left: 8px; }
+    .rc-big { font-weight: 700; font-size: 1.15em; }
+    .rc-void { border: 2px solid #111; text-align: center; font-weight: 700; font-size: 1.2em; letter-spacing: 3px; padding: 2px 0; margin: 6px 0; }
+    .rc-wrap { padding: 12px; border: 1px dashed var(--border); border-radius: 10px; margin-bottom: 16px; background: #fff; }
+    .rc-preview { background: #EEF1F6; border-radius: 14px; padding: 14px; }
+    .rc-preview .rc { box-shadow: 0 2px 10px rgba(15, 23, 42, .08); padding: 10px; }
     @media print {
-      body.printing-receipt * {
-        visibility: hidden;
-      }
-      body.printing-receipt #receiptPrintContainer,
-      body.printing-receipt #receiptPrintContainer * {
-        visibility: visible;
-      }
-      body.printing-receipt #receiptPrintContainer {
-        position: fixed;
-        left: 0;
-        top: 0;
-        width: 80mm;
-        padding: 8px;
-        background: #FFFFFF;
-        color: #000000;
-        font-family: 'Courier New', monospace;
-        font-size: 12px;
-      }
+      body.printing-receipt > * { display: none !important; }
+      body.printing-receipt > #receiptPrintRoot { display: block !important; position: static !important; margin: 0; padding: 0; }
+      body.printing-receipt { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+      body.printing-receipt .rc { max-width: none; margin: 0; padding: 2mm 3mm; color: #000; }
+      body.printing-receipt .rc * { color: #000 !important; }
       .no-print {
         display: none !important;
       }
@@ -4695,72 +4702,146 @@
       showReceiptModal(trx, items);
     }
 
-    function showReceiptModal(trx, items) {
-      var settings = APP_STATE.data.settings || {};
-      var cust = APP_STATE.data.customers.find(function(c) { return c.id === trx.customer_id; });
-      var custPhone = cust ? waPhone(cust.phone) : '';
-
+    function receiptSettings() {
+      var s = APP_STATE.data.settings || {};
+      return {
+        paper: s.receipt_paper === '58' ? '58' : '80',
+        showLogo: s.receipt_show_logo !== '0',
+        showCashier: s.receipt_show_cashier !== '0',
+        header: s.receipt_header || '',
+        footer: s.receipt_footer || ''
+      };
+    }
+    // identitas di struk: cabang transaksi (jika ada), selain itu data toko
+    function receiptShop(trx) {
+      var s = APP_STATE.data.settings || {};
+      var br = trx && trx.branch_id ? (APP_STATE.data.branches || []).find(function(b) { return b.id === trx.branch_id; }) : null;
+      return {
+        name: s.shop_name || 'BarberSync Pro',
+        branch: br && getActiveBranches().length > 1 ? br.name : '',
+        address: (br && br.address) || s.shop_address || '',
+        phone: (br && br.phone) || s.shop_phone || ''
+      };
+    }
+    function receiptCashierName(trx) {
+      if (!trx || !trx.cashier_id) return '';
+      var me = APP_STATE.currentUser || {};
+      if (String(trx.cashier_id) === String(me.id)) return me.name || '';
+      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.user_id && String(x.user_id) === String(trx.cashier_id); });
+      if (b) return b.name;
+      var u = (APP_STATE.data.users || []).find(function(x) { return String(x.id) === String(trx.cashier_id); });
+      return u ? u.name : '';
+    }
+    function receiptAmounts(trx) {
+      var tip = Number(trx.tip_amount || 0), total = Number(trx.total || 0);
+      return { tip: tip, total: total, paid: total + tip, cash: trx.payment_method === 'Tunai' };
+    }
+    function buildReceiptHtml(trx, items, cfg) {
+      cfg = cfg || receiptSettings();
+      var shop = receiptShop(trx), a = receiptAmounts(trx);
+      var cashier = cfg.showCashier ? receiptCashierName(trx) : '';
+      var row = function(l, r, cls) { return '<div class="rc-row' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><span>' + r + '</span></div>'; };
+      var nl = function(t) { return escapeHtml(t).replace(/\n/g, '<br>'); };
       var itemLines = items.map(function(it) {
-        return '<div style="display:flex;justify-content:space-between;margin:4px 0;">' +
-          '<div>' + escapeHtml(it.item_name) + ' x' + it.qty +
-            (it.barber_id ? '<div style="font-size:11px;color:#555;">Barber: ' + escapeHtml(getBarberName(it.barber_id)) + '</div>' : '') +
-          '</div>' +
-          '<div>' + formatRupiah(it.subtotal) + '</div>' +
+        var qty = Number(it.qty || 1);
+        return '<div class="rc-item">' +
+          row(escapeHtml(it.item_name), formatRupiah(it.subtotal)) +
+          (qty > 1 || Number(it.discount) > 0 ? '<div class="rc-sub">' + qty + ' x ' + formatRupiah(it.unit_price) + (Number(it.discount) > 0 ? ' (disk. ' + formatRupiah(it.discount) + ')' : '') + '</div>' : '') +
+          (it.barber_id ? '<div class="rc-sub">Barber: ' + escapeHtml(getBarberName(it.barber_id)) + '</div>' : '') +
         '</div>';
       }).join('');
-
-      var waText = '*' + (settings.shop_name || 'BarberSync Pro') + '*\n' +
-        'No. Struk: ' + trx.invoice_no + '\n' +
-        'Pelanggan: ' + getCustomerName(trx.customer_id) + '\n' +
-        '------------------------\n' +
-        items.map(function(it) { return '- ' + it.item_name + ' (x' + it.qty + '): ' + formatRupiah(it.subtotal); }).join('\n') + '\n' +
-        '------------------------\n' +
-        '*Total: ' + formatRupiah(trx.total) + '* (' + trx.payment_method + ')\n' +
-        (Number(trx.tip_amount) > 0 ? 'Tip barber: ' + formatRupiah(trx.tip_amount) + ' - terima kasih!\n' : '') +
-        (settings.receipt_footer || 'Terima kasih!');
-      var waUrl = 'https://wa.me/' + custPhone + '?text=' + encodeURIComponent(waText);
-
-      var html =
-        '<div id="receiptPrintContainer" style="padding:12px;border:1px dashed var(--border);border-radius:8px;margin-bottom:16px;">' +
-          '<div style="text-align:center;margin-bottom:10px;">' +
-            '<img src="' + escapeHtml(getActiveLogoSrc('full')) + '" alt="Logo" class="app-logo-sync" data-logo-variant="full" style="max-width:145px;height:auto;margin:0 auto 6px;display:block;" onerror="handleLogoError(this, \'full\')">' +
-            '<div style="font-weight:800;font-size:1.05rem;">' + escapeHtml(settings.shop_name || 'BarberSync Pro') + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--text-muted);">' + escapeHtml(settings.shop_address || '') + '</div>' +
-            '<div style="font-size:0.78rem;color:var(--text-muted);">Telp: ' + escapeHtml(settings.shop_phone || '') + '</div>' +
-          '</div>' +
-          '<div style="border-top:1px dashed #9AA6BE;border-bottom:1px dashed #9AA6BE;padding:6px 0;font-size:0.8rem;margin-bottom:8px;">' +
-            '<div>No: <strong>' + escapeHtml(trx.invoice_no) + '</strong></div>' +
-            '<div>Pelanggan: ' + escapeHtml(getCustomerName(trx.customer_id)) + '</div>' +
-            '<div>Tanggal: ' + escapeHtml(String(trx.created_at).replace('T', ' ').slice(0, 16)) + '</div>' +
-          '</div>' +
-          '<div style="font-size:0.82rem;">' + itemLines + '</div>' +
-          '<div style="border-top:1px dashed #9AA6BE;margin-top:8px;padding-top:8px;font-size:0.85rem;">' +
-            '<div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>' + formatRupiah(trx.subtotal) + '</span></div>' +
-            (Number(trx.discount_total) > 0 ? '<div style="display:flex;justify-content:space-between;"><span>Diskon</span><span>-' + formatRupiah(trx.discount_total) + '</span></div>' : '') +
-            '<div style="display:flex;justify-content:space-between;font-weight:800;font-size:1rem;margin-top:4px;"><span>TOTAL</span><span>' + formatRupiah(trx.total) + '</span></div>' +
-            (Number(trx.tip_amount) > 0 ? '<div style="display:flex;justify-content:space-between;"><span>Tip barber (' + escapeHtml(getBarberName(trx.tip_barber_id)) + ')</span><span>' + formatRupiah(trx.tip_amount) + '</span></div>' : '') +
-            '<div style="display:flex;justify-content:space-between;margin-top:4px;"><span>Bayar (' + escapeHtml(trx.payment_method) + ')</span><span>' + formatRupiah(trx.cash_received) + '</span></div>' +
-            '<div style="display:flex;justify-content:space-between;"><span>Kembali</span><span>' + formatRupiah(trx.change_amount) + '</span></div>' +
-          '</div>' +
-          '<div style="text-align:center;font-size:0.75rem;color:var(--text-muted);margin-top:12px;">' +
-            escapeHtml(settings.receipt_footer || '') +
-          '</div>' +
+      return '<div class="rc' + (cfg.paper === '58' ? ' w58' : '') + '">' +
+        '<div class="rc-c">' +
+          (cfg.showLogo ? '<img class="rc-logo app-logo-sync" data-logo-variant="full" src="' + escapeHtml(getActiveLogoSrc('full')) + '" alt="" onerror="handleLogoError(this, \'full\')">' : '') +
+          '<div class="rc-shop">' + escapeHtml(shop.name) + '</div>' +
+          (shop.branch ? '<div>' + escapeHtml(shop.branch) + '</div>' : '') +
+          (shop.address ? '<div class="rc-sm">' + escapeHtml(shop.address) + '</div>' : '') +
+          (shop.phone ? '<div class="rc-sm">Telp/WA: ' + escapeHtml(shop.phone) + '</div>' : '') +
+          (cfg.header ? '<div class="rc-sm" style="margin-top:3px;">' + nl(cfg.header) + '</div>' : '') +
         '</div>' +
+        (trx.status === 'void' ? '<div class="rc-void">VOID / BATAL</div>' : '') +
+        '<hr class="rc-hr">' +
+        row('No', escapeHtml(trx.invoice_no || '-')) +
+        row('Tanggal', escapeHtml(String(trx.created_at || '').replace('T', ' ').slice(0, 16))) +
+        (cashier ? row('Kasir', escapeHtml(cashier)) : '') +
+        row('Pelanggan', escapeHtml(getCustomerName(trx.customer_id))) +
+        '<hr class="rc-hr">' +
+        itemLines +
+        '<hr class="rc-hr">' +
+        row('Subtotal', formatRupiah(trx.subtotal)) +
+        (Number(trx.discount_total) > 0 ? row('Diskon / poin', '-' + formatRupiah(trx.discount_total)) : '') +
+        row('TOTAL', formatRupiah(a.total), 'rc-big') +
+        (a.tip > 0 ? row('Tip barber (' + escapeHtml(getBarberName(trx.tip_barber_id)) + ')', formatRupiah(a.tip)) + row('Total dibayar', formatRupiah(a.paid), 'rc-big') : '') +
+        '<hr class="rc-hr">' +
+        (a.cash
+          ? row('Tunai', formatRupiah(trx.cash_received)) + row('Kembali', formatRupiah(trx.change_amount))
+          : row('Pembayaran', escapeHtml(trx.payment_method) + ' ' + formatRupiah(a.paid))) +
+        (cfg.footer ? '<hr class="rc-hr"><div class="rc-c rc-sm">' + nl(cfg.footer) + '</div>' : '') +
+      '</div>';
+    }
+    function receiptWaText(trx, items) {
+      var cfg = receiptSettings(), shop = receiptShop(trx), a = receiptAmounts(trx);
+      var L = [];
+      L.push('*' + shop.name + '*' + (shop.branch ? ' - ' + shop.branch : ''));
+      if (shop.address) L.push(shop.address);
+      if (trx.status === 'void') L.push('*VOID / BATAL*');
+      L.push('------------------------');
+      L.push('No: ' + trx.invoice_no);
+      L.push('Tanggal: ' + String(trx.created_at || '').replace('T', ' ').slice(0, 16));
+      L.push('Pelanggan: ' + getCustomerName(trx.customer_id));
+      L.push('------------------------');
+      items.forEach(function(it) {
+        L.push('- ' + it.item_name + (Number(it.qty) > 1 ? ' x' + it.qty : '') + ': ' + formatRupiah(it.subtotal) +
+               (it.barber_id ? ' (' + getBarberName(it.barber_id) + ')' : ''));
+      });
+      L.push('------------------------');
+      if (Number(trx.discount_total) > 0) L.push('Subtotal: ' + formatRupiah(trx.subtotal), 'Diskon/poin: -' + formatRupiah(trx.discount_total));
+      L.push('*Total: ' + formatRupiah(a.total) + '*');
+      if (a.tip > 0) L.push('Tip barber: ' + formatRupiah(a.tip), '*Total dibayar: ' + formatRupiah(a.paid) + '*');
+      if (a.cash) L.push('Tunai: ' + formatRupiah(trx.cash_received) + ' | Kembali: ' + formatRupiah(trx.change_amount));
+      else L.push('Pembayaran: ' + trx.payment_method);
+      L.push('', cfg.footer || 'Terima kasih!');
+      return L.join('\n');
+    }
+
+    function showReceiptModal(trx, items) {
+      var cust = APP_STATE.data.customers.find(function(c) { return c.id === trx.customer_id; });
+      var custPhone = cust ? waPhone(cust.phone) : '';
+      var waUrl = 'https://wa.me/' + custPhone + '?text=' + encodeURIComponent(receiptWaText(trx, items));
+      APP_STATE.lastReceipt = { trx: trx, items: items };
+      var html =
+        '<div class="rc-wrap">' + buildReceiptHtml(trx, items) + '</div>' +
         '<div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">' +
-          '<a href="' + waUrl + '" target="_blank" class="btn btn-wa btn-sm"><i data-lucide="message-circle" style="width:15px;height:15px;"></i> Kirim WhatsApp</a>' +
+          '<a href="' + waUrl + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm"><i data-lucide="message-circle" style="width:15px;height:15px;"></i> Kirim WhatsApp</a>' +
           '<button type="button" class="btn btn-primary btn-sm" onclick="printThermalReceipt()"><i data-lucide="printer" style="width:15px;height:15px;"></i> Cetak Struk</button>' +
           '<button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Tutup</button>' +
         '</div>';
-
       openModal(html);
     }
 
     function printThermalReceipt() {
-      document.body.classList.add('printing-receipt');
-      window.print();
-      setTimeout(function() {
-        document.body.classList.remove('printing-receipt');
-      }, 500);
+      var last = APP_STATE.lastReceipt;
+      if (!last) return;
+      var cfg = receiptSettings();
+      var root = document.getElementById('receiptPrintRoot');
+      if (!root) { root = document.createElement('div'); root.id = 'receiptPrintRoot'; document.body.appendChild(root); }
+      root.innerHTML = buildReceiptHtml(last.trx, last.items, cfg);
+      var widthMm = cfg.paper === '58' ? 58 : 80;
+      var go = function() {
+        // tinggi halaman mengikuti panjang struk, agar printer thermal tidak menggulung kertas kosong
+        root.style.display = 'block'; root.style.position = 'absolute'; root.style.left = '-9999px'; root.style.width = widthMm + 'mm';
+        var hMm = Math.ceil(root.scrollHeight * 25.4 / 96) + 6;
+        root.removeAttribute('style');
+        var st = document.getElementById('receiptPageStyle');
+        if (!st) { st = document.createElement('style'); st.id = 'receiptPageStyle'; document.head.appendChild(st); }
+        st.textContent = '@media print { @page { size: ' + widthMm + 'mm ' + Math.max(hMm, 60) + 'mm; margin: 0; } #receiptPrintRoot { width: ' + widthMm + 'mm; } }';
+        document.body.classList.add('printing-receipt');
+        window.print();
+        setTimeout(function() { document.body.classList.remove('printing-receipt'); }, 500);
+      };
+      var img = root.querySelector('img');
+      if (img && !img.complete) { img.onload = img.onerror = go; setTimeout(function() { if (!document.body.classList.contains('printing-receipt')) go(); }, 1500); }
+      else go();
     }
 
     function confirmVoidTransaction(trxId, invoiceNo) {
@@ -6811,13 +6892,29 @@
           '<div class="card">' +
             '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:14px;">Identitas Barbershop & Format Struk</h3>' +
             '<form onsubmit="submitShopSettings(event)">' +
-              '<div class="form-group"><label class="form-label">Nama Barbershop</label><input type="text" id="setShopName" class="form-control" value="' + escapeHtml(s.shop_name || '') + '" required></div>' +
-              '<div class="form-group"><label class="form-label">Alamat Lengkap</label><input type="text" id="setShopAddr" class="form-control" value="' + escapeHtml(s.shop_address || '') + '"></div>' +
-              '<div class="form-group"><label class="form-label">Nomor WhatsApp Toko</label><input type="text" id="setShopPhone" class="form-control" value="' + escapeHtml(s.shop_phone || '') + '"></div>' +
+              '<div class="form-group"><label class="form-label">Nama Barbershop</label><input type="text" id="setShopName" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_name || '') + '" required></div>' +
+              '<div class="form-group"><label class="form-label">Alamat Lengkap</label><input type="text" id="setShopAddr" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_address || '') + '"></div>' +
+              '<div class="form-group"><label class="form-label">Nomor WhatsApp Toko</label><input type="text" id="setShopPhone" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_phone || '') + '"></div>' +
               '<div class="form-group"><label class="form-label">URL Logo Kustom (Opsional)</label><input type="text" id="setLogoUrl" class="form-control" placeholder="Kosongkan untuk logo bawaan BarberSync Pro" value="' + escapeHtml(s.logo_url || '') + '"></div>' +
-              '<div class="form-group"><label class="form-label">Teks Footer Struk</label><textarea id="setFooter" class="form-control" rows="2">' + escapeHtml(s.receipt_footer || '') + '</textarea></div>' +
+              '<div class="set-sub">Format Struk</div>' +
+              '<div class="grid-2">' +
+                '<div class="form-group"><label class="form-label">Lebar kertas</label><select id="setPaper" class="form-control" onchange="drawReceiptPreview()">' +
+                  '<option value="80"' + (s.receipt_paper !== '58' ? ' selected' : '') + '>80 mm (standar)</option>' +
+                  '<option value="58"' + (s.receipt_paper === '58' ? ' selected' : '') + '>58 mm (printer mini)</option></select></div>' +
+                '<div class="form-group"><label class="form-label">Tampilkan</label>' +
+                  '<label class="set-check"><input type="checkbox" id="setShowLogo" onchange="drawReceiptPreview()"' + (s.receipt_show_logo !== '0' ? ' checked' : '') + '> Logo</label>' +
+                  '<label class="set-check"><input type="checkbox" id="setShowCashier" onchange="drawReceiptPreview()"' + (s.receipt_show_cashier !== '0' ? ' checked' : '') + '> Nama kasir</label></div>' +
+              '</div>' +
+              '<div class="form-group"><label class="form-label">Teks Header Struk (opsional)</label><textarea id="setHeader" class="form-control" rows="2" maxlength="200" placeholder="Contoh: IG @hmbarbershop &middot; Buka 09.00-21.00" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_header || '') + '</textarea></div>' +
+              '<div class="form-group"><label class="form-label">Teks Footer Struk</label><textarea id="setFooter" class="form-control" rows="2" maxlength="300" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_footer || '') + '</textarea></div>' +
+              '<div style="font-size:0.76rem;color:var(--text-muted);margin:-4px 0 12px;">Alamat &amp; telepon di struk otomatis memakai data cabang transaksi (menu Multi Cabang). Jika cabang belum diisi, memakai alamat &amp; nomor toko di atas.</div>' +
               '<button type="submit" class="btn btn-primary">Simpan Pengaturan</button>' +
             '</form>' +
+          '</div>' +
+          '<div class="card">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">Pratinjau Struk</h3>' +
+            '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Contoh dari transaksi terakhir; berubah langsung saat pengaturan diedit (belum tersimpan sampai menekan Simpan).</div>' +
+            '<div class="rc-preview" id="rcPreview"></div>' +
           '</div>' +
 
           '<div class="card">' +
@@ -6845,6 +6942,7 @@
         '</div>';
 
       document.getElementById('mainContent').innerHTML = html;
+      drawReceiptPreview();
     }
 
     function confirmClearSampleData() {
@@ -7061,22 +7159,6 @@
         .savePermissions(APP_STATE.authToken, payload);
     }
 
-    function submitShopSettings(event) {
-      event.preventDefault();
-      var payload = {
-        shop_name: document.getElementById('setShopName').value,
-        shop_address: document.getElementById('setShopAddr').value,
-        shop_phone: document.getElementById('setShopPhone').value,
-        logo_url: document.getElementById('setLogoUrl').value.trim(),
-        receipt_footer: document.getElementById('setFooter').value
-      };
-      showLoading('Menyimpan pengaturan...');
-      google.script.run
-        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
-        .withFailureHandler(handleServerError)
-        .saveShopSettings(APP_STATE.authToken, payload);
-    }
-
     function openUserModal(userId) {
       var u = userId ? APP_STATE.data.users.find(function(x) { return x.id === userId; }) : null;
       var html =
@@ -7142,15 +7224,44 @@
       });
     }
 
+    function readShopSettingsForm() {
+      var v = function(id) { var el = document.getElementById(id); return el ? el.value : ''; };
+      var c = function(id) { var el = document.getElementById(id); return el && el.checked ? '1' : '0'; };
+      return {
+        shop_name: v('setShopName'),
+        shop_address: v('setShopAddr'),
+        shop_phone: v('setShopPhone'),
+        logo_url: v('setLogoUrl').trim(),
+        receipt_header: v('setHeader').trim(),
+        receipt_footer: v('setFooter'),
+        receipt_paper: v('setPaper') === '58' ? '58' : '80',
+        receipt_show_logo: c('setShowLogo'),
+        receipt_show_cashier: c('setShowCashier')
+      };
+    }
+    function drawReceiptPreview() {
+      var box = document.getElementById('rcPreview');
+      if (!box) return;
+      var f = readShopSettingsForm();
+      var D = APP_STATE.data;
+      var trx = (D.transactions || []).filter(function(t) { return t.status === 'paid'; }).slice(-1)[0];
+      var items = trx ? (D.transactionItems || []).filter(function(i) { return i.transaction_id === trx.id; }) : [];
+      if (!trx || !items.length) {
+        var srv = (D.services || [])[0] || { name: 'Haircut', price: 50000 };
+        var brb = (D.barbers || []).find(function(b) { return b.staff_role !== 'cashier'; });
+        trx = { invoice_no: 'INV-CONTOH-0001', customer_id: '', cashier_id: (APP_STATE.currentUser || {}).id, created_at: (D.serverDate || '') + ' 10:30',
+                subtotal: srv.price, discount_total: 0, total: srv.price, payment_method: 'Tunai', cash_received: 100000, change_amount: 100000 - srv.price, status: 'paid' };
+        items = [{ item_name: srv.name, qty: 1, unit_price: srv.price, subtotal: srv.price, barber_id: brb ? brb.id : '' }];
+      }
+      var saved = D.settings;
+      D.settings = Object.assign({}, saved || {}, f);
+      try {
+        box.innerHTML = buildReceiptHtml(trx, items, { paper: f.receipt_paper, showLogo: f.receipt_show_logo === '1', showCashier: f.receipt_show_cashier === '1', header: f.receipt_header, footer: f.receipt_footer });
+      } finally { D.settings = saved; }
+    }
     function submitShopSettings(event) {
       event.preventDefault();
-      var payload = {
-        shop_name: document.getElementById('setShopName').value,
-        shop_address: document.getElementById('setShopAddr').value,
-        shop_phone: document.getElementById('setShopPhone').value,
-        logo_url: document.getElementById('setLogoUrl').value.trim(),
-        receipt_footer: document.getElementById('setFooter').value
-      };
+      var payload = readShopSettingsForm();
       showLoading('Menyimpan pengaturan...');
       google.script.run
         .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
