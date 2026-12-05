@@ -34,8 +34,8 @@ begin
   exception when others then if sqlerrm like 'TES GAGAL%' then raise; end if;
   end;
   begin
-    perform save_barber_slot_day(jsonb_build_object('slot_date', v_tmr, 'start_time', '10:00', 'end_time', '12:00'));
-    raise exception 'TES GAGAL 1: barber bisa membuka slot';
+    perform save_barber_slot_day(jsonb_build_object('barber_id', 'SB-B', 'slot_date', v_tmr, 'start_time', '10:00', 'end_time', '12:00'));
+    raise exception 'TES GAGAL 1: barber bisa membuka slot barber lain';
   exception when others then if sqlerrm like 'TES GAGAL%' then raise; end if;
   end;
   perform set_config('request.jwt.claims', json_build_object('sub', u_m)::text, true);
@@ -79,8 +79,8 @@ begin
   end if;
   -- libur seharian -> tidak tampil
   insert into barber_time_off(id, barber_id, off_date, start_time, end_time) values ('SB-OFF', 'SB-B', v_tmr, '', '');
-  if exists (select 1 from jsonb_array_elements(public_day_barbers(v_tmr, 'BRC-001')) x where x->>'id' = 'SB-B') then
-    raise exception 'TES GAGAL 3: barber libur ikut tampil';
+  if not exists (select 1 from jsonb_array_elements(public_day_barbers(v_tmr, 'BRC-001')) x where x->>'id' = 'SB-B' and x->>'status' = 'off') then
+    raise exception 'TES GAGAL 3: barber libur seharusnya berstatus off';
   end if;
 
   -- 4. booking online: cabang salah ditolak, cabang benar tersimpan
