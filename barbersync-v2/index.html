@@ -1407,6 +1407,20 @@
       body.pos-sheet-lock { overflow: hidden; }
       body.pos-sheet-lock .mobile-pos-bar { display: none; }
     }
+    /* Tip di keranjang Kasir */
+    .pos-tip-add { display: flex; align-items: center; gap: 8px; width: 100%; margin-bottom: 14px; padding: 10px 12px; border: 1px dashed #9FD5B8; border-radius: var(--radius-sm); background: #F1FAF5; color: #1F7A4D; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; text-align: left; }
+    .pos-tip-add span { margin-left: auto; font-size: 0.72rem; font-weight: 500; color: var(--text-muted); }
+    .pos-tip-add:hover { background: #E6F6EE; }
+    .pos-tip-box { margin-bottom: 14px; padding: 10px 12px; border: 1px solid #CDEBDB; border-radius: var(--radius-sm); background: #F1FAF5; }
+    .pos-tip-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 0.85rem; font-weight: 700; color: #1F7A4D; }
+    .pos-tip-head > span { display: flex; align-items: center; gap: 6px; }
+    .pos-tip-x { border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; padding: 2px 4px; }
+    .pos-tip-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+    .pos-tip-row .nm { flex: 1; min-width: 0; font-size: 0.85rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pos-tip-inp { position: relative; flex: 0 0 52%; }
+    .pos-tip-inp em { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 0.8rem; color: var(--text-muted); pointer-events: none; }
+    .pos-tip-inp input { padding-left: 36px; background: #fff; }
+    .pos-tip-note { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
 
 
     /* ===== Tahap 3: tabel jadi kartu di HP, dashboard ringkas ===== */
@@ -1937,6 +1951,7 @@
         paymentMethod: 'Tunai',
         cashReceived: 0,
         tips: {},
+        tipOpen: false,
         discountType: 'fixed',
         discountValue: 0,
         searchQuery: '',
@@ -4307,18 +4322,7 @@
               '</select>' +
             '</div>' +
 
-            (tipBarbers.length ?
-              '<div class="form-group">' +
-                '<label class="form-label">Tip untuk Barber (opsional)</label>' +
-                tipBarbers.map(function(id) {
-                  var v = Number((pos.tips || {})[id] || 0);
-                  return '<div style="display:flex;gap:8px;align-items:center;' + (tipBarbers.length > 1 ? 'margin-bottom:6px;' : '') + '">' +
-                    (tipBarbers.length > 1 ? '<span style="flex:0 0 42%;font-size:0.85rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(getBarberName(id)) + '</span>' : '') +
-                    '<input type="number" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (v || '') + '" oninput="setPosTip(\'' + id + '\', this.value)">' +
-                  '</div>';
-                }).join('') +
-                '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Kelebihan bayar dari pelanggan untuk ' + (tipBarbers.length > 1 ? 'masing-masing barber (isi yang menerima saja)' : escapeHtml(getBarberName(tipBarbers[0]))) + '. Tidak masuk omzet; diambil tunai dari laci saat tutup shift.</div>' +
-              '</div>' : '') +
+            posTipBlockHtml(tipBarbers) +
 
             (pos.paymentMethod === 'QRIS' ? posQrisHintHtml() : '') +
 
@@ -4422,6 +4426,40 @@
     }
     function posTipTotal() {
       return posTipList().reduce(function(s, t) { return s + t.amount; }, 0);
+    }
+    /* Bagian tip di keranjang: tertutup (satu tombol) sampai kasir membukanya */
+    function posTipBlockHtml(tipBarbers) {
+      if (!tipBarbers.length) return '';
+      var pos = APP_STATE.pos, tips = pos.tips || {};
+      var total = posTipTotal();
+      if (!pos.tipOpen && !total) {
+        return '<button type="button" class="pos-tip-add" onclick="togglePosTip(true)">' +
+          '<i data-lucide="hand-coins" style="width:16px;height:16px;"></i> Tambah tip untuk barber' +
+          '<span>opsional</span></button>';
+      }
+      var many = tipBarbers.length > 1;
+      return '<div class="pos-tip-box">' +
+        '<div class="pos-tip-head"><span><i data-lucide="hand-coins" style="width:15px;height:15px;"></i> Tip untuk barber</span>' +
+          '<button type="button" class="pos-tip-x" onclick="togglePosTip(false)" title="Hapus semua tip">Batal</button>' +
+        '</div>' +
+        tipBarbers.map(function(id) {
+          var v = Number(tips[id] || 0);
+          return '<label class="pos-tip-row">' +
+            '<span class="nm">' + escapeHtml(getBarberName(id)) + '</span>' +
+            '<span class="pos-tip-inp"><em>Rp</em><input type="number" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (v || '') + '" oninput="setPosTip(\'' + id + '\', this.value)"></span>' +
+          '</label>';
+        }).join('') +
+        '<div class="pos-tip-note">' + (many ? 'Isi hanya barber yang menerima tip. ' : '') + 'Tip tidak masuk omzet; diambil dari laci saat tutup shift.</div>' +
+      '</div>';
+    }
+    function togglePosTip(open) {
+      APP_STATE.pos.tipOpen = !!open;
+      if (!open) APP_STATE.pos.tips = {};
+      renderPosPage();
+      if (open) {
+        var inp = document.querySelector('.pos-tip-box input');
+        if (inp) inp.focus();
+      }
     }
     function setPosTip(id, val) {
       if (!APP_STATE.pos.tips) APP_STATE.pos.tips = {};
@@ -4598,6 +4636,7 @@
       APP_STATE.pos.discountValue = 0;
       APP_STATE.pos.cashReceived = 0;
       APP_STATE.pos.tips = {};
+      APP_STATE.pos.tipOpen = false;
       APP_STATE.pos.redeemPointsRp = 0;
       APP_STATE.pos.defaultShiftBarberId = '';
       APP_STATE.pos.linkedAppointmentId = '';
