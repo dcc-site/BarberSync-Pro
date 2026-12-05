@@ -3646,14 +3646,16 @@
             i++; e = String(full[i].off_date).slice(0, 10); why.push(full[i].reason);
           }
           var r = why.filter(function(x, k) { return x && why.indexOf(x) === k; }).join(', ');
-          chips.push('<span class="off-chip"><i data-lucide="calendar-x"></i>' + range(a, e) + (showReason && r ? ' &middot; ' + escapeHtml(r) : '') + '</span>');
+          chips.push({ k: a, h: '<span class="off-chip"><i data-lucide="calendar-x"></i>' + range(a, e) + (showReason && r ? ' &middot; ' + escapeHtml(r) : '') + '</span>' });
           i++;
         }
         mine.filter(function(t) { return t.start_time && t.end_time; }).forEach(function(t) {
-          chips.push('<span class="off-chip part"><i data-lucide="clock"></i>' + dm(String(t.off_date).slice(0, 10)) + ', ' + escapeHtml(t.start_time) + '&ndash;' + escapeHtml(t.end_time) +
-            (showReason && t.reason ? ' &middot; ' + escapeHtml(t.reason) : '') + '</span>');
+          chips.push({ k: String(t.off_date).slice(0, 10) + ' ' + t.start_time, h: '<span class="off-chip part"><i data-lucide="clock"></i>' + dm(String(t.off_date).slice(0, 10)) + ', ' + escapeHtml(t.start_time) + '&ndash;' + escapeHtml(t.end_time) +
+            (showReason && t.reason ? ' &middot; ' + escapeHtml(t.reason) : '') + '</span>' });
         });
         var weekly = SCH_DAY_ORDER.filter(function(wd) { return weeklyOff.some(function(s) { return s.barber_id === b.id && Number(s.weekday) === wd; }); });
+        chips.sort(function(x, y) { return x.k < y.k ? -1 : (x.k > y.k ? 1 : 0); });
+        chips = chips.map(function(c) { return c.h; });
         if (weekly.length) chips.push('<span class="off-chip weekly"><i data-lucide="repeat"></i>Libur rutin: ' + weekly.map(function(wd) { return SCH_DAY_NAMES[wd]; }).join(', ') + '</span>');
         if (!chips.length) return '';
         return '<div class="schv-row"><div class="schv-day">' + escapeHtml(b.name) + '</div><div class="off-chips">' + chips.join('') + '</div></div>';
