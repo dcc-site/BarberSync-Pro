@@ -1772,7 +1772,7 @@
         deleteBarberTimeOff: function(t, id) { return rpc('delete_barber_time_off', { p_id: id }); },
 
         saveAppointment: function(t, payload) { return rpc('save_appointment', { payload: payload }); },
-        getBarberSlots: function(t, barberId, date, serviceId) { return rpc('public_barber_slots', { p_barber_id: barberId, p_date: date, p_service_id: serviceId }); },
+        getBarberSlots: function(t, barberId, date, serviceId) { return rpc('staff_barber_slots', { p_barber_id: barberId, p_date: date, p_service_id: serviceId }); },
         updateAppointmentStatus: function(t, id, status) { return rpc('update_appointment_status', { p_id: id, p_status: status }); },
         deleteAppointment: function(t, id) { return rpc('delete_appointment', { p_id: id }); },
 
@@ -2720,6 +2720,9 @@
       var barber = d.barbers.find(function(b) { return b.id === bid; });
       var canPick = u.role === 'owner' || u.role === 'manager';
       var canEdit = u.role === 'owner'; // hanya Owner yang dapat mengubah jadwal kerja
+      // slot booking: Owner untuk semua barber; barber & manajer untuk dirinya sendiri
+      var myBarber = d.barbers.find(function(b) { return b.user_id === u.id; });
+      var canEditSlots = hasModule('booking_slots') && (canEdit || !!(myBarber && myBarber.id === bid));
       var dis = canEdit ? '' : ' disabled';
 
       var pickerHtml = '';
@@ -2783,9 +2786,21 @@
           '<div><strong>' + escapeHtml(day) + '</strong> <span class="badge badge-amber">' + escapeHtml(x.start_time + ' - ' + x.end_time) + '</span> ' +
             '<span class="badge ' + (full ? 'badge-red' : 'badge-green') + '">' + (q === null ? used + ' booking' : used + '/' + q + ' slot' + (full ? ' - PENUH' : '')) + '</span>' +
             (x.note ? '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">' + escapeHtml(x.note) + '</div>' : '') + '</div>' +
-          (canEdit ? '<button type="button" class="btn btn-secondary btn-sm" onclick="deleteSlotDay(' + String.fromCharCode(39) + day + String.fromCharCode(39) + ')">Hapus</button>' : '') +
+          (canEditSlots ? '<button type="button" class="btn btn-secondary btn-sm" onclick="deleteSlotDay(' + String.fromCharCode(39) + day + String.fromCharCode(39) + ')">Hapus</button>' : '') +
         '</div>';
       }).join('');
+
+      var slotEmpty = '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">Belum ada slot booking untuk tanggal mendatang. Pelanggan tidak bisa booking online sampai slot dibuka.</div>';
+      var slotFormHtml = canEditSlots ?
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking online pada tanggal yang dibuka di sini. Tanpa slot booking, nama barber tetap tampil di halaman booking tetapi tidak bisa dipilih. Contoh: besok buka 2 slot antara jam 13:00 - 17:00; setelah 2 booking masuk, tanggal itu otomatis penuh.</p>' +
+          '<div class="sch-form">' +
+          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="sdDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
+          '<div class="form-group"><label class="form-label">Jam buka - jam tutup slot</label>' +
+            '<div style="display:flex;gap:8px;align-items:center;"><input type="time" id="sdStart" class="form-control" style="width:130px;" value="13:00"><span>-</span><input type="time" id="sdEnd" class="form-control" style="width:130px;" value="17:00"></div></div>' +
+          '<div class="form-group"><label class="form-label">Jumlah slot booking</label><input type="number" min="1" max="100" id="sdMax" class="form-control" style="max-width:140px;" placeholder="Bebas" value="2"></div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="sdNote" class="form-control" maxlength="120" placeholder="Contoh: hanya menerima 2 pelanggan"></div>' +
+          '<button type="button" class="btn btn-primary" onclick="saveSlotDay()">Simpan Slot Booking</button>' +
+          '</div>' : '';
 
       if (!canEdit) {
         // tampilan hanya-lihat (barber & manajer): ringkasan jadwal, bukan formulir
@@ -2822,31 +2837,25 @@
           '</div>' +
           '<div class="schv-grid">' +
             '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Libur Mendatang</h3>' + (offRows || emptyLine('Tidak ada jadwal libur mendatang.')) + '</div>' +
-            (hasModule('booking_slots') ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking Khusus</h3>' + (slotRows || emptyLine('Tidak ada slot khusus untuk tanggal mendatang.')) + '</div>' : '') +
-          '</div>';
+            (hasModule('booking_slots') && !canEditSlots ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking</h3>' + (slotRows || slotEmpty) + '</div>' : '') +
+          '</div>' +
+          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + slotFormHtml +
+            '<div style="margin-top:16px;">' + (slotRows || slotEmpty) + '</div></div>' : '');
         return;
       }
 
       container.innerHTML =
         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking pada hari & jam kerja yang dicentang. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja ini untuk shift, POS, dan booking yang dicatat staf. Booking online pelanggan hanya dibuka pada tanggal yang diatur di Slot Booking. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
             (branchList.length ? ' Cabang tiap hari menentukan lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch ? ' (pilih "Penempatan" untuk mengikuti cabang di Data Barber).' : '.') : '') + '</p>' +
           pickerHtml + dayRows +
           (canEdit ? '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' : '') +
         '</div>' +
         (hasModule('booking_slots') ?         '<div class="card" style="margin-bottom:16px;">' +
-          '<h3 style="font-size:1.05rem;font-weight:800;">' + (canEdit ? 'Buka Slot Booking (Tanggal Tertentu)' : 'Slot Booking Tanggal Tertentu') + '</h3>' +
-          (canEdit ? '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Contoh: besok buka 2 slot antara jam 13:00 - 17:00. Setelah 2 booking masuk, tanggal itu otomatis penuh dan pelanggan tidak bisa booking lagi. Pengaturan tanggal ini menggantikan jadwal mingguan di tanggal tersebut.</p>' +
-          '<div class="sch-form">' +
-          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="sdDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
-          '<div class="form-group"><label class="form-label">Jam buka - jam tutup slot</label>' +
-            '<div style="display:flex;gap:8px;align-items:center;"><input type="time" id="sdStart" class="form-control" style="width:130px;" value="13:00"><span>-</span><input type="time" id="sdEnd" class="form-control" style="width:130px;" value="17:00"></div></div>' +
-          '<div class="form-group"><label class="form-label">Jumlah slot booking</label><input type="number" min="1" max="100" id="sdMax" class="form-control" style="max-width:140px;" value="2"></div>' +
-          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="sdNote" class="form-control" maxlength="120" placeholder="Contoh: hanya menerima 2 pelanggan"></div>' +
-          '<button type="button" class="btn btn-primary" onclick="saveSlotDay()">Simpan Slot Booking</button>' +
-          '</div>' : '') +
-          '<div style="margin-top:' + (canEdit ? '16' : '8') + 'px;">' + (slotRows || '<div style="color:var(--text-muted);font-size:0.85rem;">Belum ada slot khusus untuk tanggal mendatang.</div>') + '</div>' +
+          '<h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking (Tanggal Tertentu)</h3>' +
+          slotFormHtml +
+          '<div style="margin-top:' + (canEditSlots ? '16' : '8') + 'px;">' + (slotRows || slotEmpty) + '</div>' +
         '</div>' : '') +
         '<div class="card">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Libur / Tidak Tersedia</h3>' +

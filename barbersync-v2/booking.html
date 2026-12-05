@@ -39,6 +39,9 @@
   .date b { font-size: 1.1rem; }
   .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
   .slot { text-align: center; padding: 10px 4px; font-weight: 600; font-size: 0.88rem; }
+  .opt.closed { cursor: not-allowed; background: #f6f6f6; border-style: dashed; }
+  .opt.closed b { color: var(--muted); }
+  .opt .tag { display: inline-block; margin-top: 4px; font-size: 0.72rem; font-weight: 600; color: #9a6700; }
   .slot:disabled { opacity: 0.35; cursor: not-allowed; text-decoration: line-through; }
   label { display: block; font-size: 0.82rem; font-weight: 600; margin: 10px 0 6px; }
   input, textarea { width: 100%; border: 1.5px solid var(--border); border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 0.92rem; color: inherit; background: #fff; }
@@ -207,13 +210,22 @@
   function renderBarbers() {
     var box = $('barbers');
     if (useBranches() && !state.branch) { box.innerHTML = '<div class="muted">Pilih cabang terlebih dahulu.</div>'; return; }
-    if (!state.date) { box.innerHTML = '<div class="muted">Pilih tanggal untuk melihat barber yang bertugas.</div>'; return; }
-    if (dayBarbers === null) { box.innerHTML = '<div class="muted">Memuat barber yang bertugas...</div>'; return; }
-    box.innerHTML = dayBarbers.map(function (b) {
-      return '<button type="button" class="opt' + (state.barber && state.barber.id === b.id ? ' sel' : '') + '" data-id="' + esc(b.id) + '">' +
-        '<b>' + esc(b.name) + '</b>' + (b.specialty ? '<span>' + esc(b.specialty) + '</span>' : '') + '</button>';
+    if (!state.date) { box.innerHTML = '<div class="muted">Pilih tanggal untuk melihat barber yang menerima booking.</div>'; return; }
+    if (dayBarbers === null) { box.innerHTML = '<div class="muted">Memuat barber...</div>'; return; }
+    var anyOpen = dayBarbers.some(barberOpen);
+    box.innerHTML = (dayBarbers.length && !anyOpen
+      ? '<div class="muted" style="grid-column:1/-1;">Belum ada barber yang membuka slot booking pada tanggal ini. Silakan pilih tanggal lain.</div>' : '') +
+      dayBarbers.map(function (b) {
+      var open = barberOpen(b);
+      var why = b.status === 'off' ? 'Libur' : 'Belum membuka slot booking';
+      return '<button type="button" class="opt' + (open ? '' : ' closed') + (state.barber && state.barber.id === b.id ? ' sel' : '') + '" data-id="' + esc(b.id) + '"' +
+        (open ? '' : ' aria-disabled="true" title="' + why + '"') + '>' +
+        '<b>' + esc(b.name) + '</b>' + (b.specialty ? '<span>' + esc(b.specialty) + '</span>' : '') +
+        (open ? '' : '<span class="tag">' + why + '</span>') + '</button>';
     }).join('') || '<div class="muted">Tidak ada barber yang bertugas' + (state.branch ? ' di ' + esc(state.branch.name) : '') + ' pada tanggal ini. Silakan pilih tanggal' + (useBranches() && opts.branches.length > 1 ? ' atau cabang' : '') + ' lain.</div>';
   }
+
+  function barberOpen(b) { return b.open !== false; } // server lama tanpa status: dianggap buka
 
   function loadBarbers() {
     dayBarbers = null;
@@ -227,7 +239,7 @@
     }).then(function (list) {
       if (my !== barberReq) return;
       dayBarbers = list || [];
-      if (state.barber && !dayBarbers.some(function (b) { return b.id === state.barber.id; })) state.barber = null;
+      if (state.barber && !dayBarbers.some(function (b) { return b.id === state.barber.id && barberOpen(b); })) state.barber = null;
       renderBarbers();
       loadSlots();
     });
@@ -265,7 +277,7 @@
         return;
       }
       if (!slots.length) {
-        info.textContent = state.barber.name + ' tidak bekerja pada tanggal ini. Silakan pilih tanggal atau barber lain.';
+        info.textContent = state.barber.name + ' belum membuka jadwal booking pada tanggal ini. Silakan pilih tanggal atau barber lain.';
         return;
       }
       var free = slots.filter(function (s) { return s.ok; }).length;
@@ -318,6 +330,11 @@
   });
   $('barbers').addEventListener('click', function (e) {
     var el = e.target.closest('.opt'); if (!el) return;
+    if (el.classList.contains('closed')) {
+      var nb = (dayBarbers || []).find(function (b) { return b.id === el.dataset.id; });
+      showError((nb ? nb.name : 'Barber ini') + (nb && nb.status === 'off' ? ' libur' : ' belum membuka slot booking') + ' pada tanggal ini. Silakan pilih barber atau tanggal lain.');
+      return;
+    }
     state.barber = opts.barbers.find(function (b) { return b.id === el.dataset.id; });
     select(this, el); showError(''); loadSlots();
   });
