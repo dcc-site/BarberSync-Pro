@@ -1856,6 +1856,7 @@
         savePermissions: function(t, payload) { return rpc('save_permissions', { payload: payload }); },
 
         saveBranch: function(t, payload) { return rpc('save_branch', { payload: payload }); },
+        saveBranchQris: function(t, branchId, payload, dynamic) { return rpc('save_branch_qris', { p_branch_id: branchId, p_payload: payload, p_dynamic: dynamic }); },
         deleteBranch: function(t, id) { return rpc('delete_branch', { p_id: id }); },
 
         saveUserAccount: async function(t, p) {
@@ -2962,6 +2963,206 @@
         .deleteBarberTimeOff(APP_STATE.authToken, id);
     }
 
+    /* =========================================================================
+       QRIS PER CABANG
+       Owner menyimpan kode QRIS toko per cabang. Kasir menampilkan QR saat pembayaran;
+       bila diaktifkan, nominal transaksi disisipkan ke QR (tag 54). Konfirmasi manual.
+       ========================================================================= */
+    var QRIS_LIBS = {
+      decode: { url: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', ready: function() { return typeof jsQR === 'function'; } },
+      encode: { url: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', ready: function() { return typeof qrcode === 'function'; } }
+    };
+    function loadQrisLib(name) {
+      var lib = QRIS_LIBS[name];
+      if (lib.ready()) return Promise.resolve();
+      if (lib.promise) return lib.promise;
+      lib.promise = new Promise(function(resolve, reject) {
+        var s = document.createElement('script');
+        s.src = lib.url;
+        s.onload = function() { lib.ready() ? resolve() : reject(new Error('Library QR gagal dimuat.')); };
+        s.onerror = function() { lib.promise = null; reject(new Error('Library QR gagal dimuat. Periksa koneksi internet.')); };
+        document.head.appendChild(s);
+      });
+      return lib.promise;
+    }
+
+    function qrisCrc16(str) {
+      var crc = 0xFFFF;
+      var bytes = unescape(encodeURIComponent(str));
+      for (var i = 0; i < bytes.length; i++) {
+        crc ^= bytes.charCodeAt(i) << 8;
+        for (var j = 0; j < 8; j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+      }
+      return ('0000' + crc.toString(16).toUpperCase()).slice(-4);
+    }
+    function qrisParse(p) { // TLV tingkat atas: [{id, value}], null bila tidak valid
+      var out = [], i = 0;
+      while (i < p.length) {
+        var id = p.substr(i, 2), len = Number(p.substr(i + 2, 2));
+        if (!/^\d\d$/.test(id) || !/^\d\d$/.test(p.substr(i + 2, 2)) || i + 4 + len > p.length) return null;
+        out.push({ id: id, value: p.substr(i + 4, len) });
+        i += 4 + len;
+      }
+      return out;
+    }
+    function qrisValidate(p) { // '' bila valid, selain itu pesan kesalahan
+      p = String(p || '').trim();
+      if (p.indexOf('000201') !== 0 || p.length < 40) return 'Kode ini bukan QRIS. Pastikan gambar yang diunggah adalah QRIS toko.';
+      var tlv = qrisParse(p);
+      if (!tlv || !tlv.length || tlv[tlv.length - 1].id !== '63') return 'Format kode QRIS tidak dikenali.';
+      if (qrisCrc16(p.slice(0, -4)) !== p.slice(-4).toUpperCase()) return 'Kode QRIS rusak (checksum tidak cocok). Coba gambar yang lebih jelas.';
+      return '';
+    }
+    function qrisField(p, id) {
+      var f = (qrisParse(p) || []).find(function(x) { return x.id === id; });
+      return f ? f.value : '';
+    }
+    function qrisWithAmount(p, amount) { // QRIS dinamis: tag 01 = 12, tag 54 = nominal, CRC dihitung ulang
+      var amt = String(Math.round(Number(amount) || 0));
+      var tlv = (qrisParse(p) || []).filter(function(x) { return x.id !== '54' && x.id !== '63'; });
+      if (!tlv.length || amt === '0') return p;
+      tlv.forEach(function(x) { if (x.id === '01') x.value = '12'; });
+      tlv.push({ id: '54', value: amt });
+      tlv.sort(function(a, b) { return Number(a.id) - Number(b.id); });
+      var body = tlv.map(function(x) { return x.id + ('0' + x.value.length).slice(-2) + x.value; }).join('') + '6304';
+      return body + qrisCrc16(body);
+    }
+    function qrisSvg(text, px) {
+      var qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      var n = qr.getModuleCount(), quiet = 4, size = n + quiet * 2, path = '';
+      for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (qr.isDark(r, c)) path += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size + '" width="' + px + '" height="' + px + '" shape-rendering="crispEdges" style="display:block;max-width:100%;height:auto;background:#fff;">' +
+        '<path d="' + path + '" fill="#000"/></svg>';
+    }
+    function branchQris(branchId) {
+      var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === branchId; });
+      return b && b.qris_payload ? b : null;
+    }
+
+    /* --- Pengaturan QRIS cabang (Owner) --- */
+    function openBranchQrisModal(branchId) {
+      var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === branchId; });
+      if (!b) return;
+      APP_STATE.qrisDraft = { branchId: branchId, payload: b.qris_payload || '', dynamic: b.qris_dynamic !== false };
+      renderBranchQrisModal();
+    }
+    function renderBranchQrisModal(errMsg) {
+      var dr = APP_STATE.qrisDraft, b = (APP_STATE.data.branches || []).find(function(x) { return x.id === dr.branchId; });
+      var merchant = dr.payload ? qrisField(dr.payload, '59') : '';
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">QRIS ' + escapeHtml(b ? b.name : '') + '</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:14px;">Unggah foto/screenshot QRIS cabang ini (dari bank atau penyedia QRIS). QR akan tampil di layar Kasir saat pelanggan membayar dengan QRIS.</p>' +
+        '<div id="qrisPreview" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:14px;">' +
+          (dr.payload ? '<div style="color:var(--text-muted);font-size:0.85rem;">Memuat QR...</div>' : '<div style="width:100%;padding:22px;border:1.5px dashed var(--border);border-radius:12px;text-align:center;color:var(--text-muted);font-size:0.85rem;">Belum ada QRIS untuk cabang ini.</div>') +
+        '</div>' +
+        (merchant ? '<div style="text-align:center;font-weight:700;margin:-6px 0 14px;">' + escapeHtml(merchant) + '</div>' : '') +
+        (errMsg ? '<div style="background:#fdecec;color:#b42318;border-radius:10px;padding:10px 12px;font-size:0.85rem;margin-bottom:12px;">' + escapeHtml(errMsg) + '</div>' : '') +
+        '<div class="form-group"><label class="form-label">' + (dr.payload ? 'Ganti gambar QRIS' : 'Gambar QRIS') + '</label>' +
+          '<input type="file" accept="image/*" class="form-control" onchange="onQrisImagePicked(this)"></div>' +
+        '<label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 16px;cursor:pointer;font-size:0.88rem;">' +
+          '<input type="checkbox" id="qrisDynamic"' + (dr.dynamic ? ' checked' : '') + ' onchange="APP_STATE.qrisDraft.dynamic=this.checked" style="margin-top:3px;">' +
+          '<span><b>Nominal otomatis</b><br><span style="color:var(--text-muted);font-size:0.8rem;">Total transaksi langsung terisi saat pelanggan memindai. Matikan bila aplikasi pembayaran pelanggan menolak QR-nya.</span></span></label>' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          ((b && b.qris_payload) ? '<button type="button" class="btn btn-danger" onclick="saveBranchQris(true)">Hapus QRIS</button>' : '<span></span>') +
+          '<div style="display:flex;gap:8px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="button" class="btn btn-primary" onclick="saveBranchQris(false)"' + (dr.payload ? '' : ' disabled') + '>Simpan QRIS</button>' +
+          '</div>' +
+        '</div>'
+      );
+      if (dr.payload) {
+        loadQrisLib('encode').then(function() {
+          var box = document.getElementById('qrisPreview');
+          if (box) box.innerHTML = qrisSvg(dr.payload, 220);
+        }).catch(function(e) { var box = document.getElementById('qrisPreview'); if (box) box.textContent = e.message; });
+      }
+    }
+    function onQrisImagePicked(input) {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      showLoading('Membaca QRIS...');
+      loadQrisLib('decode').then(function() {
+        return new Promise(function(resolve, reject) {
+          var img = new Image();
+          img.onload = function() {
+            var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+            var cv = document.createElement('canvas');
+            cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+            var cx = cv.getContext('2d');
+            cx.drawImage(img, 0, 0, cv.width, cv.height);
+            var data = cx.getImageData(0, 0, cv.width, cv.height);
+            var res = jsQR(data.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
+            URL.revokeObjectURL(img.src);
+            res ? resolve(res.data) : reject(new Error('QR tidak terbaca dari gambar ini. Gunakan foto/screenshot yang lebih jelas dan tidak terpotong.'));
+          };
+          img.onerror = function() { reject(new Error('File bukan gambar yang dapat dibaca.')); };
+          img.src = URL.createObjectURL(file);
+        });
+      }).then(function(text) {
+        hideLoading();
+        text = String(text || '').trim();
+        var err = qrisValidate(text);
+        if (err) { renderBranchQrisModal(err); return; }
+        APP_STATE.qrisDraft.payload = text;
+        renderBranchQrisModal();
+      }).catch(function(e) { hideLoading(); renderBranchQrisModal(e.message); });
+    }
+    function saveBranchQris(remove) {
+      var dr = APP_STATE.qrisDraft;
+      if (remove) {
+        Swal.fire({ icon: 'warning', title: 'Hapus QRIS cabang ini?', showCancelButton: true, confirmButtonText: 'Hapus', cancelButtonText: 'Batal', confirmButtonColor: '#DC2626' })
+          .then(function(r) { if (r.isConfirmed) doSaveBranchQris(dr.branchId, '', true); });
+        return;
+      }
+      doSaveBranchQris(dr.branchId, dr.payload, dr.dynamic);
+    }
+    function doSaveBranchQris(branchId, payload, dynamic) {
+      showLoading('Menyimpan QRIS...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); closeModal(); showToast('success', r.message); refreshAllData(); })
+        .withFailureHandler(handleServerError)
+        .saveBranchQris(APP_STATE.authToken, branchId, payload, dynamic);
+    }
+
+    /* --- Tampilkan QRIS di Kasir --- */
+    function showPosQris(branchId, amount, onPaid) {
+      var b = branchQris(branchId);
+      var payload = b.qris_dynamic !== false ? qrisWithAmount(b.qris_payload, amount) : b.qris_payload;
+      var merchant = qrisField(b.qris_payload, '59');
+      APP_STATE.qrisOnPaid = onPaid;
+      openModal(
+        '<div style="text-align:center;">' +
+          '<div style="font-size:0.78rem;font-weight:700;letter-spacing:.05em;color:var(--text-muted);text-transform:uppercase;">Bayar dengan QRIS</div>' +
+          '<div style="font-size:1.6rem;font-weight:800;color:var(--primary);margin:2px 0 10px;">' + formatRupiah(amount) + '</div>' +
+          '<div id="posQrisBox" style="display:flex;justify-content:center;margin-bottom:8px;"><div style="padding:60px 0;color:var(--text-muted);">Memuat QR...</div></div>' +
+          '<div style="font-weight:700;">' + escapeHtml(merchant || b.name) + '</div>' +
+          '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">' + escapeHtml(b.name) + '</div>' +
+          '<div style="background:#FFF7E6;border:1px solid #F3D98F;color:#8A5A12;border-radius:10px;padding:10px 12px;font-size:0.82rem;text-align:left;margin-bottom:14px;">' +
+            (b.qris_dynamic !== false
+              ? 'Nominal sudah terisi otomatis. Jika aplikasi pelanggan meminta nominal, minta pelanggan mengisi <b>' + formatRupiah(amount) + '</b>.'
+              : 'Minta pelanggan mengisi nominal <b>' + formatRupiah(amount) + '</b>.') +
+            ' Tekan <b>Pembayaran Diterima</b> setelah dana benar-benar masuk (cek notifikasi/mutasi).' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;">' +
+            '<button type="button" class="btn btn-secondary" style="flex:1;" onclick="closeModal()">Batal</button>' +
+            '<button type="button" class="btn btn-primary" style="flex:2;" onclick="confirmPosQrisPaid()"><i data-lucide="check-circle" style="width:18px;height:18px;"></i> Pembayaran Diterima</button>' +
+          '</div>' +
+        '</div>'
+      );
+      loadQrisLib('encode').then(function() {
+        var box = document.getElementById('posQrisBox');
+        if (box) box.innerHTML = qrisSvg(payload, 280);
+      }).catch(function(e) { var box = document.getElementById('posQrisBox'); if (box) box.innerHTML = '<div style="padding:30px 0;color:#b42318;">' + escapeHtml(e.message) + '</div>'; });
+    }
+    function confirmPosQrisPaid() {
+      var fn = APP_STATE.qrisOnPaid;
+      APP_STATE.qrisOnPaid = null;
+      closeModal();
+      if (fn) fn();
+    }
+
     function renderBranchesPage() {
       var branches = APP_STATE.data.branches || [];
       var rows = branches.map(function(b) {
@@ -2972,14 +3173,16 @@
           '<td>' + escapeHtml(b.address) + '</td>' +
           '<td>' + escapeHtml(b.phone) + '</td>' +
           '<td>' + statusBadge + '</td>' +
-          '<td style="text-align:right;">' +
+          '<td>' + (b.qris_payload ? '<span class="badge badge-green">Terpasang</span>' : '<span class="badge badge-gray">Belum</span>') + '</td>' +
+          '<td style="text-align:right;white-space:nowrap;">' +
+            '<button type="button" class="btn btn-soft btn-sm" style="margin-right:6px;" onclick="openBranchQrisModal(\'' + b.id + '\')"><i data-lucide="qr-code" style="width:14px;height:14px;"></i> QRIS</button>' +
             '<button type="button" class="btn btn-secondary btn-sm" onclick="openBranchModal(\'' + b.id + '\')">Edit</button>' +
           '</td>' +
         '</tr>';
       }).join('');
 
       if (!rows) {
-        rows = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada data cabang barbershop.</td></tr>';
+        rows = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada data cabang barbershop.</td></tr>';
       }
 
       var html =
@@ -2995,7 +3198,7 @@
         '<div class="card">' +
           '<div class="table-responsive">' +
             '<table class="data-table">' +
-              '<thead><tr><th>ID</th><th>Nama Cabang</th><th>Alamat</th><th>Telepon</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead>' +
+              '<thead><tr><th>ID</th><th>Nama Cabang</th><th>Alamat</th><th>Telepon</th><th>Status</th><th>QRIS</th><th style="text-align:right;">Aksi</th></tr></thead>' +
               '<tbody>' + rows + '</tbody>' +
             '</table>' +
           '</div>' +
@@ -4118,6 +4321,8 @@
                 '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Kelebihan bayar dari pelanggan untuk ' + (tipBarbers.length > 1 ? 'barber terpilih' : escapeHtml(getBarberName(tipBarbers[0]))) + '. Tidak masuk omzet; diambil tunai dari laci saat tutup shift.</div>' +
               '</div>' : '') +
 
+            (pos.paymentMethod === 'QRIS' ? posQrisHintHtml() : '') +
+
             (pos.paymentMethod === 'Tunai' ?
               '<div class="form-group">' +
                 '<label class="form-label">Uang Tunai Diterima (Rp)</label>' +
@@ -4618,6 +4823,19 @@
         '<button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')">Buka Shift</button></div>';
     }
 
+    function posQrisHintHtml() {
+      var bid = getMyBranchId() || APP_STATE.branchFilter || '';
+      if (!bid) { var act = getActiveBranches(); if (act.length === 1) bid = act[0].id; }
+      var ok = bid && branchQris(bid);
+      return '<div style="display:flex;gap:8px;align-items:flex-start;font-size:0.78rem;border-radius:10px;padding:8px 10px;margin:-4px 0 12px;' +
+        (ok ? 'background:var(--primary-soft);color:var(--primary);">' : 'background:#F5F7FB;color:var(--text-muted);">') +
+        '<i data-lucide="qr-code" style="width:15px;height:15px;flex-shrink:0;margin-top:1px;"></i><span>' +
+        (ok ? 'QR pembayaran akan tampil setelah menekan <b>Proses Pembayaran</b>.'
+            : (bid ? 'QRIS cabang ini belum dipasang' + (APP_STATE.currentUser.role === 'owner' ? ' (atur di menu Multi Cabang)' : '') + '. Pelanggan memindai QRIS di meja kasir.'
+                   : 'Pilih cabang untuk menampilkan QRIS cabang.')) +
+        '</span></div>';
+    }
+
     function checkoutPos() {
       var gate = posShiftBlock();
       if (gate) {
@@ -4681,15 +4899,22 @@
         tip_barber_id: tip ? posTipBarberId() : ''
       };
 
-      showLoading('Memproses transaksi...');
-      google.script.run
-        .withSuccessHandler(function(res) {
-          clearPosCart();
-          refreshAllData(false);
-          showReceiptModal(res.transaction, res.items);
-        })
-        .withFailureHandler(handleServerError)
-        .createTransaction(APP_STATE.authToken, payload);
+      var submit = function() {
+        showLoading('Memproses transaksi...');
+        google.script.run
+          .withSuccessHandler(function(res) {
+            clearPosCart();
+            refreshAllData(false);
+            showReceiptModal(res.transaction, res.items);
+          })
+          .withFailureHandler(handleServerError)
+          .createTransaction(APP_STATE.authToken, payload);
+      };
+      if (pos.paymentMethod === 'QRIS' && total + tip > 0 && branchQris(trxBranch)) {
+        showPosQris(trxBranch, total + tip, submit);
+        return;
+      }
+      submit();
     }
 
     /* =========================================================================
