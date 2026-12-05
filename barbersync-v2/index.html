@@ -1466,6 +1466,15 @@
     .schv-meta span { display: inline-flex; align-items: center; gap: 4px; }
     .schv-meta svg { width: 13px; height: 13px; }
     .schv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .off-now-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .off-now { padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); font-size: 0.85rem; }
+    .off-now b { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--primary); margin-bottom: 2px; }
+    .off-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .off-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: #fdecec; color: #b42318; font-size: 0.78rem; font-weight: 600; }
+    .off-chip.part { background: #fff4e5; color: #9a6700; }
+    .off-chip.weekly { background: var(--bg, #f3f4f6); color: var(--text-muted); border: 1px solid var(--border); }
+    .off-chip svg { width: 13px; height: 13px; }
+    @media (max-width: 767px) { .off-now-wrap { grid-template-columns: 1fr; } }
     @media (max-width: 767px) {
       .schv-row { grid-template-columns: 1fr; gap: 4px; }
       .schv-main { justify-content: flex-start; }
@@ -3590,6 +3599,80 @@
       return '<div class="form-group"><label class="form-label">' + (label || 'Cabang') + '</label><select id="' + id + '" class="form-control">' + branchOptionsHtml(selected, true, 'Pusat / Umum (semua cabang)') + '</select></div>';
     }
 
+    /* Jadwal libur karyawan (tampil di dashboard semua user) */
+    function dashboardTimeOffHtml() {
+      var d = APP_STATE.data;
+      var me = APP_STATE.currentUser || {};
+      var showReason = me.role === 'owner' || me.role === 'manager';
+      var today = String(d.serverDate).slice(0, 10);
+      var dayMs = 86400000;
+      var toUtc = function(s) { return Date.parse(s + 'T00:00:00Z'); };
+      var isoOf = function(ms) { return new Date(ms).toISOString().slice(0, 10); };
+      var dm = function(s) { var p = s.split('-'); return Number(p[2]) + ' ' + ID_MONTHS[Number(p[1]) - 1]; };
+      var range = function(a, b) {
+        if (a === b) return dm(a);
+        return a.slice(0, 7) === b.slice(0, 7) ? Number(a.slice(8)) + '&ndash;' + dm(b) : dm(a) + ' &ndash; ' + dm(b);
+      };
+      var staff = (d.barbers || []).slice().sort(function(a, b) { return String(a.name).localeCompare(String(b.name)); });
+      var timeOff = (d.barberTimeOff || []).filter(function(t) { return String(t.off_date).slice(0, 10) >= today; });
+      var weeklyOff = (d.barberSchedules || []).filter(function(s) { return s.is_working === false || s.is_working === 'false'; });
+      var hasSlot = function(bid, day) {
+        return (d.barberSlotDays || []).some(function(x) { return x.barber_id === bid && String(x.slot_date).slice(0, 10) === day; });
+      };
+      var offOn = function(b, day) { // '' = tidak libur, 'Seharian' atau 'HH:MM-HH:MM'
+        var parts = timeOff.filter(function(t) { return t.barber_id === b.id && String(t.off_date).slice(0, 10) === day; });
+        if (parts.some(function(t) { return !t.start_time || !t.end_time; })) return 'Seharian';
+        var wd = new Date(toUtc(day)).getUTCDay();
+        if (!hasSlot(b.id, day) && weeklyOff.some(function(s) { return s.barber_id === b.id && Number(s.weekday) === wd; })) return 'Seharian';
+        return parts.map(function(t) { return t.start_time + '&ndash;' + t.end_time; }).join(', ');
+      };
+      var whoOff = function(day) {
+        return staff.map(function(b) { var o = offOn(b, day); return o ? escapeHtml(b.name) + (o === 'Seharian' ? '' : ' (' + o + ')') : ''; })
+          .filter(Boolean);
+      };
+      var tomorrow = isoOf(toUtc(today) + dayMs);
+      var offToday = whoOff(today), offTomorrow = whoOff(tomorrow);
+
+      var rows = staff.map(function(b) {
+        var chips = [];
+        var mine = timeOff.filter(function(t) { return t.barber_id === b.id; })
+          .sort(function(x, y) { return String(x.off_date).localeCompare(String(y.off_date)); });
+        // gabungkan tanggal libur seharian yang berurutan
+        var full = mine.filter(function(t) { return !t.start_time || !t.end_time; });
+        var i = 0;
+        while (i < full.length) {
+          var a = String(full[i].off_date).slice(0, 10), e = a, why = [full[i].reason];
+          while (i + 1 < full.length && toUtc(String(full[i + 1].off_date).slice(0, 10)) - toUtc(e) <= dayMs) {
+            i++; e = String(full[i].off_date).slice(0, 10); why.push(full[i].reason);
+          }
+          var r = why.filter(function(x, k) { return x && why.indexOf(x) === k; }).join(', ');
+          chips.push('<span class="off-chip"><i data-lucide="calendar-x"></i>' + range(a, e) + (showReason && r ? ' &middot; ' + escapeHtml(r) : '') + '</span>');
+          i++;
+        }
+        mine.filter(function(t) { return t.start_time && t.end_time; }).forEach(function(t) {
+          chips.push('<span class="off-chip part"><i data-lucide="clock"></i>' + dm(String(t.off_date).slice(0, 10)) + ', ' + escapeHtml(t.start_time) + '&ndash;' + escapeHtml(t.end_time) +
+            (showReason && t.reason ? ' &middot; ' + escapeHtml(t.reason) : '') + '</span>');
+        });
+        var weekly = SCH_DAY_ORDER.filter(function(wd) { return weeklyOff.some(function(s) { return s.barber_id === b.id && Number(s.weekday) === wd; }); });
+        if (weekly.length) chips.push('<span class="off-chip weekly"><i data-lucide="repeat"></i>Libur rutin: ' + weekly.map(function(wd) { return SCH_DAY_NAMES[wd]; }).join(', ') + '</span>');
+        if (!chips.length) return '';
+        return '<div class="schv-row"><div class="schv-day">' + escapeHtml(b.name) + '</div><div class="off-chips">' + chips.join('') + '</div></div>';
+      }).join('');
+
+      var line = function(label, list) {
+        return '<div class="off-now"><b>' + label + '</b>' + (list.length ? list.join(', ') : '<span style="color:var(--text-muted);">Semua masuk</span>') + '</div>';
+      };
+      return '<div class="card" style="margin-bottom:16px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">' +
+          '<h3 style="font-size:1rem;font-weight:800;">Jadwal Libur</h3>' +
+          (hasModule('schedule') ? '<button type="button" class="btn btn-soft btn-sm" onclick="navigateTo(\'schedule\')">Jadwal Kerja</button>' : '') +
+        '</div>' +
+        '<div class="off-now-wrap">' + line('Hari ini', offToday) + line('Besok', offTomorrow) + '</div>' +
+        (rows ? '<div class="schv-list">' + rows + '</div>'
+              : '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">Tidak ada jadwal libur.</div>') +
+      '</div>';
+    }
+
     function renderDashboard() {
       var role = APP_STATE.currentUser.role;
       var isOwner = role === 'owner';
@@ -3726,6 +3809,7 @@
         '</div>' +
         '<div class="sec-head"><h3>Ringkasan Hari Ini</h3></div>' +
         '<div class="kpi-grid">' + kpiHtml + '</div>' +
+        dashboardTimeOffHtml() +
         '<div class="grid-2 dash-bottom">' +
           '<div class="card">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
