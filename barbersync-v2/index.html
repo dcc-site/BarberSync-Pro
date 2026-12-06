@@ -7004,7 +7004,8 @@
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">' + (a ? 'Ubah Bon' : 'Catat Bon Karyawan') + '</h3>' +
         '<div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Nominal bon akan memotong gaji karyawan pada bulan potong yang dipilih.</div>' +
         '<form onsubmit="submitAdvanceForm(event, \'' + (a ? a.id : '') + '\')">' +
-          '<div class="form-group"><label class="form-label">Karyawan</label><select id="advStaff" class="form-control" required>' + opts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Karyawan</label><select id="advStaff" class="form-control" required onchange="syncAdvanceBranch()">' + opts + '</select></div>' +
+          advanceBranchFieldHtml(a, mine) +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Nominal (Rp)</label><input type="number" min="1" step="1" id="advAmt" class="form-control" value="' + (a ? Number(a.amount) : '') + '" required></div>' +
             '<div class="form-group"><label class="form-label">Tanggal bon</label><input type="date" id="advDate" class="form-control" max="' + today + '" value="' + (a ? a.advance_date : today) + '" onchange="syncAdvanceMonth()" required></div>' +
@@ -7018,6 +7019,31 @@
           '</div>' +
         '</form>';
       openModal(html);
+    }
+    /* Pilihan cabang bon: bon dipotong dari gaji di cabang ini. Owner bebas memilih; manager terkunci di cabangnya. */
+    function advanceBranchFieldHtml(a, mine) {
+      var brs = getActiveBranches();
+      if (brs.length < 2) return '';
+      var me = APP_STATE.currentUser || {};
+      var locked = me.role !== 'owner' && !!mine;
+      var staff = a ? (APP_STATE.data.barbers || []).find(function(b) { return b.id === a.barber_id; }) : null;
+      var cur = locked ? mine : ((a && a.branch_id) || (staff && staff.branch_id) || '');
+      if (a && a.branch_id && !brs.some(function(b) { return b.id === a.branch_id; })) brs = brs.concat([{ id: a.branch_id, name: getBranchName(a.branch_id) }]);
+      var opts = (cur ? '' : '<option value="">-- Pilih cabang --</option>') + brs.map(function(b) {
+        return '<option value="' + b.id + '"' + (b.id === cur ? ' selected' : '') + '>' + escapeHtml(b.name) + '</option>';
+      }).join('');
+      return '<div class="form-group"><label class="form-label">Cabang bon</label>' +
+        '<select id="advBranch" class="form-control"' + (locked ? ' disabled' : '') + ' data-touched="' + (a ? '1' : '') + '" onchange="this.dataset.touched=\'1\'">' + opts + '</select>' +
+        '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' +
+          (locked ? 'Bon dicatat di cabang Anda.' : 'Bon dipotong dari gaji karyawan di cabang ini. Bawaan: cabang utama karyawan.') +
+        '</div></div>';
+    }
+    function syncAdvanceBranch() {
+      var sel = document.getElementById('advBranch');
+      if (!sel || sel.disabled || sel.dataset.touched === '1') return;
+      var id = (document.getElementById('advStaff') || {}).value;
+      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === id; });
+      if (b && b.branch_id && sel.querySelector('option[value="' + b.branch_id + '"]')) sel.value = b.branch_id;
     }
     function syncAdvanceMonth() {
       var d = (document.getElementById('advDate') || {}).value || '';
@@ -7034,9 +7060,11 @@
         amount: Number(document.getElementById('advAmt').value || 0),
         advance_date: document.getElementById('advDate').value,
         deduct_month: document.getElementById('advMonth').value,
-        notes: document.getElementById('advNotes').value
+        notes: document.getElementById('advNotes').value,
+        branch_id: (document.getElementById('advBranch') || {}).value || ''
       };
       if (!payload.barber_id) { showToast('warning', 'Pilih karyawan terlebih dahulu.'); return; }
+      if (document.getElementById('advBranch') && !payload.branch_id) { showToast('warning', 'Pilih cabang bon terlebih dahulu.'); return; }
       if (!(payload.amount > 0)) { showToast('warning', 'Nominal bon harus lebih dari 0.'); return; }
       closeModal();
       showLoading('Menyimpan bon...');
