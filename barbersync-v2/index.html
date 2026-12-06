@@ -2222,6 +2222,7 @@
         .withSuccessHandler(function(data) {
           hideLoading();
           APP_STATE.data = data;
+          syncMyBranch(data);
           if (typeof applyBrandLogos === 'function') applyBrandLogos();
           if (!APP_STATE.reportFilter.startDate) {
             APP_STATE.reportFilter.startDate = data.serverDate;
@@ -2424,6 +2425,7 @@
         d.appointments = (d.appointments || []).filter(function(a) { return !inRange(a.appointment_date); }).concat(newA);
         d.barberShifts = (d.barberShifts || []).filter(function(x) { return !inRange(x.shift_date); }).concat(newS);
       }
+      if (syncMyBranch(r)) changed = true;
       if (r.serverDate && r.serverDate !== d.serverDate) {
         d.serverDate = r.serverDate;
         var hb = document.getElementById('headerDateBadge');
@@ -3741,13 +3743,34 @@
       var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === id; });
       return b ? b.name : 'Cabang dihapus';
     }
+    // cabang tempat bertugas hari ini (shift terbuka -> jadwal hari ini -> cabang asal)
     function getMyBranchId() {
       return (APP_STATE.currentUser && APP_STATE.currentUser.branchId) || '';
+    }
+    // cabang asal staf (untuk gaji & bon)
+    function getHomeBranchId() {
+      var u = APP_STATE.currentUser;
+      if (!u) return '';
+      return (u.homeBranchId !== undefined ? u.homeBranchId : u.branchId) || '';
+    }
+    function homeBranchFilter() {
+      return getHomeBranchId() || APP_STATE.branchFilter || '';
+    }
+    // perbarui cabang tugas dari server; true bila berubah
+    function syncMyBranch(r) {
+      var u = APP_STATE.currentUser;
+      if (!u || !r || r.myBranchId === undefined) return false;
+      if (r.homeBranchId !== undefined) u.homeBranchId = r.homeBranchId || '';
+      var next = r.myBranchId || '';
+      if ((u.branchId || '') === next) return false;
+      u.branchId = next;
+      return true;
     }
     function activeBranchFilter() {
       return getMyBranchId() || APP_STATE.branchFilter || '';
     }
     function inBranch(row) {
+      if (APP_STATE.currentUser && APP_STATE.currentUser.role === 'barber') return true;
       var f = activeBranchFilter();
       return !f || (row && row.branch_id === f);
     }
@@ -3785,7 +3808,12 @@
       var mine = getMyBranchId();
       var list = getActiveBranches();
       if (mine) {
-        return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:0.85rem;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> Cabang Anda: <strong>' + escapeHtml(getBranchName(mine)) + '</strong></div>';
+        var home = getHomeBranchId();
+        var away = home && home !== mine;
+        return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:0.85rem;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> ' +
+          (away ? 'Bertugas hari ini di' : 'Cabang Anda:') + ' <strong>' + escapeHtml(getBranchName(mine)) + '</strong>' +
+          (away ? '<span style="font-size:0.75rem;color:var(--text-muted);">(cabang asal: ' + escapeHtml(getBranchName(home)) + ')</span>' : '') +
+        '</div>';
       }
       if (!list.length) return '';
       if (APP_STATE.currentUser && APP_STATE.currentUser.role !== 'owner') {
@@ -6323,7 +6351,7 @@
       var box = document.getElementById('payrollBody');
       if (!box) return;
       var me = APP_STATE.currentUser || {};
-      var f = activeBranchFilter();
+      var f = homeBranchFilter();
       var list = rows.filter(function(r) { return !f || !r.branch_id || r.branch_id === f; });
       var canPay = payrollCanPay();
       var month = APP_STATE.payrollMonth;
@@ -6714,7 +6742,7 @@
       var box = document.getElementById('advBody');
       if (!box) return;
       var canManage = advanceCanManage();
-      var f = activeBranchFilter();
+      var f = homeBranchFilter();
       var all = (APP_STATE.advances || []).filter(function(a) {
         if (!f) return true;
         var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === a.barber_id; });
@@ -6875,8 +6903,8 @@
     function openAdvanceModal(id) {
       var a = id ? (APP_STATE.advances || []).find(function(x) { return x.id === id; }) : null;
       var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
-      var mine = getMyBranchId();
-      var f = activeBranchFilter();
+      var mine = getHomeBranchId();
+      var f = homeBranchFilter();
       var staff = (APP_STATE.data.barbers || []).filter(function(b) {
         if (a && b.id === a.barber_id) return true;
         if (b.status === 'off') return false;
