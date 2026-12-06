@@ -58,17 +58,19 @@ contoh) atau **Hubungkan ke server** untuk perangkat kedua.
 - Saat menghubungkan, kode perangkat dibuat unik (HP1, HP2, …) agar nomor transaksi tidak bentrok.
   Tutup kas memakai id turunan tanggal sehingga dua HP menimpa baris yang sama.
 
-## Menyiapkan server (Supabase)
-1. Buat **proyek Supabase baru** khusus bakpao (jangan proyek BarberSync).
-2. Jalankan `supabase/migrations/20261206000000_bakpao_schema.sql` (SQL Editor atau `supabase db push`).
-3. Authentication → Users → buat akun email + kata sandi pemilik.
-4. Di aplikasi: Pengaturan → Perangkat dan sinkron → isi URL proyek, anon key, email & sandi pemilik.
-   Akun pertama yang terhubung otomatis menjadi pemilik (`claim_store`). Data lokal langsung terkirim.
-5. HP lain: pilih **Hubungkan ke server** di layar awal; data toko diunduh, lalu login dengan PIN.
+## Server (Supabase)
+Proyek **Bakpaonanobakeri-app** (`zcynaxezgslorvrziirm`, Tokyo) sudah berisi skema: migrasi
+`20261206055309_bakpao_schema` dan `20261206055323_bakpao_revoke_trigger_fn`. Alamat dan kunci publiknya
+sudah terisi di `.env.production` / `.env.development`, jadi di aplikasi cukup memasukkan email + sandi pemilik.
 
-Bisa juga mengisi `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` (lihat `.env.example`) saat build.
+1. Supabase → Authentication → Users → **Add user** → buat email + kata sandi pemilik (centang *Auto Confirm*).
+2. Di aplikasi: Pengaturan → Perangkat dan sinkron → isi email & sandi pemilik → **Hubungkan perangkat**.
+   Akun pertama yang terhubung otomatis menjadi pemilik (`claim_store`). Data lokal langsung terkirim.
+3. HP lain: pilih **Hubungkan ke server** di layar awal; data toko diunduh, lalu login dengan PIN.
+
 Akun tambahan dengan peran penjual dapat didaftarkan pemilik lewat RPC `add_member(email, 'penjual')`;
 sesuai PRD, cara utama tetap menghubungkan setiap perangkat dengan akun pemilik.
+Perubahan skema berikutnya: tambah file baru di `supabase/migrations/` dengan versi yang sama seperti di Supabase.
 
 ## Deploy
 `npm run build` lalu unggah `dist/` ke hosting statis apa pun (Cloudflare Pages, Netlify, Vercel) dengan

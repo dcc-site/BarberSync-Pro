@@ -1,5 +1,5 @@
 """Membuat migrasi skema Supabase dari daftar tabel PRD.
-Jalankan: python3 scripts/gen_migration.py > supabase/migrations/20261206000000_bakpao_schema.sql
+Jalankan: python3 scripts/gen_migration.py > supabase/migrations/20261206055309_bakpao_schema.sql
 """
 T = {
  'users': "name text not null, role text not null check (role in ('pemilik','penjual')), pin_hash text not null, active boolean not null default true",
