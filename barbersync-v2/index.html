@@ -1349,6 +1349,7 @@
       .shift-kpi3 .kpi-val { font-size: 1.15rem !important; }
     }
     .pr-shift { display: flex; gap: 8px; align-items: flex-start; font-size: 0.75rem; color: var(--text-main); background: var(--surface-2); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
+    .shift-mismatch { display: flex; gap: 8px; align-items: flex-start; font-size: 0.78rem; line-height: 1.4; color: #8A4B08; background: #FFF4E5; border: 1px solid #F5D19A; border-radius: 12px; padding: 8px 10px; margin: 0 0 12px; }
     .pr-split { display: flex; gap: 8px; align-items: flex-start; font-size: 0.74rem; color: #1E4FBF; background: var(--primary-soft); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; line-height: 1.4; }
     .pr-shift svg { flex-shrink: 0; margin-top: 2px; color: var(--primary); }
 
@@ -2965,7 +2966,7 @@
       }
       showLoading('Menyimpan jadwal...');
       google.script.run
-        .withSuccessHandler(function(r) { hideLoading(); showToast('success', r.message); refreshAllData(false); })
+        .withSuccessHandler(function(r) { hideLoading(); showToast(r.message.indexOf('Perhatian') !== -1 ? 'warning' : 'success', r.message); refreshAllData(false); })
         .withFailureHandler(handleServerError)
         .saveBarberSchedule(APP_STATE.authToken, { barber_id: bid, days: days });
     }
@@ -3537,12 +3538,16 @@
         (sch.working && multiBranch ? '<span><i data-lucide="map-pin"></i>' + escapeHtml(sch.branch ? getBranchName(sch.branch) : 'Semua cabang') + '</span>' : '') +
         (todays.length && shiftLateMin(todays[0], sch) ? '<span class="late"><i data-lucide="alert-circle"></i>Terlambat ' + lateText(shiftLateMin(todays[0], sch)) + '</span>' : '') +
       '</div>';
+      var mismatch = open && multiBranch && sch && sch.working && sch.branch && open.branch_id && open.branch_id !== sch.branch
+        ? '<div class="shift-mismatch"><i data-lucide="alert-triangle" style="width:15px;height:15px;flex-shrink:0;margin-top:1px;"></i><span>Shift ini dibuka di <b>' + escapeHtml(getBranchName(open.branch_id)) +
+          '</b>, sedangkan jadwal hari ini di <b>' + escapeHtml(getBranchName(sch.branch)) + '</b>. Tutup shift lalu buka lagi agar tercatat di cabang sesuai jadwal.</span></div>'
+        : '';
       if (open) {
         return '<div class="shift-card on">' +
           '<div class="shift-ic"><i data-lucide="clock"></i></div>' +
           '<div class="shift-tx"><b>Sedang bertugas</b><span>Buka shift ' + wibTime(open.opened_at) + ' WIB &middot; ' + durText(liveMinutes(open)) + (open.opening_cash != null ? ' &middot; modal ' + formatRupiah(open.opening_cash) : '') + '</span></div>' +
           '<button type="button" class="btn btn-sm shift-btn-close" onclick="doShift(\'close\')"><i data-lucide="log-out" style="width:14px;height:14px;"></i> Tutup Shift</button>' +
-        '</div>' + schLine;
+        '</div>' + schLine + mismatch;
       }
       return '<div class="shift-card' + (todays.length ? ' done' : ' off') + '">' +
         '<div class="shift-ic"><i data-lucide="' + (todays.length ? 'check-circle' : 'alarm-clock') + '"></i></div>' +
