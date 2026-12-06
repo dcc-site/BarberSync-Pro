@@ -7234,7 +7234,7 @@
         return '<tr><td><strong>' + escapeHtml(st.name) + '</strong></td><td>' + st.count + ' layanan</td><td>' + formatRupiah(st.omzet) + '</td><td>' + formatRupiah(st.comm) + '</td></tr>';
       }).join('');
 
-      var html =
+      var filterHtml =
         '<div class="card" style="margin-bottom:16px;">' +
           '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">' +
             '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
@@ -7249,8 +7249,18 @@
               '<button type="button" class="btn btn-secondary btn-sm" onclick="window.print()"><i data-lucide="printer" style="width:14px;height:14px;"></i> Cetak / PDF</button>' +
             '</div>' +
           '</div>' +
-        '</div>' +
+        '</div>';
 
+      // Barber: laporan pribadi (omzet jasa & komisi sendiri), tanpa laba bersih / rekap cabang
+      if (APP_STATE.currentUser && APP_STATE.currentUser.role === 'barber') {
+        document.getElementById('pageTitle').textContent = 'Laporan Saya';
+        document.getElementById('pageSubtitle').textContent = 'Omzet jasa & komisi dari layanan Anda sendiri';
+        var tt = document.getElementById('topbarTitle'); if (tt) tt.textContent = 'Laporan Saya';
+        document.getElementById('mainContent').innerHTML = filterHtml + myReportHtml(paidTrx, items, startDate, endDate);
+        return;
+      }
+
+      var html = filterHtml +
         '<div class="kpi-grid">' +
           '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">TOTAL OMZET (' + startDate + ' s/d ' + endDate + ')</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;">' + formatRupiah(totalOmzet) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Jasa: ' + formatRupiah(serviceOmzet) + ' • Produk: ' + formatRupiah(productOmzet) + '</div></div>' +
           '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">TOTAL KOMISI BARBER</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;color:#9A6420;">' + formatRupiah(totalComm) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Dari ' + paidTrx.length + ' transaksi paid</div></div>' +
@@ -7305,6 +7315,52 @@
           }
         });
       }
+    }
+
+    function myReportHtml(paidTrx, items, startDate, endDate) {
+      var trxById = {};
+      paidTrx.forEach(function(t) { trxById[t.id] = t; });
+      var svc = items.filter(function(i) { return i.item_type === 'service'; });
+      var sum = function(arr, k) { return arr.reduce(function(s, i) { return s + Number(i[k] || 0); }, 0); };
+      var omzet = sum(svc, 'subtotal'), comm = sum(items, 'commission_amount');
+      var count = svc.reduce(function(s, i) { return s + Number(i.qty || 1); }, 0);
+      var trxCount = Object.keys(svc.reduce(function(o, i) { o[i.transaction_id] = 1; return o; }, {})).length;
+
+      function group(keyFn) {
+        var g = {};
+        items.forEach(function(i) {
+          var k = keyFn(i); if (!g[k]) g[k] = { omzet: 0, comm: 0, count: 0 };
+          if (i.item_type === 'service') { g[k].omzet += Number(i.subtotal || 0); g[k].count += Number(i.qty || 1); }
+          g[k].comm += Number(i.commission_amount || 0);
+        });
+        return g;
+      }
+      var byBranch = group(function(i) { var t = trxById[i.transaction_id]; return (t && t.branch_id) || ''; });
+      var byDay = group(function(i) { var t = trxById[i.transaction_id]; return t ? String(t.created_at).slice(0, 10) : ''; });
+      var rowsOf = function(g, labelFn, sortDesc) {
+        var keys = Object.keys(g).sort(); if (sortDesc) keys.reverse();
+        return keys.map(function(k) {
+          return '<tr><td><strong>' + escapeHtml(labelFn(k)) + '</strong></td><td>' + g[k].count + ' layanan</td><td>' + formatRupiah(g[k].omzet) + '</td><td><strong>' + formatRupiah(g[k].comm) + '</strong></td></tr>';
+        }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Belum ada layanan pada periode ini.</td></tr>';
+      };
+      var table = function(title, first, rows) {
+        return '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1rem;font-weight:800;margin-bottom:12px;">' + title + '</h3>' +
+          '<div class="table-responsive"><table class="data-table"><thead><tr><th>' + first + '</th><th>Layanan</th><th>Omzet Jasa</th><th>Komisi</th></tr></thead>' +
+          '<tbody>' + rows + '</tbody></table></div></div>';
+      };
+      var kpi = function(label, val, sub, color) {
+        return '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">' + label + '</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;' + (color ? 'color:' + color + ';' : '') + '">' + val + '</div><div style="font-size:0.75rem;color:var(--text-muted);">' + sub + '</div></div>';
+      };
+      var multiBranch = Object.keys(byBranch).length > 1;
+      return '<div class="kpi-grid">' +
+          kpi('OMZET JASA SAYA (' + startDate + ' s/d ' + endDate + ')', formatRupiah(omzet), 'Dari layanan yang Anda kerjakan') +
+          kpi('KOMISI SAYA', formatRupiah(comm), 'Akumulasi komisi pada periode ini', '#9A6420') +
+          kpi('JUMLAH LAYANAN', count + ' layanan', 'Dari ' + trxCount + ' transaksi') +
+          kpi('RATA-RATA KOMISI', formatRupiah(count ? Math.round(comm / count) : 0), 'Per layanan') +
+        '</div>' +
+        (multiBranch ? table('Rincian per Cabang', 'Cabang', rowsOf(byBranch, function(k) { return k ? getBranchName(k) : 'Pusat / Umum'; })) : '') +
+        table('Rincian per Hari', 'Tanggal', rowsOf(byDay, function(k) { return k; }, true)) +
+        '<div style="font-size:0.78rem;color:var(--text-muted);">Gaji pokok, bonus, dan potongan bon ada di menu Gaji &amp; Komisi.</div>';
     }
 
     function setReportPeriod(p) {
