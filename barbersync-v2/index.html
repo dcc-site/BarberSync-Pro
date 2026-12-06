@@ -2222,6 +2222,7 @@
         .withSuccessHandler(function(data) {
           hideLoading();
           APP_STATE.data = data;
+          syncMyBranch(data);
           if (typeof applyBrandLogos === 'function') applyBrandLogos();
           if (!APP_STATE.reportFilter.startDate) {
             APP_STATE.reportFilter.startDate = data.serverDate;
@@ -2424,6 +2425,7 @@
         d.appointments = (d.appointments || []).filter(function(a) { return !inRange(a.appointment_date); }).concat(newA);
         d.barberShifts = (d.barberShifts || []).filter(function(x) { return !inRange(x.shift_date); }).concat(newS);
       }
+      if (syncMyBranch(r)) changed = true;
       if (r.serverDate && r.serverDate !== d.serverDate) {
         d.serverDate = r.serverDate;
         var hb = document.getElementById('headerDateBadge');
@@ -2760,6 +2762,7 @@
       var sched = (d.barberSchedules || []).filter(function(s) { return s.barber_id === bid; });
       var branchList = getActiveBranches();
       var canSetBranch = u.role === 'owner' && branchList.length > 0;
+      var needBranch = branchList.length > 1;
       var homeBranch = barber && barber.branch_id ? getBranchName(barber.branch_id) : 'Semua cabang';
       var dayRows = SCH_DAY_ORDER.map(function(wd) {
         var s = sched.find(function(x) { return Number(x.weekday) === wd; });
@@ -2779,8 +2782,12 @@
             '<input type="number" min="1" max="100" id="schMax' + wd + '" class="form-control" placeholder="Bebas" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '"' + dis + '></label>' +
           (canSetBranch
             ? '<label class="sch-branch"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i><select id="schBranch' + wd + '" class="form-control">' +
-                '<option value="">' + escapeHtml('Penempatan (' + homeBranch + ')') + '</option>' +
-                branchList.map(function(br) { return '<option value="' + br.id + '"' + (s && s.branch_id === br.id ? ' selected' : '') + '>' + escapeHtml(br.name) + '</option>'; }).join('') +
+                (function() {
+                  var cur = (s && s.branch_id) || (needBranch && barber && barber.branch_id) || '';
+                  if (cur && !branchList.some(function(br) { return br.id === cur; })) cur = '';
+                  return '<option value="">' + escapeHtml(needBranch ? '— Pilih cabang —' : 'Cabang utama (' + homeBranch + ')') + '</option>' +
+                    branchList.map(function(br) { return '<option value="' + br.id + '"' + (cur === br.id ? ' selected' : '') + '>' + escapeHtml(br.name) + '</option>'; }).join('');
+                })() +
               '</select></label>'
             : (branchList.length ? '<span class="sch-branch sch-branch-ro"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i>' + escapeHtml(s && s.branch_id ? getBranchName(s.branch_id) : homeBranch) + '</span>' : '')) +
         '</div>';
@@ -2872,7 +2879,7 @@
         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
           '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja ini untuk shift, POS, dan booking yang dicatat staf. Booking online pelanggan hanya dibuka pada tanggal yang diatur di Slot Booking. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
-            (branchList.length ? ' Cabang tiap hari menentukan lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch ? ' (pilih "Penempatan" untuk mengikuti cabang di Data Barber).' : '.') : '') + '</p>' +
+            (branchList.length ? ' Cabang tiap hari menentukan cabang tugas: lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch && needBranch ? '. Setiap hari kerja wajib diisi cabangnya.' : '.') : '') + '</p>' +
           pickerHtml + dayRows +
           (canEdit ? '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' : '') +
         '</div>' +
@@ -2938,6 +2945,15 @@
         });
         var brSel = document.getElementById('schBranch' + wd);
         if (brSel) days[days.length - 1].branch_id = brSel.value;
+      }
+      if (getActiveBranches().length > 1) {
+        var miss = days.filter(function(x) { return x.is_working && x.branch_id === ''; });
+        if (miss.length) {
+          showToast('warning', 'Pilih cabang tugas untuk hari ' + miss.map(function(x) { return SCH_DAY_NAMES[x.weekday]; }).join(', ') + '.');
+          var el = document.getElementById('schBranch' + miss[0].weekday);
+          if (el) el.focus();
+          return;
+        }
       }
       showLoading('Menyimpan jadwal...');
       google.script.run
@@ -3741,13 +3757,34 @@
       var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === id; });
       return b ? b.name : 'Cabang dihapus';
     }
+    // cabang tempat bertugas hari ini (shift terbuka -> jadwal hari ini -> cabang utama)
     function getMyBranchId() {
       return (APP_STATE.currentUser && APP_STATE.currentUser.branchId) || '';
+    }
+    // cabang utama staf (untuk gaji & bon)
+    function getHomeBranchId() {
+      var u = APP_STATE.currentUser;
+      if (!u) return '';
+      return (u.homeBranchId !== undefined ? u.homeBranchId : u.branchId) || '';
+    }
+    function homeBranchFilter() {
+      return getHomeBranchId() || APP_STATE.branchFilter || '';
+    }
+    // perbarui cabang tugas dari server; true bila berubah
+    function syncMyBranch(r) {
+      var u = APP_STATE.currentUser;
+      if (!u || !r || r.myBranchId === undefined) return false;
+      if (r.homeBranchId !== undefined) u.homeBranchId = r.homeBranchId || '';
+      var next = r.myBranchId || '';
+      if ((u.branchId || '') === next) return false;
+      u.branchId = next;
+      return true;
     }
     function activeBranchFilter() {
       return getMyBranchId() || APP_STATE.branchFilter || '';
     }
     function inBranch(row) {
+      if (APP_STATE.currentUser && APP_STATE.currentUser.role === 'barber') return true;
       var f = activeBranchFilter();
       return !f || (row && row.branch_id === f);
     }
@@ -3785,7 +3822,12 @@
       var mine = getMyBranchId();
       var list = getActiveBranches();
       if (mine) {
-        return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:0.85rem;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> Cabang Anda: <strong>' + escapeHtml(getBranchName(mine)) + '</strong></div>';
+        var home = getHomeBranchId();
+        var away = home && home !== mine;
+        return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:0.85rem;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> ' +
+          (away ? 'Bertugas hari ini di' : 'Cabang Anda:') + ' <strong>' + escapeHtml(getBranchName(mine)) + '</strong>' +
+          (away ? '<span style="font-size:0.75rem;color:var(--text-muted);">(cabang utama: ' + escapeHtml(getBranchName(home)) + ')</span>' : '') +
+        '</div>';
       }
       if (!list.length) return '';
       if (APP_STATE.currentUser && APP_STATE.currentUser.role !== 'owner') {
@@ -5936,9 +5978,9 @@
           '</div>' +
           '<div class="form-group"><label class="form-label">' + (b ? 'Password Baru (Opsional)' : 'Password Login') + '</label><input type="password" id="brbPass" class="form-control" placeholder="' + (b ? 'Kosongkan jika tetap' : 'Min. 6 karakter') + '" ' + (!b ? 'required' : '') + '></div>') +
           (APP_STATE.currentUser.role === 'owner'
-            ? '<div class="form-group"><label class="form-label">Cabang Penempatan</label><select id="brbBranch" class="form-control">' + branchOptionsHtml(b ? (b.branch_id || '') : '', true, 'Semua cabang (tidak dibatasi)') + '</select>' +
-              '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' + (isOwnerRow ? 'Cabang tempat Owner biasa melayani pelanggan. Akses Owner tetap mencakup semua cabang.' : 'Kasir/manager/barber yang ditempatkan di satu cabang hanya melihat transaksi, laporan, dan komisi cabang tersebut. Hanya Owner yang dapat mengatur penugasan cabang.') + '</div></div>'
-            : '<div class="form-group"><label class="form-label">Cabang Penempatan</label><div class="form-control" style="background:#F5F7FB;">' + escapeHtml(b && b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div><div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Penugasan cabang hanya dapat diubah oleh Owner.</div></div>') +
+            ? '<div class="form-group"><label class="form-label">Cabang Utama</label><select id="brbBranch" class="form-control">' + branchOptionsHtml(b ? (b.branch_id || '') : '', true, 'Semua cabang (tidak dibatasi)') + '</select>' +
+              '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' + (isOwnerRow ? 'Cabang tempat Owner biasa melayani pelanggan. Akses Owner tetap mencakup semua cabang.' : 'Dipakai untuk gaji & bon, dan sebagai cabang awal di Jadwal Kerja. Cabang tugas tiap hari (shift, Kasir, booking) mengikuti Jadwal Kerja. Hanya Owner yang dapat mengubahnya.') + '</div></div>'
+            : '<div class="form-group"><label class="form-label">Cabang Utama</label><div class="form-control" style="background:#F5F7FB;">' + escapeHtml(b && b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div><div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Untuk gaji & bon. Cabang tugas harian mengikuti Jadwal Kerja. Hanya dapat diubah oleh Owner.</div></div>') +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Gaji Pokok per Bulan (Rp)</label><input type="number" min="0" id="brbBaseSalary" class="form-control" value="' + (b ? Number(b.base_salary || 0) : (isOwnerRow ? 0 : 2000000)) + '" required></div>' +
             '<div class="form-group"><label class="form-label">Proteksi Gaji Bulanan (Rp)</label><input type="number" min="0" id="brbSalaryProtection" class="form-control" value="' + (b ? Number(b.salary_protection || 0) : (isOwnerRow ? 0 : 1500000)) + '" title="Jaminan komisi minimum apabila total komisi di bawah nominal ini"></div>' +
@@ -6323,7 +6365,7 @@
       var box = document.getElementById('payrollBody');
       if (!box) return;
       var me = APP_STATE.currentUser || {};
-      var f = activeBranchFilter();
+      var f = homeBranchFilter();
       var list = rows.filter(function(r) { return !f || !r.branch_id || r.branch_id === f; });
       var canPay = payrollCanPay();
       var month = APP_STATE.payrollMonth;
@@ -6714,7 +6756,7 @@
       var box = document.getElementById('advBody');
       if (!box) return;
       var canManage = advanceCanManage();
-      var f = activeBranchFilter();
+      var f = homeBranchFilter();
       var all = (APP_STATE.advances || []).filter(function(a) {
         if (!f) return true;
         var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === a.barber_id; });
@@ -6875,8 +6917,8 @@
     function openAdvanceModal(id) {
       var a = id ? (APP_STATE.advances || []).find(function(x) { return x.id === id; }) : null;
       var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
-      var mine = getMyBranchId();
-      var f = activeBranchFilter();
+      var mine = getHomeBranchId();
+      var f = homeBranchFilter();
       var staff = (APP_STATE.data.barbers || []).filter(function(b) {
         if (a && b.id === a.barber_id) return true;
         if (b.status === 'off') return false;
