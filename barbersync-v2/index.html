@@ -1213,6 +1213,19 @@
     .pr-month { font-size: 1.25rem; font-weight: 700; }
     .pr-nav { display: flex; align-items: center; gap: 8px; }
     .pr-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 10px; line-height: 1.5; }
+    .pr-tabs { display: flex; gap: 6px; background: var(--bg-soft, #EEF2F7); padding: 4px; border-radius: 999px; margin-bottom: 14px; }
+    .pr-tabs button { flex: 1; border: 0; background: transparent; padding: 9px 12px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; color: var(--text-muted); cursor: pointer; font-family: inherit; }
+    .pr-tabs button.on { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(15,23,42,.08); }
+    .rk-range { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .rk-range input[type=date] { width: auto; min-height: 38px; flex: 1 1 140px; }
+    .rk-staff { display: flex; flex-direction: column; gap: 10px; }
+    .rk-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .rk-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+    .rk-stats div { background: var(--bg-soft, #F3F6FA); border-radius: 12px; padding: 8px 10px; }
+    .rk-stats span { display: block; font-size: 0.7rem; color: var(--text-muted); }
+    .rk-stats b { font-size: 0.9rem; }
+    .rk-br { font-size: 0.74rem; color: var(--text-muted); margin-top: 8px; line-height: 1.6; }
+    @media (max-width: 560px) { .rk-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .pr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
     .pr-group + .pr-group { margin-top: 22px; }
     .pr-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 0 2px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
@@ -6317,13 +6330,23 @@
     /* =========================================================================
        9. MODUL KOMISI, PROTEKSI GAJI & BONUS (OWNER & BARBER)
        ========================================================================= */
+    function payrollTabsHtml() {
+      var v = APP_STATE.payrollView || 'month';
+      return '<div class="pr-tabs">' +
+        '<button type="button" class="' + (v === 'month' ? 'on' : '') + '" onclick="setPayrollView(\'month\')">Gaji Bulanan</button>' +
+        '<button type="button" class="' + (v === 'range' ? 'on' : '') + '" onclick="setPayrollView(\'range\')">Rekap per Tanggal</button>' +
+      '</div>';
+    }
+    function setPayrollView(v) { APP_STATE.payrollView = v; renderActivePage(); }
+
     function renderCommissionsPage() {
       var me = APP_STATE.currentUser || {};
       var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
       if (!APP_STATE.payrollMonth) APP_STATE.payrollMonth = cur;
       var month = APP_STATE.payrollMonth;
+      if (APP_STATE.payrollView === 'range') { renderCommissionRecap(); return; }
 
-      var html =
+      var html = payrollTabsHtml() +
         '<div class="card" style="margin-bottom:16px;">' +
           '<div class="pr-head">' +
             '<div><div class="pr-eyebrow">Periode gaji</div><div class="pr-month">' + escapeHtml(payrollMonthLabel(month)) + '</div></div>' +
@@ -6350,6 +6373,136 @@
           if (box) box.innerHTML = '<div class="card" style="color:var(--danger);">Gagal menghitung gaji: ' + escapeHtml((err && err.message) || String(err)) + '</div>';
         })
         .getPayroll(APP_STATE.authToken, month);
+    }
+
+    /* ---------- Rekap komisi per rentang tanggal (hanya tampilan; gaji tetap per bulan) ---------- */
+    function recapAddDays(d, n) {
+      var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n);
+      return x.toISOString().slice(0, 10);
+    }
+    function setRecapPreset(p) {
+      var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+      var r = { preset: p, from: today, to: today };
+      if (p === 'week') r.from = recapAddDays(today, -6);
+      else if (p === 'month') r.from = today.slice(0, 8) + '01';
+      else if (p === 'prevweek') {
+        var dow = new Date(today + 'T00:00:00Z').getUTCDay();          // 0 = Minggu
+        var monday = recapAddDays(today, -((dow + 6) % 7));
+        r.from = recapAddDays(monday, -7); r.to = recapAddDays(monday, -1);
+      }
+      APP_STATE.payrollRange = r;
+      renderActivePage();
+    }
+    function setRecapDate(which, val) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(val || '')) return;
+      var r = APP_STATE.payrollRange; r.preset = 'custom'; r[which] = val;
+      if (r.from > r.to) { if (which === 'from') r.to = val; else r.from = val; }
+      renderActivePage();
+    }
+    function commissionRecapData(from, to) {
+      var d = APP_STATE.data, me = APP_STATE.currentUser || {};
+      var role = me.role, own = getMyStaffRow();
+      var scopeBranch = role === 'owner' ? (APP_STATE.branchFilter || '') : (role === 'manager' && payrollCanPay() ? getHomeBranchId() : '');
+      var onlyMe = role !== 'owner' && !payrollCanPay();
+      var okBranch = function(br) { return !scopeBranch || (br || '') === scopeBranch; };
+      var okStaff = function(id) { return id && (!onlyMe || (own && id === own.id)); };
+      var inR = function(v) { v = String(v || '').slice(0, 10); return v >= from && v <= to; };
+      var st = {};
+      var get = function(id) {
+        if (!st[id]) st[id] = { id: id, count: 0, omzet: 0, comm: 0, tip: 0, days: {}, br: {} };
+        return st[id];
+      };
+      var brOf = function(s, br) { br = br || ''; if (!s.br[br]) s.br[br] = { count: 0, comm: 0, omzet: 0, tip: 0 }; return s.br[br]; };
+      var trx = {};
+      (d.transactions || []).forEach(function(t) {
+        if (t.status === 'paid' && inR(t.created_at) && okBranch(t.branch_id)) trx[t.id] = t;
+      });
+      (d.transactionItems || []).forEach(function(i) {
+        var t = trx[i.transaction_id];
+        if (!t || !okStaff(i.barber_id)) return;
+        var s = get(i.barber_id), b = brOf(s, t.branch_id), c = Number(i.commission_amount || 0);
+        s.comm += c; b.comm += c;
+        if (i.item_type === 'service') {
+          var q = Number(i.qty || 1), o = Number(i.subtotal || 0);
+          s.count += q; s.omzet += o; b.count += q; b.omzet += o;
+        }
+      });
+      Object.keys(trx).forEach(function(id) {
+        var t = trx[id];
+        var tips = Array.isArray(t.tips) && t.tips.length ? t.tips
+          : (Number(t.tip_amount || 0) > 0 && t.tip_barber_id ? [{ barber_id: t.tip_barber_id, amount: t.tip_amount }] : []);
+        tips.forEach(function(tp) {
+          if (!okStaff(tp.barber_id)) return;
+          var s = get(tp.barber_id), a = Number(tp.amount || 0);
+          s.tip += a; brOf(s, t.branch_id).tip += a;
+        });
+      });
+      (d.barberShifts || []).forEach(function(sh) {
+        if (!inR(sh.shift_date) || !okBranch(sh.branch_id) || !okStaff(sh.barber_id)) return;
+        get(sh.barber_id).days[sh.shift_date] = 1;
+      });
+      return Object.keys(st).map(function(k) { var s = st[k]; s.dayCount = Object.keys(s.days).length; return s; })
+        .sort(function(a, b) { return b.comm - a.comm || String(getBarberName(a.id)).localeCompare(String(getBarberName(b.id))); });
+    }
+    function renderCommissionRecap() {
+      var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+      if (!APP_STATE.payrollRange) APP_STATE.payrollRange = { preset: 'week', from: recapAddDays(today, -6), to: today };
+      var r = APP_STATE.payrollRange, from = r.from, to = r.to;
+      var shiftMin = recapAddDays(today, -62);
+      var rows = commissionRecapData(from, to);
+      var tot = rows.reduce(function(a, s) { a.count += s.count; a.omzet += s.omzet; a.comm += s.comm; a.tip += s.tip; return a; }, { count: 0, omzet: 0, comm: 0, tip: 0 });
+      var pbtn = function(id, label) {
+        return '<button type="button" class="btn ' + (r.preset === id ? 'btn-primary' : 'btn-secondary') + ' btn-sm" onclick="setRecapPreset(\'' + id + '\')">' + label + '</button>';
+      };
+      var multi = getActiveBranches().length > 1;
+      var cards = rows.map(function(s) {
+        var brKeys = Object.keys(s.br);
+        var brLine = multi && brKeys.length > 1 ? '<div class="rk-br">' + brKeys.map(function(k) {
+          var b = s.br[k];
+          return '<i data-lucide="map-pin" style="width:11px;height:11px;vertical-align:-1px;"></i> ' + escapeHtml(getBranchName(k)) + ': ' + b.count + ' layanan &middot; komisi <b>' + formatRupiah(b.comm) + '</b>' + (b.tip ? ' &middot; tip ' + formatRupiah(b.tip) : '');
+        }).join('<br>') + '</div>' : '';
+        return '<div class="card">' +
+          '<div class="rk-row"><div style="display:flex;align-items:center;gap:10px;">' +
+            '<div class="avatar-sm" style="width:38px;height:38px;border-radius:50%;background:var(--primary-soft,#EAF0FF);color:var(--primary);display:flex;align-items:center;justify-content:center;font-weight:800;">' + escapeHtml(String(getBarberName(s.id)).charAt(0).toUpperCase()) + '</div>' +
+            '<div><div style="font-weight:800;">' + escapeHtml(getBarberName(s.id)) + '</div>' +
+            '<div style="font-size:0.75rem;color:var(--text-muted);">' + (from < shiftMin ? 'hari kerja hanya tercatat 2 bulan terakhir' : s.dayCount + ' hari kerja') + '</div></div></div>' +
+            '<div style="text-align:right;"><div style="font-size:0.7rem;color:var(--text-muted);">Komisi + tip</div><div style="font-weight:800;color:var(--primary);">' + formatRupiah(s.comm + s.tip) + '</div></div>' +
+          '</div>' +
+          '<div class="rk-stats">' +
+            '<div><span>Layanan</span><b>' + s.count + '</b></div>' +
+            '<div><span>Omzet jasa</span><b>' + formatRupiah(s.omzet) + '</b></div>' +
+            '<div><span>Komisi</span><b>' + formatRupiah(s.comm) + '</b></div>' +
+            '<div><span>Tip</span><b>' + formatRupiah(s.tip) + '</b></div>' +
+          '</div>' + brLine +
+        '</div>';
+      }).join('');
+      var html = payrollTabsHtml() +
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<div class="pr-eyebrow">Rekap komisi</div>' +
+          '<div class="pr-month" style="font-size:1.25rem;">' + escapeHtml(formatRecapDate(from)) + (from !== to ? ' &ndash; ' + escapeHtml(formatRecapDate(to)) : '') + '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 8px;">' +
+            pbtn('today', 'Hari Ini') + pbtn('week', '7 Hari') + pbtn('prevweek', 'Minggu Lalu') + pbtn('month', 'Bulan Ini') +
+          '</div>' +
+          '<div class="rk-range">' +
+            '<input type="date" class="form-control" value="' + from + '" max="' + today + '" onchange="setRecapDate(\'from\', this.value)">' +
+            '<span style="color:var(--text-muted);">s/d</span>' +
+            '<input type="date" class="form-control" value="' + to + '" max="' + today + '" onchange="setRecapDate(\'to\', this.value)">' +
+          '</div>' +
+          '<div class="pr-note">Rekap ini hanya untuk melihat komisi, omzet jasa, tip, dan hari kerja pada rentang tanggal yang dipilih. Gaji pokok, proteksi, bonus, potongan bon, dan pembayaran gaji tetap dihitung per bulan di tab Gaji Bulanan. Transaksi void tidak dihitung.</div>' +
+        '</div>' +
+        '<div class="kpi-grid">' +
+          '<div class="card kpi-card dark"><div class="kpi-label">Total komisi</div><div class="kpi-val">' + formatRupiah(tot.comm) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Total tip</div><div class="kpi-val">' + formatRupiah(tot.tip) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Layanan</div><div class="kpi-val">' + tot.count + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Omzet jasa</div><div class="kpi-val">' + formatRupiah(tot.omzet) + '</div></div>' +
+        '</div>' +
+        '<div class="rk-staff">' + (cards || '<div class="card" style="text-align:center;color:var(--text-muted);padding:28px;">Belum ada layanan pada rentang tanggal ini.</div>') + '</div>';
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    function formatRecapDate(d) {
+      var p = String(d || '').split('-');
+      return p.length === 3 ? Number(p[2]) + ' ' + ID_MONTHS_FULL[Number(p[1]) - 1].slice(0, 3) + ' ' + p[0] : d;
     }
 
     var ID_MONTHS_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
