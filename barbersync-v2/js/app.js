@@ -1,0 +1,6388 @@
+    /* =========================================================================
+       ADAPTER SUPABASE — menggantikan google.script.run (Apps Script)
+       Isi 2 nilai di bawah dari Supabase > Project Settings > API.
+       (anon key aman ditaruh di sini; JANGAN pernah memakai service_role key)
+       ========================================================================= */
+    (function initSupabaseAdapter() {
+      var CFG = window.BARBERSYNC_CONFIG || {};
+      var SUPABASE_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+      var SUPABASE_ANON_KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
+      var MIN_PASS = 6;
+
+      var sb = null;
+      function client() {
+        if (sb) return sb;
+        if (!window.supabase || !SUPABASE_URL || !SUPABASE_ANON_KEY || /YOUR-PROJECT-REF|YOUR-ANON-PUBLIC-KEY/.test(SUPABASE_URL + SUPABASE_ANON_KEY)) {
+          throw new Error('Konfigurasi Supabase belum diisi. Isi SUPABASE_URL dan SUPABASE_ANON_KEY di file config.js.');
+        }
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+        });
+        sb.auth.onAuthStateChange(function(event) {
+          // SIGNED_OUT = refresh token tidak valid/dicabut, atau logout dari tab lain
+          if (event !== 'SIGNED_OUT') return;
+          try {
+            if (typeof APP_STATE !== 'undefined' && APP_STATE.currentUser) {
+              handleLogout();
+              if (typeof showToast === 'function') showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
+            }
+          } catch (e) {}
+        });
+        return sb;
+      }
+
+      function toError(error) {
+        var msg = (error && (error.message || error.error_description || error.msg)) || String(error);
+        if (error && (error.code === 'PGRST301' || /jwt|not authenticated/i.test(msg))) {
+          msg = 'Sesi berakhir, silakan masuk lagi';
+        }
+        return new Error(msg);
+      }
+
+      async function requireSession() {
+        var r = await client().auth.getSession();
+        if (r.error && !(r.data && r.data.session)) {
+          // Gangguan koneksi saat memperbarui sesi: jangan dianggap logout
+          throw new Error('Koneksi ke server bermasalah. Periksa internet Anda lalu coba lagi.');
+        }
+        if (!r.data || !r.data.session) throw new Error('Sesi berakhir, silakan masuk lagi');
+      }
+
+      async function rpc(fn, args) {
+        await requireSession();
+        var res = await client().rpc(fn, args || {});
+        if (res.error) throw toError(res.error);
+        return res.data;
+      }
+
+      async function adminUsers(body) {
+        await requireSession();
+        var res = await client().functions.invoke('admin-users', { body: body });
+        if (res.error) {
+          var m = res.error.message;
+          try {
+            if (res.error.context && typeof res.error.context.json === 'function') {
+              var j = await res.error.context.json();
+              if (j && j.error) m = j.error;
+            }
+          } catch (e) {}
+          throw new Error(m);
+        }
+        if (res.data && res.data.error) throw new Error(res.data.error);
+        return res.data;
+      }
+
+      window.__sbSignOut = function() {
+        try { return client().auth.signOut(); } catch (e) {}
+      };
+
+      var serverMethods = {
+        loginUser: async function(email, password) {
+          var r = await client().auth.signInWithPassword({
+            email: String(email || '').trim().toLowerCase(),
+            password: String(password || '')
+          });
+          if (r.error) {
+            throw new Error(/invalid login/i.test(r.error.message) ? 'Email atau password tidak sesuai.' : r.error.message);
+          }
+          var user;
+          try {
+            user = await rpc('get_my_profile');
+          } catch (e) {
+            await client().auth.signOut();
+            throw e;
+          }
+          return { token: r.data.session.access_token, user: user };
+        },
+
+        getAllAppData: function() { return rpc('get_all_app_data'); },
+        getLiveUpdates: function() { return rpc('get_live_updates'); },
+
+        createTransaction: function(t, payload) { return rpc('create_transaction', { payload: payload }); },
+        voidTransaction: function(t, id, reason) { return rpc('void_transaction', { p_id: id, p_reason: reason || null }); },
+
+        saveBarberSchedule: function(t, payload) { return rpc('save_barber_schedule', { payload: payload }); },
+        saveUserPermissions: function(t, payload) { return rpc('save_user_permissions', { payload: payload }); },
+        resetUserPermissions: function(t, userId) { return rpc('reset_user_permissions', { p_user_id: userId }); },
+        saveBarberSlotDay: function(t, payload) { return rpc('save_barber_slot_day', { payload: payload }); },
+        deleteBarberSlotDay: function(t, barberId, date) { return rpc('delete_barber_slot_day', { p_barber_id: barberId, p_date: date }); },
+        saveBarberTimeOff: function(t, payload) { return rpc('save_barber_time_off', { payload: payload }); },
+        deleteBarberTimeOff: function(t, id) { return rpc('delete_barber_time_off', { p_id: id }); },
+
+        saveAppointment: function(t, payload) { return rpc('save_appointment', { payload: payload }); },
+        getBarberSlots: function(t, barberId, date, serviceId) { return rpc('staff_barber_slots', { p_barber_id: barberId, p_date: date, p_service_id: serviceId }); },
+        updateAppointmentStatus: function(t, id, status) { return rpc('update_appointment_status', { p_id: id, p_status: status }); },
+        deleteAppointment: function(t, id) { return rpc('delete_appointment', { p_id: id }); },
+
+        saveCustomer: function(t, payload) { return rpc('save_customer', { payload: payload }); },
+        deleteCustomer: function(t, id) { return rpc('delete_customer', { p_id: id }); },
+
+        saveBarber: async function(t, p) {
+          p = p || {};
+          var name = String(p.name || '').trim();
+          var email = String(p.email || '').trim().toLowerCase();
+          var pass = String(p.password || '').trim();
+          var staffRole = ['cashier', 'manager', 'barber'].indexOf(p.staff_role) === -1 ? 'barber' : p.staff_role;
+          var sysRole = staffRole === 'cashier' ? 'admin' : staffRole; // cashier->admin, manager->manager, barber->barber
+          if (!name) throw new Error('Nama Staff wajib diisi.');
+
+          var uid = p.user_id || '';
+          var linkedOwner = uid && typeof APP_STATE !== 'undefined' && (APP_STATE.data.users || []).some(function(u) { return u.id === uid && u.role === 'owner'; });
+          if (linkedOwner) {
+            // Owner yang ikut melayani: akun login & role Owner tidak diubah
+            return rpc('save_barber', { payload: Object.assign({}, p, { user_id: uid, staff_role: 'barber', email: '', password: '' }) });
+          }
+          if (!p.id && !email) throw new Error('Email Staff wajib diisi untuk login aplikasi.');
+          if (!p.id && pass.length < MIN_PASS) throw new Error('Password login wajib diisi minimal ' + MIN_PASS + ' karakter.');
+          if (pass && pass.length < MIN_PASS) throw new Error('Password login minimal ' + MIN_PASS + ' karakter.');
+          if (uid || email) {
+            if (!uid && pass.length < MIN_PASS) throw new Error('Password login wajib diisi minimal ' + MIN_PASS + ' karakter.');
+            var res = await adminUsers({
+              action: 'upsert_user',
+              id: uid || undefined,
+              name: name,
+              email: email || undefined,
+              password: pass || undefined,
+              role: sysRole
+            });
+            uid = res.id;
+          }
+          return rpc('save_barber', { payload: Object.assign({}, p, { user_id: uid || null, staff_role: staffRole }) });
+        },
+        updateBarberStatus: function(t, id, status) { return rpc('update_barber_status', { p_id: id, p_status: status }); },
+        deleteBarber: function(t, id) { return rpc('delete_barber', { p_id: id }); },
+
+        saveService: function(t, payload) { return rpc('save_service', { payload: payload }); },
+        deleteService: function(t, id) { return rpc('delete_service', { p_id: id }); },
+
+        saveProduct: function(t, payload) { return rpc('save_product', { payload: payload }); },
+        adjustProductStock: function(t, id, qty, notes) { return rpc('adjust_product_stock', { p_id: id, p_qty: Number(qty), p_notes: notes || null }); },
+        deleteProduct: function(t, id) { return rpc('delete_product', { p_id: id }); },
+
+        createCommissionPayout: function(t, payload) { return rpc('create_commission_payout', { payload: payload }); },
+        markPayoutPaid: function(t, id) { return rpc('mark_payout_paid', { p_id: id }); },
+        deleteCommissionPayout: function(t, id) { return rpc('delete_commission_payout', { p_id: id }); },
+        listEmployeeAdvances: function(t) { return rpc('list_employee_advances', {}); },
+        saveEmployeeAdvance: function(t, payload) { return rpc('save_employee_advance', { payload: payload }); },
+        setEmployeeAdvanceRepaid: function(t, id, repaid) { return rpc('set_employee_advance_repaid', { p_id: id, p_repaid: !!repaid }); },
+        deleteEmployeeAdvance: function(t, id) { return rpc('delete_employee_advance', { p_id: id }); },
+        requestEmployeeAdvance: function(t, payload) { return rpc('request_employee_advance', { payload: payload }); },
+        cancelEmployeeAdvanceRequest: function(t, id) { return rpc('cancel_employee_advance_request', { p_id: id }); },
+        reviewEmployeeAdvance: function(t, payload) { return rpc('review_employee_advance', { payload: payload }); },
+        getPayroll: function(t, month) { return rpc('payroll_rows', { p_month: month }); },
+        setPayrollProtection: function(t, payload) { return rpc('set_payroll_protection', { payload: payload }); },
+        shiftOpen: function(t, payload) { return rpc('shift_open', { payload: payload }); },
+        shiftClose: function(t, payload) { return rpc('shift_close', { payload: payload }); },
+        shiftUpdate: function(t, payload) { return rpc('shift_update', { payload: payload }); },
+        shiftDelete: function(t, id) { return rpc('shift_delete', { p_id: id }); },
+        shiftReport: function(t, id) { return rpc('shift_report', { p_id: id }); },
+        shiftPendingTips: function(t, barberId) { return rpc('shift_pending_tips', { p_barber: barberId || null }); },
+
+        saveExpense: function(t, payload) { return rpc('save_expense', { payload: payload }); },
+        deleteExpense: function(t, id) { return rpc('delete_expense', { p_id: id }); },
+
+        saveShopSettings: function(t, payload) { return rpc('save_shop_settings', { payload: payload }); },
+        savePermissions: function(t, payload) { return rpc('save_permissions', { payload: payload }); },
+
+        saveBranch: function(t, payload) { return rpc('save_branch', { payload: payload }); },
+        saveBranchQris: function(t, branchId, payload, dynamic) { return rpc('save_branch_qris', { p_branch_id: branchId, p_payload: payload, p_dynamic: dynamic }); },
+        deleteBranch: function(t, id) { return rpc('delete_branch', { p_id: id }); },
+
+        saveUserAccount: async function(t, p) {
+          p = p || {};
+          var pass = String(p.password || '').trim();
+          if (!p.name || !p.email || !p.role) throw new Error('Nama, Email, dan Role pengguna wajib diisi.');
+          if (!p.id && pass.length < MIN_PASS) throw new Error('Password untuk akun baru wajib diisi minimal ' + MIN_PASS + ' karakter.');
+          if (pass && pass.length < MIN_PASS) throw new Error('Password minimal ' + MIN_PASS + ' karakter.');
+          return adminUsers({
+            action: 'upsert_user',
+            id: p.id || undefined,
+            name: p.name,
+            email: p.email,
+            password: pass || undefined,
+            role: p.role,
+            status: p.status || 'active'
+          });
+        },
+        deleteUserAccount: function(t, id) { return adminUsers({ action: 'delete_user', id: id }); },
+
+        clearSampleData: function() { return rpc('clear_sample_data'); }
+      };
+
+      function createRunner(successCb, failureCb) {
+        var proxy = {
+          withSuccessHandler: function(fn) { return createRunner(fn, failureCb); },
+          withFailureHandler: function(fn) { return createRunner(successCb, fn); }
+        };
+        Object.keys(serverMethods).forEach(function(name) {
+          proxy[name] = function() {
+            var args = Array.prototype.slice.call(arguments);
+            var p;
+            try { p = Promise.resolve(serverMethods[name].apply(null, args)); }
+            catch (e) { p = Promise.reject(e); }
+            p.then(
+              function(res) { if (typeof successCb === 'function') successCb(res); },
+              function(err) {
+                if (typeof failureCb === 'function') failureCb(err instanceof Error ? err : new Error(String(err)));
+                else console.error(err);
+              }
+            );
+          };
+        });
+        return proxy;
+      }
+
+      window.google = window.google || {};
+      window.google.script = window.google.script || {};
+      window.google.script.run = createRunner(null, null);
+    })();
+
+    /* =========================================================================
+       STATE APLIKASI GLOBAL & KONFIGURASI 12 MODUL
+       ========================================================================= */
+    var APP_STATE = {
+      currentUser: null,
+      activePage: 'dashboard',
+      data: {
+        serverDate: '',
+        users: [],
+        barbers: [],
+        customers: [],
+        services: [],
+        products: [],
+        appointments: [],
+        transactions: [],
+        transactionItems: [],
+        stockLogs: [],
+        commissionPayouts: [],
+        expenses: [],
+        settings: {}
+      },
+      pos: {
+        cart: [],
+        selectedCustomerId: '',
+        defaultShiftBarberId: '',
+        linkedAppointmentId: '',
+        paymentMethod: 'Tunai',
+        cashReceived: 0,
+        tips: {},
+        tipOpen: false,
+        discountType: 'fixed',
+        discountValue: 0,
+        searchQuery: '',
+        categoryFilter: 'ALL',
+        tabFilter: 'ALL'
+      },
+      customerSearch: '',
+      branchFilter: '',
+      reportFilter: {
+        period: 'today',
+        startDate: '',
+        endDate: ''
+      },
+      charts: {}
+    };
+
+    var MENU_CONFIG = [
+      { id: 'dashboard', section: 'Utama', label: 'Dashboard', icon: 'layout-dashboard', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Ringkasan performa dan antrean aktif hari ini' },
+      { id: 'pos', section: 'Operasional', label: 'Kasir (POS)', icon: 'shopping-bag', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Transaksi layanan, produk ritel, & cetak struk' },
+      { id: 'transactions', section: 'Operasional', label: 'Riwayat Transaksi', icon: 'receipt-text', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Daftar transaksi kasir, cetak ulang struk, dan void transaksi' },
+      { id: 'shifts', section: 'Operasional', label: 'Shift Kerja', icon: 'clock', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Buka & tutup shift barber, kehadiran, dan jam kerja' },
+      { id: 'booking', section: 'Operasional', label: 'Booking', icon: 'calendar-check', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Data reservasi pelanggan dari website yang tersinkron ke aplikasi' },
+      { id: 'queue', section: 'Operasional', label: 'Antrean', icon: 'users', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Kelola alur antrean kursi barbershop secara real-time' },
+      { id: 'schedule', section: 'Operasional', label: 'Jadwal Kerja', icon: 'calendar-clock', roles: ['owner', 'manager', 'barber'], subtitle: 'Jam kerja, cabang, dan hari libur barber (diatur oleh Owner)' },
+      { id: 'branches', section: 'Master Data', label: 'Multi Cabang', icon: 'git-branch', roles: ['owner'], subtitle: 'Kelola daftar cabang barbershop dan lokasi operasional' },
+      { id: 'customers', section: 'Master Data', label: 'Pelanggan', icon: 'contact', roles: ['owner', 'manager', 'admin'], subtitle: 'Database pelanggan, barber favorit, & catatan potongan' },
+      { id: 'barbers', section: 'Master Data', label: 'Data Barber', icon: 'scissors', roles: ['owner', 'manager'], subtitle: 'Profil staff, gaji pokok, proteksi gaji, komisi, dan target bonus' },
+      { id: 'services', section: 'Master Data', label: 'Layanan', icon: 'sparkles', roles: ['owner', 'manager'], subtitle: 'Katalog jasa potong rambut, grooming, & perawatan' },
+      { id: 'products', section: 'Master Data', label: 'Produk', icon: 'package', roles: ['owner', 'manager', 'admin'], subtitle: 'Inventaris produk ritel & pemantauan stok minimum' },
+      { id: 'commissions', section: 'Keuangan', label: 'Gaji & Komisi', icon: 'award', roles: ['owner', 'manager', 'barber'], subtitle: 'Gaji bulanan staf: gaji pokok, komisi, proteksi gaji, bonus, dan pembayaran' },
+      { id: 'advances', section: 'Keuangan', label: 'Bon Karyawan', icon: 'hand-coins', roles: ['owner', 'manager', 'barber'], subtitle: 'Kasbon karyawan yang otomatis memotong gaji bulanan' },
+      { id: 'expenses', section: 'Keuangan', label: 'Pengeluaran', icon: 'receipt', roles: ['owner', 'manager'], subtitle: 'Pencatatan biaya operasional harian dan bulanan' },
+      { id: 'reports', section: 'Keuangan', label: 'Laporan', icon: 'bar-chart-3', roles: ['owner', 'manager'], subtitle: 'Laporan omzet, laba bersih, & export data keuangan' },
+      { id: 'permissions', section: 'Pengaturan', label: 'Hak Akses', icon: 'shield-check', roles: ['owner'], subtitle: 'Atur izin akses modul untuk setiap peran pengguna' },
+      { id: 'settings', section: 'Pengaturan', label: 'Pengaturan Toko', icon: 'settings', roles: ['owner'], subtitle: 'Identitas barbershop, format struk, & manajemen akun' }
+    ];
+
+    /* =========================================================================
+       HELPER UTILITAS UMUM
+       ========================================================================= */
+    function formatRupiah(num) {
+      var val = Number(num || 0);
+      if (isNaN(val)) val = 0;
+      return 'Rp ' + Math.round(val).toLocaleString('id-ID');
+    }
+
+    /* Nomor untuk link wa.me: hanya angka & awalan 0 diganti 62 (08xx -> 628xx) */
+    function waPhone(p) {
+      var v = String(p || '').replace(/[^0-9]/g, '');
+      if (v.charAt(0) === '0') v = '62' + v.slice(1);
+      return v;
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showLoading(msg) {
+      document.getElementById('loadingText').textContent = msg || 'Memproses...';
+      document.getElementById('loadingMask').classList.remove('hidden');
+    }
+
+    function hideLoading() {
+      document.getElementById('loadingMask').classList.add('hidden');
+    }
+
+    function showToast(icon, title) {
+      Swal.fire({
+        toast: true,
+        position: 'top-end',
+        icon: icon,
+        title: title,
+        showConfirmButton: false,
+        timer: 2600,
+        timerProgressBar: true
+      });
+    }
+
+    function handleServerError(err) {
+      hideLoading();
+      var msg = '';
+      if (!err) {
+        msg = 'Terjadi kesalahan sistem. Silakan coba lagi.';
+      } else if (typeof err === 'string') {
+        msg = err;
+      } else if (typeof err === 'object') {
+        if (typeof err.message === 'string' && err.message && err.message !== '[object Object]') {
+          msg = err.message;
+        } else if (typeof err.error === 'string' && err.error && err.error !== '[object Object]') {
+          msg = err.error;
+        } else if (err.message && typeof err.message === 'object') {
+          msg = err.message.message || err.message.error || JSON.stringify(err.message);
+        } else if (err.error && typeof err.error === 'object') {
+          msg = err.error.message || err.error.error || JSON.stringify(err.error);
+        } else if (err.statusText && typeof err.statusText === 'string') {
+          msg = err.statusText;
+        } else {
+          try {
+            var json = JSON.stringify(err);
+            msg = (json && json !== '{}') ? json : '';
+          } catch (e) {
+            msg = '';
+          }
+        }
+      }
+      if (!msg || msg === '[object Object]') {
+        msg = 'Terjadi kesalahan pada sistem. Silakan coba beberapa saat lagi.';
+      }
+      Swal.fire({
+        icon: 'error',
+        title: 'Terjadi Kesalahan',
+        text: msg,
+        confirmButtonColor: '#1D4FCB'
+      });
+    }
+
+    function openModal(htmlContent) {
+      var modal = document.getElementById('dynamicModal');
+      document.getElementById('dynamicModalContent').innerHTML = htmlContent;
+      modal.classList.remove('hidden');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function closeModal() {
+      document.getElementById('dynamicModal').classList.add('hidden');
+      document.getElementById('dynamicModalContent').innerHTML = '';
+    }
+
+    function toggleMobileSidebar() {
+      document.getElementById('appSidebar').classList.toggle('open');
+      document.getElementById('sidebarBackdrop').classList.toggle('active');
+    }
+
+    function closeMobileSidebar() {
+      document.getElementById('appSidebar').classList.remove('open');
+      document.getElementById('sidebarBackdrop').classList.remove('active');
+    }
+
+    function toggleTabletSidebar() {
+      document.getElementById('appSidebar').classList.toggle('expanded-tablet');
+    }
+
+    function getCustomerName(id) {
+      if (!id) return 'Pelanggan Umum (Walk-in)';
+      var c = APP_STATE.data.customers.find(function(x) { return x.id === id; });
+      return c ? c.name : 'Pelanggan Umum';
+    }
+
+    function getBarberName(id) {
+      if (!id) return '-';
+      var b = APP_STATE.data.barbers.find(function(x) { return x.id === id; });
+      return b ? b.name : '-';
+    }
+
+    function getServiceName(id) {
+      if (!id) return '-';
+      var s = APP_STATE.data.services.find(function(x) { return x.id === id; });
+      return s ? s.name : '-';
+    }
+
+    function getUserName(id) {
+      if (!id) return 'Sistem';
+      var u = APP_STATE.data.users.find(function(x) { return x.id === id; });
+      return u ? u.name : id;
+    }
+
+    function getUserLinkedBarber() {
+      var user = APP_STATE.currentUser;
+      if (!user || user.role !== 'barber') return null;
+      var barbers = APP_STATE.data.barbers || [];
+      if (user.barberProfile && user.barberProfile.id) {
+        var byProfile = barbers.find(function(b) { return String(b.id) === String(user.barberProfile.id); });
+        if (byProfile) return byProfile;
+      }
+      var byUserId = barbers.find(function(b) { return String(b.user_id) === String(user.id); });
+      if (byUserId) return byUserId;
+      var cleanUserName = String(user.name || '').trim().toLowerCase();
+      return barbers.find(function(b) { return String(b.name || '').trim().toLowerCase() === cleanUserName; }) || null;
+    }
+
+    /* =========================================================================
+       AUTENTIKASI & NAVIGASI SPA
+       ========================================================================= */
+    function handleLoginSubmit(event) {
+      event.preventDefault();
+      var email = document.getElementById('loginEmail').value.trim();
+      var pass = document.getElementById('loginPassword').value.trim();
+      var remember = document.getElementById('rememberMeCheck').checked;
+      showLoading('Memverifikasi akun...');
+
+      google.script.run
+        .withSuccessHandler(function(res) {
+          try {
+            if (remember) {
+              window.localStorage.setItem('barbersync_token', res.token);
+              window.localStorage.setItem('barbersync_email', email);
+            } else {
+              window.localStorage.removeItem('barbersync_token');
+            }
+          } catch (e) {}
+          onLoginSuccess(res.user, res.token);
+        })
+        .withFailureHandler(handleServerError)
+        .loginUser(email, pass);
+    }
+
+    function onLoginSuccess(user, token) {
+      APP_STATE.currentUser = user;
+      APP_STATE.authToken = token;
+      try {
+        if (token) {
+          window.localStorage.setItem('barbersync_token', token);
+        }
+        window.localStorage.setItem('barbersync_user', JSON.stringify(user));
+      } catch (e) {}
+      document.getElementById('loginPage').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+
+      var roleLabel = user.role === 'owner' ? 'Owner' : (user.role === 'manager' ? 'Manager' : (user.role === 'admin' ? 'Kasir' : 'Barber'));
+      document.getElementById('sidebarUserName').textContent = user.name;
+      document.getElementById('sidebarUserRole').textContent = roleLabel;
+      document.getElementById('mobileRoleBadge').textContent = roleLabel;
+      document.getElementById('userAvatarInitial').textContent = user.name.charAt(0).toUpperCase();
+      var tav = document.getElementById('topbarAvatar'); if (tav) tav.textContent = user.name.charAt(0).toUpperCase();
+      var hav = document.getElementById('headerAvatar'); if (hav) hav.textContent = user.name.charAt(0).toUpperCase();
+
+      renderSidebarMenu();
+        refreshAllData(true);
+    }
+
+    // Auto-restore session on page load without calling private functions
+    (function() {
+      try {
+        var token = window.localStorage.getItem('barbersync_token');
+        var userStr = window.localStorage.getItem('barbersync_user');
+        if (token && userStr) {
+          var user = JSON.parse(userStr);
+          if (user && user.id) {
+            onLoginSuccess(user, token);
+          }
+        }
+      } catch (e) {}
+    })();
+
+    function handleLogout() {
+      stopLiveUpdates();
+      try { if (window.__sbSignOut) window.__sbSignOut(); } catch (e) {}
+      APP_STATE.currentUser = null;
+      APP_STATE.authToken = null;
+      try {
+        window.localStorage.removeItem('barbersync_token');
+        window.localStorage.removeItem('barbersync_user');
+      } catch (e) {}
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('loginPage').classList.remove('hidden');
+      document.getElementById('loginPassword').value = '';
+    }
+
+    function refreshAllData(isInitial) {
+      showLoading('Menyinkronkan data BarberSync Pro...');
+      google.script.run
+        .withSuccessHandler(function(data) {
+          hideLoading();
+          APP_STATE.data = data;
+          syncMyBranch(data);
+          if (typeof applyBrandLogos === 'function') applyBrandLogos();
+          if (!APP_STATE.reportFilter.startDate) {
+            APP_STATE.reportFilter.startDate = data.serverDate;
+            APP_STATE.reportFilter.endDate = data.serverDate;
+          }
+          document.getElementById('headerDateBadge').textContent = data.serverDate;
+          liveMarkSeen(data.appointments);
+          if (isInitial) {
+            startLiveUpdates();
+            navigateTo('dashboard');
+          } else {
+            renderActivePage();
+            showToast('success', 'Data berhasil disinkronkan.');
+          }
+        })
+        .withFailureHandler(function(err) {
+          hideLoading();
+          if (err && (err.expired || /Sesi (berakhir|tidak valid)/i.test(String(err.message || err)))) {
+            handleLogout();
+            showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
+          } else {
+            handleServerError(err);
+          }
+        })
+        .getAllAppData(APP_STATE.authToken);
+    }
+
+    /* Hak akses efektif: pengaturan khusus per pengguna > pengaturan per role > bawaan role */
+    function getEffectiveModules() {
+      var u = APP_STATE.currentUser;
+      var d = APP_STATE.data || {};
+      if (!u) return null;
+      var own = (d.userPermissions || []).find(function(x) { return x.user_id === u.id; });
+      var row = own || (d.permissions || []).find(function(p) { return p.role === u.role; });
+      return row ? String(row.allowed_modules || '').split(',') : null;
+    }
+
+    function hasModule(id) {
+      var u = APP_STATE.currentUser;
+      if (!u) return false;
+      if (u.role === 'owner') return true;
+      if (id === 'transactions') return hasModule('pos');
+      if (id === 'shifts') return u.role === 'manager' || !!getMyStaffRow();
+      if (id === 'advances') { if (getMyStaffRow()) return true; if (u.role !== 'manager') return false; }
+      var target = MENU_CONFIG.find(function(m) { return m.id === id; });
+      var mods = getEffectiveModules();
+      if (mods && mods[0] === 'all') return target ? target.roles.indexOf(u.role) !== -1 : true;
+      if (mods) return mods.indexOf(id) !== -1;
+      if (target) return target.roles.indexOf(u.role) !== -1;
+      return u.role === 'manager' || u.role === 'barber'; // modul tanpa menu, mis. booking_slots
+    }
+
+    function renderSidebarMenu() {
+      var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : 'barber';
+      var navEl = document.getElementById('sidebarNav');
+      
+      var allowedMenus = MENU_CONFIG.filter(function(m) { return hasModule(m.id); });
+
+      var sections = {};
+      allowedMenus.forEach(function(m) {
+        if (!sections[m.section]) sections[m.section] = [];
+        sections[m.section].push(m);
+      });
+
+      var html = '';
+      Object.keys(sections).forEach(function(sec) {
+        html += '<div class="nav-section-label">' + escapeHtml(sec) + '</div>';
+        sections[sec].forEach(function(item) {
+          var activeClass = APP_STATE.activePage === item.id ? 'active' : '';
+          html += '<button type="button" class="nav-item ' + activeClass + '" onclick="navigateTo(\'' + item.id + '\')">' +
+            '<i data-lucide="' + item.icon + '" style="width:19px;height:19px;flex-shrink:0;"></i>' +
+            '<span class="nav-text">' + escapeHtml(item.label) + '</span>' +
+            (item.id === 'advances' ? '<span class="nav-badge" data-badge="advances"></span>' : '') +
+          '</button>';
+        });
+      });
+
+      var u = APP_STATE.currentUser || {};
+      html += '<div class="nav-account"><div class="nav-section-label">Akun</div>' +
+        '<div class="nav-user"><span class="nav-user-av">' + escapeHtml(String(u.name || '?').charAt(0).toUpperCase()) + '</span>' +
+          '<span class="nav-text nav-user-meta"><b>' + escapeHtml(u.name || '') + '</b><small>' + escapeHtml(currentRoleLabel()) + '</small></span></div>' +
+        '<button type="button" class="nav-item nav-logout" onclick="handleLogout()">' +
+          '<i data-lucide="log-out" style="width:19px;height:19px;flex-shrink:0;"></i><span class="nav-text">Keluar</span></button></div>';
+
+      navEl.innerHTML = html;
+      paintAdvanceBadge();
+      maybeRefreshAdvances();
+      renderBottomNav();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (!navEl.__moreHook) { navEl.__moreHook = true; navEl.addEventListener('scroll', updateSidebarMoreHint); window.addEventListener('resize', updateSidebarMoreHint); }
+      var act = navEl.querySelector('.nav-item.active');
+      if (act) {
+        var top = act.offsetTop - navEl.offsetTop, h = navEl.clientHeight;
+        if (top < navEl.scrollTop + 8 || top + act.offsetHeight > navEl.scrollTop + h - 50) navEl.scrollTop = Math.max(0, top - h / 2);
+      }
+      updateSidebarMoreHint();
+    }
+
+    /* Tanda pudar di bawah sidebar bila masih ada menu di bawahnya */
+    function updateSidebarMoreHint() {
+      var el = document.getElementById('sidebarNav');
+      if (el) el.classList.toggle('has-more', el.scrollTop + el.clientHeight < el.scrollHeight - 6);
+    }
+
+    function currentRoleLabel() {
+      var el = document.getElementById('sidebarUserRole');
+      return (el && el.textContent) || (APP_STATE.currentUser || {}).role || '';
+    }
+
+    /* Menu profil dari avatar (kanan atas) */
+    function closeProfileMenu() {
+      var m = document.getElementById('profileMenu');
+      if (m) m.remove();
+    }
+    function toggleProfileMenu(ev) {
+      if (ev) ev.stopPropagation();
+      if (document.getElementById('profileMenu')) { closeProfileMenu(); return; }
+      var u = APP_STATE.currentUser || {};
+      var r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : { bottom: 60, right: window.innerWidth - 12 };
+      var m = document.createElement('div');
+      m.id = 'profileMenu';
+      m.className = 'profile-menu';
+      m.style.top = Math.round(r.bottom + 8) + 'px';
+      m.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px';
+      m.innerHTML = '<div class="pm-name">' + escapeHtml(u.name || '') + '</div><div class="pm-role">' + escapeHtml(currentRoleLabel()) + '</div>' +
+        (hasModule('shifts') ? '<button type="button" onclick="closeProfileMenu();navigateTo(\'shifts\')"><i data-lucide="clock"></i> Shift saya</button>' : '') +
+        '<button type="button" onclick="closeProfileMenu();refreshAllData()"><i data-lucide="refresh-cw"></i> Sinkronkan data</button>' +
+        (liveCanAskPermission() ? '<button type="button" onclick="closeProfileMenu();liveAskPermission(true)"><i data-lucide="bell-ring"></i> Aktifkan notifikasi</button>' : '') +
+        '<button type="button" class="danger" onclick="closeProfileMenu();handleLogout()"><i data-lucide="log-out"></i> Keluar</button>';
+      m.addEventListener('click', function(e) { e.stopPropagation(); });
+      document.body.appendChild(m);
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    document.addEventListener('click', closeProfileMenu);
+
+    /* =========================================================================
+       PEMBARUAN LANGSUNG: cek booking baru & status shift tiap menit (ringan)
+       ========================================================================= */
+    var LIVE = { timer: null, busy: false, seen: null, last: 0, audio: null };
+    var LIVE_INTERVAL_MS = 60000;
+    var LIVE_PAGES = ['dashboard', 'booking', 'queue', 'shifts'];
+
+    function liveMarkSeen(list) {
+      if (!LIVE.seen) LIVE.seen = {};
+      (list || []).forEach(function(a) { LIVE.seen[a.id] = 1; });
+    }
+    function startLiveUpdates() {
+      if (LIVE.timer) clearInterval(LIVE.timer);
+      LIVE.timer = setInterval(pollLiveUpdates, LIVE_INTERVAL_MS);
+    }
+    function stopLiveUpdates() {
+      if (LIVE.timer) clearInterval(LIVE.timer);
+      LIVE.timer = null; LIVE.seen = null; LIVE.busy = false;
+      var box = document.getElementById('liveToast');
+      if (box) box.remove();
+    }
+    document.addEventListener('visibilitychange', function() {
+      if (!document.hidden && LIVE.timer && Date.now() - LIVE.last > 20000) pollLiveUpdates();
+    });
+
+    function pollLiveUpdates() {
+      if (LIVE.busy || !APP_STATE.authToken || !APP_STATE.data) return;
+      LIVE.busy = true; LIVE.last = Date.now();
+      google.script.run
+        .withSuccessHandler(function(r) { LIVE.busy = false; if (LIVE.timer && r) applyLiveUpdates(r); })
+        .withFailureHandler(function(err) {
+          LIVE.busy = false;
+          if (err && (err.expired || /Sesi (berakhir|tidak valid)/i.test(String(err.message || err)))) stopLiveUpdates();
+        })
+        .getLiveUpdates(APP_STATE.authToken);
+    }
+
+    function liveSig(list) {
+      return JSON.stringify((list || []).slice().sort(function(a, b) { return String(a.id) < String(b.id) ? -1 : 1; }));
+    }
+    function liveRelevantBooking(a) {
+      if (a.type !== 'booking' || ['pending', 'confirmed', 'waiting'].indexOf(a.status) === -1) return false;
+      var me = APP_STATE.currentUser || {};
+      if (me.role !== 'barber') return true;
+      var mine = getMyStaffRow();
+      return !!mine && String(a.barber_id) === String(mine.id);
+    }
+
+    function applyLiveUpdates(r) {
+      var d = APP_STATE.data;
+      var since = String(r.sinceDate || '').slice(0, 10);
+      if (!since) return;
+      var inRange = function(v) { return String(v || '').slice(0, 10) >= since; };
+      var oldA = (d.appointments || []).filter(function(a) { return inRange(a.appointment_date); });
+      var oldS = (d.barberShifts || []).filter(function(x) { return inRange(x.shift_date); });
+      var newA = r.appointments || [], newS = r.barberShifts || [];
+      var changed = liveSig(oldA) !== liveSig(newA) || liveSig(oldS) !== liveSig(newS);
+
+      var custIdx = {};
+      (d.customers || []).forEach(function(c, i) { custIdx[c.id] = i; });
+      (r.customers || []).forEach(function(c) {
+        if (custIdx[c.id] != null) d.customers[custIdx[c.id]] = c; else d.customers.push(c);
+      });
+      if (changed) {
+        d.appointments = (d.appointments || []).filter(function(a) { return !inRange(a.appointment_date); }).concat(newA);
+        d.barberShifts = (d.barberShifts || []).filter(function(x) { return !inRange(x.shift_date); }).concat(newS);
+      }
+      if (syncMyBranch(r)) changed = true;
+      if (r.serverDate && r.serverDate !== d.serverDate) {
+        d.serverDate = r.serverDate;
+        var hb = document.getElementById('headerDateBadge');
+        if (hb) hb.textContent = r.serverDate;
+        changed = true;
+      }
+
+      var fresh = LIVE.seen ? newA.filter(function(a) { return !LIVE.seen[a.id] && liveRelevantBooking(a); }) : [];
+      liveMarkSeen(newA);
+      updateNotifDot();
+      if (fresh.length && hasModule('booking')) liveNotify(fresh);
+      if (changed && LIVE_PAGES.indexOf(APP_STATE.activePage) !== -1 && liveSafeToRender()) {
+        var y = window.scrollY;
+        renderActivePage();
+        window.scrollTo(0, y);
+      }
+    }
+
+    /* Jangan render ulang saat pengguna sedang mengisi form / membuka jendela */
+    function liveSafeToRender() {
+      if (typeof Swal !== 'undefined' && Swal.isVisible && Swal.isVisible()) return false;
+      if (document.querySelector('.modal-overlay:not(.hidden), #profileMenu')) return false;
+      var ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return false;
+      return true;
+    }
+
+    function liveBookingLine(a) {
+      var dt = String(a.appointment_date || '').slice(0, 10);
+      var parts = [getCustomerName(a.customer_id)];
+      parts.push((typeof shortDate === 'function' ? shortDate(dt) : dt) + (a.appointment_time ? ' ' + String(a.appointment_time).slice(0, 5) : ''));
+      if (a.barber_id) parts.push(getBarberName(a.barber_id));
+      return parts.join(' · ');
+    }
+
+    function liveNotify(list) {
+      var title = list.length > 1 ? list.length + ' booking baru' : 'Booking baru';
+      var lines = list.slice(0, 3).map(liveBookingLine);
+      if (list.length > 3) lines.push('+' + (list.length - 3) + ' lainnya');
+      liveBeep();
+      var box = document.getElementById('liveToast');
+      if (!box) { box = document.createElement('div'); box.id = 'liveToast'; box.className = 'live-toast'; document.body.appendChild(box); }
+      box.innerHTML =
+        '<div class="lt-ic"><i data-lucide="calendar-plus"></i></div>' +
+        '<div class="lt-body"><b>' + escapeHtml(title) + '</b>' + lines.map(function(l) { return '<span>' + escapeHtml(l) + '</span>'; }).join('') + '</div>' +
+        '<div class="lt-acts"><button type="button" class="btn btn-primary btn-sm" onclick="liveCloseToast();navigateTo(\'booking\')">Lihat</button>' +
+        '<button type="button" class="lt-x" onclick="liveCloseToast()" aria-label="Tutup"><i data-lucide="x"></i></button></div>';
+      box.classList.add('show');
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      clearTimeout(LIVE.toastTimer);
+      LIVE.toastTimer = setTimeout(liveCloseToast, 30000);
+      try {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          var n = new Notification(title, { body: lines.join('\n'), tag: 'bs-booking', renotify: true });
+          n.onclick = function() { window.focus(); liveCloseToast(); navigateTo('booking'); n.close(); };
+        }
+      } catch (e) {}
+    }
+    function liveCloseToast() {
+      var box = document.getElementById('liveToast');
+      if (box) box.classList.remove('show');
+    }
+
+    /* Bunyi pendek (tanpa file suara). Browser mengizinkan setelah ada sentuhan/klik pertama. */
+    function liveAudioCtx() {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!LIVE.audio) { try { LIVE.audio = new AC(); } catch (e) { return null; } }
+      return LIVE.audio;
+    }
+    document.addEventListener('pointerdown', function unlockLiveAudio() {
+      var c = liveAudioCtx();
+      if (c && c.state === 'suspended') c.resume();
+      document.removeEventListener('pointerdown', unlockLiveAudio);
+    });
+    function liveBeep() {
+      var c = liveAudioCtx();
+      if (!c) return;
+      try {
+        if (c.state === 'suspended') c.resume();
+        [0, 0.18].forEach(function(t, i) {
+          var o = c.createOscillator(), g = c.createGain();
+          o.type = 'sine'; o.frequency.value = i ? 1175 : 880;
+          g.gain.setValueAtTime(0.0001, c.currentTime + t);
+          g.gain.exponentialRampToValueAtTime(0.25, c.currentTime + t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + t + 0.16);
+          o.connect(g); g.connect(c.destination);
+          o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.18);
+        });
+      } catch (e) {}
+    }
+
+    function liveCanAskPermission() {
+      return 'Notification' in window && Notification.permission === 'default' && hasModule('booking');
+    }
+    function liveAskPermission(explicit) {
+      if (!('Notification' in window)) { if (explicit) showToast('info', 'Browser ini tidak mendukung notifikasi.'); return; }
+      if (Notification.permission === 'default') {
+        try {
+          Notification.requestPermission().then(function(p) {
+            if (p === 'granted') showToast('success', 'Notifikasi booking aktif.');
+            else if (explicit) showToast('info', 'Notifikasi tidak diizinkan di browser ini.');
+          });
+        } catch (e) {}
+      } else if (explicit) {
+        showToast('info', Notification.permission === 'granted' ? 'Notifikasi sudah aktif.' : 'Notifikasi diblokir. Izinkan lewat pengaturan situs di browser.');
+      }
+    }
+
+    /* Tabel -> kartu di HP: beri label kolom pada setiap sel (CSS yang menata) */
+    function cardifyTables(root) {
+      (root || document).querySelectorAll('table.data-table').forEach(function(tb) {
+        var heads = [].map.call(tb.querySelectorAll('thead th'), function(th) { return th.textContent.trim(); });
+        if (!heads.length) return;
+        tb.classList.add('tbl-cards');
+        tb.querySelectorAll('tbody tr').forEach(function(tr) {
+          var col = 0;
+          [].forEach.call(tr.children, function(td) {
+            if (td.tagName !== 'TD' || td.hasAttribute('data-tc')) { col += td.colSpan || 1; return; }
+            td.setAttribute('data-tc', '1');
+            if (td.colSpan > 1) { td.classList.add('tc-full'); col += td.colSpan; return; }
+            var label = heads[col] || '';
+            col++;
+            td.setAttribute('data-label', label);
+            if (/^aksi$/i.test(label)) { td.classList.add('tc-act'); return; }
+            var v = document.createElement('span');
+            v.className = 'tc-v';
+            while (td.firstChild) v.appendChild(td.firstChild);
+            td.appendChild(v);
+            if (!v.textContent.trim() && !v.querySelector('input,select,button,img,svg,i')) td.classList.add('tc-empty');
+          });
+        });
+      });
+    }
+    (function() {
+      var mc = document.getElementById('mainContent');
+      if (!mc || typeof MutationObserver === 'undefined') return;
+      var pending = false;
+      new MutationObserver(function() {
+        if (pending) return;
+        pending = true;
+        Promise.resolve().then(function() { pending = false; cardifyTables(mc); });
+      }).observe(mc, { childList: true, subtree: true });
+    })();
+
+    function renderBottomNav() {
+      var el = document.getElementById('bottomNav');
+      if (!el) return;
+      var cand = [
+        { id: 'dashboard', label: 'Beranda', icon: 'house' },
+        { id: 'pos', label: 'Kasir', icon: 'shopping-bag' },
+        { id: 'shifts', label: 'Shift', icon: 'clock' },
+        { id: 'transactions', label: 'Riwayat', icon: 'receipt-text' },
+        { id: 'booking', label: 'Booking', icon: 'calendar-check' },
+        { id: 'queue', label: 'Antrean', icon: 'list-ordered' },
+        { id: 'reports', label: 'Laporan', icon: 'chart-column' },
+        { id: 'commissions', label: 'Komisi', icon: 'wallet' },
+        { id: 'customers', label: 'Pelanggan', icon: 'users' },
+        { id: 'schedule', label: 'Jadwal', icon: 'calendar-clock' }
+      ].filter(function(m) { return hasModule(m.id); }).slice(0, 4);
+      var h = cand.map(function(m) {
+        return '<button type="button" class="' + (APP_STATE.activePage === m.id ? 'active' : '') + '" onclick="navigateTo(\'' + m.id + '\')">' +
+          '<i data-lucide="' + m.icon + '"></i><span>' + m.label + '</span></button>';
+      }).join('');
+      var inMore = cand.every(function(m) { return m.id !== APP_STATE.activePage; });
+      h += '<button type="button" class="' + (inMore ? 'active' : '') + '" onclick="toggleMobileSidebar()"><i data-lucide="layout-grid"></i><span>Lainnya</span></button>';
+      el.style.gridTemplateColumns = 'repeat(' + (cand.length + 1) + ', 1fr)';
+      el.innerHTML = h;
+      updateNotifDot();
+    }
+
+    function pendingBookingCount() {
+      var today = (APP_STATE.data && APP_STATE.data.serverDate) || '';
+      return ((APP_STATE.data && APP_STATE.data.appointments) || []).filter(function(a) {
+        return a.type === 'booking' && String(a.appointment_date) >= today && ['pending', 'waiting'].indexOf(a.status) !== -1;
+      }).length;
+    }
+
+    function updateNotifDot() {
+      var n = hasModule('booking') ? pendingBookingCount() : 0;
+      var txt = n > 9 ? '9+' : String(n);
+      ['notifDot', 'notifDotDesk'].forEach(function(id) {
+        var d = document.getElementById(id);
+        if (d) { d.textContent = txt; d.classList.toggle('hidden', !(n > 0)); }
+      });
+      document.querySelectorAll('#sidebarNav .nav-item, #bottomNav button').forEach(function(b) {
+        if (String(b.getAttribute('onclick') || '').indexOf("navigateTo('booking')") === -1) return;
+        var c = b.querySelector('.nav-count');
+        if (!(n > 0)) { if (c) c.remove(); return; }
+        if (!c) { c = document.createElement('span'); c.className = 'nav-count'; b.appendChild(c); }
+        c.textContent = txt;
+      });
+    }
+
+    function openNotifTarget() {
+      liveAskPermission();
+      if (hasModule('booking')) navigateTo('booking');
+      else if (hasModule('queue')) navigateTo('queue');
+      else showToast('info', 'Tidak ada notifikasi baru.');
+    }
+
+    function navigateTo(pageId) {
+      var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : 'barber';
+      var target = MENU_CONFIG.find(function(m) { return m.id === pageId; });
+      
+      var hasAccess = hasModule(pageId);
+
+      if (!target || !hasAccess) {
+        showToast('warning', 'Anda tidak memiliki akses ke modul tersebut.');
+        return;
+      }
+
+      if (APP_STATE.pos) APP_STATE.pos.sheetOpen = false;
+      document.body.classList.remove('pos-sheet-lock');
+      APP_STATE.activePage = pageId;
+      document.getElementById('pageTitle').textContent = target.label;
+      document.getElementById('pageSubtitle').textContent = target.subtitle;
+      var tt = document.getElementById('topbarTitle'); if (tt) tt.textContent = target.label;
+      closeProfileMenu();
+      renderSidebarMenu();
+      closeMobileSidebar();
+      renderActivePage();
+    }
+
+    function installBranchBars() {
+      ['renderDashboard', 'renderPosPage', 'renderTransactionsPage', 'renderShiftsPage', 'renderBookingPage', 'renderQueuePage', 'renderReportsPage', 'renderCommissionsPage', 'renderAdvancesPage', 'renderExpensesPage'].forEach(function(n) {
+        var f = window[n];
+        if (typeof f === 'function' && !f.__branchBar) { window[n] = withBranchBar(f); window[n].__branchBar = true; }
+      });
+    }
+
+    function applyChartTheme() {
+      if (typeof Chart === 'undefined' || Chart.__bsTheme) return;
+      Chart.__bsTheme = true;
+      Chart.defaults.font.family = "'Poppins', sans-serif";
+      Chart.defaults.color = '#6B7690';
+      Chart.defaults.borderColor = '#EDF1F7';
+    }
+
+    function renderActivePage() {
+      applyChartTheme();
+      installBranchBars();
+      Object.keys(APP_STATE.charts).forEach(function(key) {
+        if (APP_STATE.charts[key]) {
+          APP_STATE.charts[key].destroy();
+          delete APP_STATE.charts[key];
+        }
+      });
+
+      var page = APP_STATE.activePage;
+      if (page === 'dashboard') renderDashboard();
+      else if (page === 'pos') renderPosPage();
+      else if (page === 'transactions') renderTransactionsPage();
+      else if (page === 'shifts') renderShiftsPage();
+      else if (page === 'booking') renderBookingPage();
+      else if (page === 'queue') renderQueuePage();
+      else if (page === 'schedule') renderSchedulePage();
+      else if (page === 'branches') renderBranchesPage();
+      else if (page === 'customers') renderCustomersPage();
+      else if (page === 'barbers') renderBarbersPage();
+      else if (page === 'services') renderServicesPage();
+      else if (page === 'products') renderProductsPage();
+      else if (page === 'commissions') renderCommissionsPage();
+      else if (page === 'expenses') renderExpensesPage();
+      else if (page === 'advances') renderAdvancesPage();
+      else if (page === 'reports') renderReportsPage();
+      else if (page === 'permissions') renderPermissionsPage();
+      else if (page === 'settings') renderSettingsPage();
+
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    /* =========================================================================
+       JADWAL KERJA BARBER (jam kerja mingguan + hari/jam libur)
+       ========================================================================= */
+    var SCH_DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    var SCH_DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+    function getScheduleBarberId() {
+      var u = APP_STATE.currentUser;
+      var d = APP_STATE.data;
+      var mine = d.barbers.find(function(b) { return b.user_id === u.id; });
+      var canPick = u.role === 'owner' || u.role === 'manager';
+      if (!canPick) return mine ? mine.id : '';
+      var eligible = d.barbers.filter(function(b) { return (b.staff_role || 'barber') !== 'cashier'; });
+      var valid = eligible.some(function(b) { return b.id === APP_STATE.scheduleBarberId; });
+      if (!valid) {
+        var mineOk = mine && eligible.some(function(b) { return b.id === mine.id; });
+        APP_STATE.scheduleBarberId = mineOk ? mine.id : (eligible[0] ? eligible[0].id : '');
+      }
+      return APP_STATE.scheduleBarberId;
+    }
+
+    function onScheduleBarberChange(sel) {
+      APP_STATE.scheduleBarberId = sel.value;
+      renderSchedulePage();
+    }
+
+    function toggleTimeOffAllDay() {
+      var all = document.getElementById('toAllDay').checked;
+      document.getElementById('toTimes').style.display = all ? 'none' : 'flex';
+    }
+
+    function renderSchedulePage() {
+      var d = APP_STATE.data;
+      var u = APP_STATE.currentUser;
+      var bid = getScheduleBarberId();
+      var container = document.getElementById('mainContent');
+
+      if (!bid) {
+        container.innerHTML = '<div class="card" style="text-align:center;padding:28px;color:var(--text-muted);">Akun Anda belum ditautkan ke data barber. Hubungi owner agar akun ini dihubungkan di menu Data Barber.</div>';
+        return;
+      }
+
+      var settings = d.settings || {};
+      var shopOpen = settings.booking_open_time || '09:00';
+      var shopClose = settings.booking_close_time || '21:00';
+      var barber = d.barbers.find(function(b) { return b.id === bid; });
+      var canPick = u.role === 'owner' || u.role === 'manager';
+      var canEdit = u.role === 'owner'; // hanya Owner yang dapat mengubah jadwal kerja
+      // slot booking: Owner untuk semua barber; barber & manajer untuk dirinya sendiri
+      var myBarber = d.barbers.find(function(b) { return b.user_id === u.id; });
+      var canEditSlots = hasModule('booking_slots') && (canEdit || !!(myBarber && myBarber.id === bid));
+      var dis = canEdit ? '' : ' disabled';
+
+      var pickerHtml = '';
+      if (canPick) {
+        pickerHtml = '<div class="form-group" style="max-width:320px;"><label class="form-label">' + (u.role === 'owner' ? 'Atur jadwal untuk' : 'Lihat jadwal') + '</label><select class="form-control" onchange="onScheduleBarberChange(this)">' +
+          d.barbers.filter(function(b) { return (b.staff_role || 'barber') !== 'cashier'; }).map(function(b) {
+            return '<option value="' + b.id + '"' + (b.id === bid ? ' selected' : '') + '>' + escapeHtml(b.name) + '</option>';
+          }).join('') + '</select></div>';
+      }
+
+      var sched = (d.barberSchedules || []).filter(function(s) { return s.barber_id === bid; });
+      var branchList = getActiveBranches();
+      var canSetBranch = u.role === 'owner' && branchList.length > 0;
+      var needBranch = branchList.length > 1;
+      var homeBranch = barber && barber.branch_id ? getBranchName(barber.branch_id) : 'Semua cabang';
+      var dayRows = SCH_DAY_ORDER.map(function(wd) {
+        var s = sched.find(function(x) { return Number(x.weekday) === wd; });
+        var working = s ? s.is_working : true;
+        var st = s ? s.start_time : shopOpen;
+        var en = s ? s.end_time : shopClose;
+        return '<div class="sch-day">' +
+          '<label class="sch-name">' +
+            '<input type="checkbox" id="schWork' + wd + '"' + (working ? ' checked' : '') + dis + '> ' + SCH_DAY_NAMES[wd] +
+          '</label>' +
+          '<div class="sch-time">' +
+            '<input type="time" id="schStart' + wd + '" class="form-control" value="' + st + '"' + dis + '>' +
+            '<span>-</span>' +
+            '<input type="time" id="schEnd' + wd + '" class="form-control" value="' + en + '"' + dis + '>' +
+          '</div>' +
+          '<label class="sch-quota">Kuota/hari ' +
+            '<input type="number" min="1" max="100" id="schMax' + wd + '" class="form-control" placeholder="Bebas" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '"' + dis + '></label>' +
+          (canSetBranch
+            ? '<label class="sch-branch"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i><select id="schBranch' + wd + '" class="form-control">' +
+                (function() {
+                  var cur = (s && s.branch_id) || (needBranch && barber && barber.branch_id) || '';
+                  if (cur && !branchList.some(function(br) { return br.id === cur; })) cur = '';
+                  return '<option value="">' + escapeHtml(needBranch ? '— Pilih cabang —' : 'Cabang utama (' + homeBranch + ')') + '</option>' +
+                    branchList.map(function(br) { return '<option value="' + br.id + '"' + (cur === br.id ? ' selected' : '') + '>' + escapeHtml(br.name) + '</option>'; }).join('');
+                })() +
+              '</select></label>'
+            : (branchList.length ? '<span class="sch-branch sch-branch-ro"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i>' + escapeHtml(s && s.branch_id ? getBranchName(s.branch_id) : homeBranch) + '</span>' : '')) +
+        '</div>';
+      }).join('');
+
+      var offList = (d.barberTimeOff || []).filter(function(t) {
+        return t.barber_id === bid && String(t.off_date) >= d.serverDate;
+      });
+      var offRows = offList.map(function(t) {
+        var range = (t.start_time && t.end_time) ? (t.start_time + ' - ' + t.end_time) : 'Seharian';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);">' +
+          '<div><strong>' + escapeHtml(t.off_date) + '</strong> <span class="badge badge-amber">' + escapeHtml(range) + '</span>' +
+            (t.reason ? '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">' + escapeHtml(t.reason) + '</div>' : '') + '</div>' +
+          (canEdit ? '<button type="button" class="btn btn-secondary btn-sm" onclick="deleteTimeOff(\'' + t.id + '\')">Hapus</button>' : '') +
+        '</div>';
+      }).join('');
+
+      var slotDays = (d.barberSlotDays || []).filter(function(x) { return x.barber_id === bid && String(x.slot_date) >= d.serverDate; });
+      var slotRows = slotDays.map(function(x) {
+        var day = String(x.slot_date).slice(0, 10);
+        var used = d.appointments.filter(function(a) {
+          return a.barber_id === bid && String(a.appointment_date).slice(0, 10) === day && a.type === 'booking' && a.status !== 'cancelled' && a.status !== 'skipped';
+        }).length;
+        var q = (x.max_bookings != null && x.max_bookings !== '') ? Number(x.max_bookings) : null;
+        var full = q !== null && used >= q;
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);">' +
+          '<div><strong>' + escapeHtml(day) + '</strong> <span class="badge badge-amber">' + escapeHtml(x.start_time + ' - ' + x.end_time) + '</span> ' +
+            '<span class="badge ' + (full ? 'badge-red' : 'badge-green') + '">' + (q === null ? used + ' booking' : used + '/' + q + ' slot' + (full ? ' - PENUH' : '')) + '</span>' +
+            (x.note ? '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:2px;">' + escapeHtml(x.note) + '</div>' : '') + '</div>' +
+          (canEditSlots ? '<button type="button" class="btn btn-secondary btn-sm" onclick="deleteSlotDay(' + String.fromCharCode(39) + day + String.fromCharCode(39) + ')">Hapus</button>' : '') +
+        '</div>';
+      }).join('');
+
+      var slotEmpty = '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">Belum ada slot booking untuk tanggal mendatang. Pelanggan tidak bisa booking online sampai slot dibuka.</div>';
+      var slotFormHtml = canEditSlots ?
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking online pada tanggal yang dibuka di sini. Tanpa slot booking, nama barber tetap tampil di halaman booking tetapi tidak bisa dipilih. Contoh: besok buka 2 slot antara jam 13:00 - 17:00; setelah 2 booking masuk, tanggal itu otomatis penuh.</p>' +
+          '<div class="sch-form">' +
+          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="sdDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
+          '<div class="form-group"><label class="form-label">Jam buka - jam tutup slot</label>' +
+            '<div style="display:flex;gap:8px;align-items:center;"><input type="time" id="sdStart" class="form-control" style="width:130px;" value="13:00"><span>-</span><input type="time" id="sdEnd" class="form-control" style="width:130px;" value="17:00"></div></div>' +
+          '<div class="form-group"><label class="form-label">Jumlah slot booking</label><input type="number" min="1" max="100" id="sdMax" class="form-control" style="max-width:140px;" placeholder="Bebas" value="2"></div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="sdNote" class="form-control" maxlength="120" placeholder="Contoh: hanya menerima 2 pelanggan"></div>' +
+          '<button type="button" class="btn btn-primary" onclick="saveSlotDay()">Simpan Slot Booking</button>' +
+          '</div>' : '';
+
+      if (!canEdit) {
+        // tampilan hanya-lihat (barber & manajer): ringkasan jadwal, bukan formulir
+        var todayWd = new Date(String(d.serverDate).slice(0, 10) + 'T00:00:00Z').getUTCDay();
+        var workDays = 0;
+        var viewRows = SCH_DAY_ORDER.map(function(wd) {
+          var s = sched.find(function(x) { return Number(x.weekday) === wd; });
+          var working = s ? s.is_working : true;
+          if (working) workDays++;
+          var st = s ? s.start_time : shopOpen, en = s ? s.end_time : shopClose;
+          var br = (s && s.branch_id) || (barber && barber.branch_id) || '';
+          var meta = [];
+          if (working && branchList.length) meta.push('<span><i data-lucide="map-pin"></i>' + escapeHtml(br ? getBranchName(br) : 'Semua cabang') + '</span>');
+          if (working && s && s.max_bookings != null && s.max_bookings !== '') meta.push('<span><i data-lucide="users"></i>Maks. ' + escapeHtml(s.max_bookings) + ' booking</span>');
+          return '<div class="schv-row' + (working ? '' : ' off') + (wd === todayWd ? ' today' : '') + '">' +
+            '<div class="schv-day">' + SCH_DAY_NAMES[wd] + (wd === todayWd ? '<span class="schv-today">Hari ini</span>' : '') + '</div>' +
+            '<div class="schv-main">' +
+              (working ? '<div class="schv-time">' + escapeHtml(st) + ' &ndash; ' + escapeHtml(en) + '</div>' : '<span class="badge badge-gray">Libur</span>') +
+              (meta.length ? '<div class="schv-meta">' + meta.join('') + '</div>' : '') +
+            '</div>' +
+          '</div>';
+        }).join('');
+        var emptyLine = function(t) { return '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">' + t + '</div>'; };
+        container.innerHTML =
+          '<div class="card" style="margin-bottom:16px;">' +
+            '<div class="schv-head">' +
+              '<div><h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' &ndash; ' + escapeHtml(barber.name) : '') + '</h3>' +
+              '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">' + workDays + ' hari kerja per minggu</div></div>' +
+              '<span class="schv-lock"><i data-lucide="lock"></i> Diatur oleh Owner</span>' +
+            '</div>' +
+            (canPick ? '<div style="margin:12px 0 4px;">' + pickerHtml + '</div>' : '') +
+            '<div class="schv-list">' + viewRows + '</div>' +
+            '<p style="font-size:0.78rem;color:var(--text-muted);margin:12px 0 0;">Perlu ganti jadwal, cabang, atau izin libur? Hubungi Owner.</p>' +
+          '</div>' +
+          '<div class="schv-grid">' +
+            '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Libur Mendatang</h3>' + (offRows || emptyLine('Tidak ada jadwal libur mendatang.')) + '</div>' +
+            (hasModule('booking_slots') && !canEditSlots ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking</h3>' + (slotRows || slotEmpty) + '</div>' : '') +
+          '</div>' +
+          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + slotFormHtml +
+            '<div style="margin-top:16px;">' + (slotRows || slotEmpty) + '</div></div>' : '');
+        return;
+      }
+
+      container.innerHTML =
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja ini untuk shift, POS, dan booking yang dicatat staf. Booking online pelanggan hanya dibuka pada tanggal yang diatur di Slot Booking. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
+            (branchList.length ? ' Cabang tiap hari menentukan cabang tugas: lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch && needBranch ? '. Setiap hari kerja wajib diisi cabangnya.' : '.') : '') + '</p>' +
+          pickerHtml + dayRows +
+          (canEdit ? '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' : '') +
+        '</div>' +
+        (hasModule('booking_slots') ?         '<div class="card" style="margin-bottom:16px;">' +
+          '<h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking (Tanggal Tertentu)</h3>' +
+          slotFormHtml +
+          '<div style="margin-top:' + (canEditSlots ? '16' : '8') + 'px;">' + (slotRows || slotEmpty) + '</div>' +
+        '</div>' : '') +
+        '<div class="card">' +
+          '<h3 style="font-size:1.05rem;font-weight:800;">Libur / Tidak Tersedia</h3>' +
+          (canEdit ?
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Tutup tanggal atau jam tertentu (izin, sakit, keperluan lain).</p>' +
+          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="toDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
+          '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="toAllDay" checked onchange="toggleTimeOffAllDay()"> Libur seharian</label>' +
+          '<div id="toTimes" style="display:none;gap:8px;align-items:center;margin-bottom:10px;">' +
+            '<input type="time" id="toStart" class="form-control" style="width:130px;" value="12:00"><span>-</span>' +
+            '<input type="time" id="toEnd" class="form-control" style="width:130px;" value="14:00">' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Alasan (opsional)</label><input type="text" id="toReason" class="form-control" maxlength="120" placeholder="Contoh: izin keluarga"></div>' +
+          '<button type="button" class="btn btn-primary" onclick="addTimeOff()">Tambah Libur</button>' : '') +
+          '<div style="margin-top:' + (canEdit ? '16' : '8') + 'px;">' + (offRows || '<div style="color:var(--text-muted);font-size:0.85rem;">Belum ada jadwal libur mendatang.</div>') + '</div>' +
+        '</div>';
+    }
+
+    function saveSlotDay() {
+      var bid = getScheduleBarberId();
+      var date = document.getElementById('sdDate').value;
+      if (!date) { showToast('warning', 'Pilih tanggal terlebih dahulu.'); return; }
+      var mx = document.getElementById('sdMax').value;
+      var payload = {
+        barber_id: bid,
+        slot_date: date,
+        start_time: document.getElementById('sdStart').value,
+        end_time: document.getElementById('sdEnd').value,
+        max_bookings: mx === '' ? null : Number(mx),
+        note: document.getElementById('sdNote').value
+      };
+      showLoading('Menyimpan slot...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); showToast(r.message.indexOf('Perhatian') !== -1 ? 'warning' : 'success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveBarberSlotDay(APP_STATE.authToken, payload);
+    }
+
+    function deleteSlotDay(date) {
+      showLoading('Menghapus...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .deleteBarberSlotDay(APP_STATE.authToken, getScheduleBarberId(), date);
+    }
+
+    function saveScheduleForm() {
+      var bid = getScheduleBarberId();
+      var days = [];
+      for (var wd = 0; wd <= 6; wd++) {
+        days.push({
+          weekday: wd,
+          is_working: document.getElementById('schWork' + wd).checked,
+          start_time: document.getElementById('schStart' + wd).value,
+          end_time: document.getElementById('schEnd' + wd).value,
+          max_bookings: document.getElementById('schMax' + wd).value === '' ? null : Number(document.getElementById('schMax' + wd).value)
+        });
+        var brSel = document.getElementById('schBranch' + wd);
+        if (brSel) days[days.length - 1].branch_id = brSel.value;
+      }
+      if (getActiveBranches().length > 1) {
+        var miss = days.filter(function(x) { return x.is_working && x.branch_id === ''; });
+        if (miss.length) {
+          showToast('warning', 'Pilih cabang tugas untuk hari ' + miss.map(function(x) { return SCH_DAY_NAMES[x.weekday]; }).join(', ') + '.');
+          var el = document.getElementById('schBranch' + miss[0].weekday);
+          if (el) el.focus();
+          return;
+        }
+      }
+      showLoading('Menyimpan jadwal...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); showToast(r.message.indexOf('Perhatian') !== -1 ? 'warning' : 'success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveBarberSchedule(APP_STATE.authToken, { barber_id: bid, days: days });
+    }
+
+    function addTimeOff() {
+      var bid = getScheduleBarberId();
+      var allDay = document.getElementById('toAllDay').checked;
+      var date = document.getElementById('toDate').value;
+      if (!date) { showToast('warning', 'Pilih tanggal terlebih dahulu.'); return; }
+      var payload = {
+        barber_id: bid,
+        off_date: date,
+        start_time: allDay ? '' : document.getElementById('toStart').value,
+        end_time: allDay ? '' : document.getElementById('toEnd').value,
+        reason: document.getElementById('toReason').value
+      };
+      showLoading('Menyimpan libur...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          hideLoading();
+          showToast(r.conflicts > 0 ? 'warning' : 'success', r.message);
+          refreshAllData(false);
+        })
+        .withFailureHandler(handleServerError)
+        .saveBarberTimeOff(APP_STATE.authToken, payload);
+    }
+
+    function deleteTimeOff(id) {
+      showLoading('Menghapus...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .deleteBarberTimeOff(APP_STATE.authToken, id);
+    }
+
+    /* =========================================================================
+       QRIS PER CABANG
+       Owner menyimpan kode QRIS toko per cabang. Kasir menampilkan QR saat pembayaran;
+       bila diaktifkan, nominal transaksi disisipkan ke QR (tag 54). Konfirmasi manual.
+       ========================================================================= */
+    var QRIS_LIBS = {
+      decode: { url: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', ready: function() { return typeof jsQR === 'function'; } },
+      encode: { url: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', ready: function() { return typeof qrcode === 'function'; } }
+    };
+    function loadQrisLib(name) {
+      var lib = QRIS_LIBS[name];
+      if (lib.ready()) return Promise.resolve();
+      if (lib.promise) return lib.promise;
+      lib.promise = new Promise(function(resolve, reject) {
+        var s = document.createElement('script');
+        s.src = lib.url;
+        s.onload = function() { lib.ready() ? resolve() : reject(new Error('Library QR gagal dimuat.')); };
+        s.onerror = function() { lib.promise = null; reject(new Error('Library QR gagal dimuat. Periksa koneksi internet.')); };
+        document.head.appendChild(s);
+      });
+      return lib.promise;
+    }
+
+    function qrisCrc16(str) {
+      var crc = 0xFFFF;
+      var bytes = unescape(encodeURIComponent(str));
+      for (var i = 0; i < bytes.length; i++) {
+        crc ^= bytes.charCodeAt(i) << 8;
+        for (var j = 0; j < 8; j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+      }
+      return ('0000' + crc.toString(16).toUpperCase()).slice(-4);
+    }
+    function qrisParse(p) { // TLV tingkat atas: [{id, value}], null bila tidak valid
+      var out = [], i = 0;
+      while (i < p.length) {
+        var id = p.substr(i, 2), len = Number(p.substr(i + 2, 2));
+        if (!/^\d\d$/.test(id) || !/^\d\d$/.test(p.substr(i + 2, 2)) || i + 4 + len > p.length) return null;
+        out.push({ id: id, value: p.substr(i + 4, len) });
+        i += 4 + len;
+      }
+      return out;
+    }
+    function qrisValidate(p) { // '' bila valid, selain itu pesan kesalahan
+      p = String(p || '').trim();
+      if (p.indexOf('000201') !== 0 || p.length < 40) return 'Kode ini bukan QRIS. Pastikan gambar yang diunggah adalah QRIS toko.';
+      var tlv = qrisParse(p);
+      if (!tlv || !tlv.length || tlv[tlv.length - 1].id !== '63') return 'Format kode QRIS tidak dikenali.';
+      if (qrisCrc16(p.slice(0, -4)) !== p.slice(-4).toUpperCase()) return 'Kode QRIS rusak (checksum tidak cocok). Coba gambar yang lebih jelas.';
+      return '';
+    }
+    function qrisField(p, id) {
+      var f = (qrisParse(p) || []).find(function(x) { return x.id === id; });
+      return f ? f.value : '';
+    }
+    function qrisWithAmount(p, amount) { // QRIS dinamis: tag 01 = 12, tag 54 = nominal, CRC dihitung ulang
+      var amt = String(Math.round(Number(amount) || 0));
+      var tlv = (qrisParse(p) || []).filter(function(x) { return x.id !== '54' && x.id !== '63'; });
+      if (!tlv.length || amt === '0') return p;
+      tlv.forEach(function(x) { if (x.id === '01') x.value = '12'; });
+      tlv.push({ id: '54', value: amt });
+      tlv.sort(function(a, b) { return Number(a.id) - Number(b.id); });
+      var body = tlv.map(function(x) { return x.id + ('0' + x.value.length).slice(-2) + x.value; }).join('') + '6304';
+      return body + qrisCrc16(body);
+    }
+    function qrisSvg(text, px) {
+      var qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      var n = qr.getModuleCount(), quiet = 4, size = n + quiet * 2, path = '';
+      for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (qr.isDark(r, c)) path += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size + '" width="' + px + '" height="' + px + '" shape-rendering="crispEdges" style="display:block;max-width:100%;height:auto;background:#fff;">' +
+        '<path d="' + path + '" fill="#000"/></svg>';
+    }
+    function branchQris(branchId) {
+      var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === branchId; });
+      return b && b.qris_payload ? b : null;
+    }
+
+    /* --- Pengaturan QRIS cabang (Owner) --- */
+    function openBranchQrisModal(branchId) {
+      var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === branchId; });
+      if (!b) return;
+      APP_STATE.qrisDraft = { branchId: branchId, payload: b.qris_payload || '', dynamic: b.qris_dynamic !== false };
+      renderBranchQrisModal();
+    }
+    function renderBranchQrisModal(errMsg) {
+      var dr = APP_STATE.qrisDraft, b = (APP_STATE.data.branches || []).find(function(x) { return x.id === dr.branchId; });
+      var merchant = dr.payload ? qrisField(dr.payload, '59') : '';
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">QRIS ' + escapeHtml(b ? b.name : '') + '</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:14px;">Unggah foto/screenshot QRIS cabang ini (dari bank atau penyedia QRIS). QR akan tampil di layar Kasir saat pelanggan membayar dengan QRIS.</p>' +
+        '<div id="qrisPreview" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:14px;">' +
+          (dr.payload ? '<div style="color:var(--text-muted);font-size:0.85rem;">Memuat QR...</div>' : '<div style="width:100%;padding:22px;border:1.5px dashed var(--border);border-radius:12px;text-align:center;color:var(--text-muted);font-size:0.85rem;">Belum ada QRIS untuk cabang ini.</div>') +
+        '</div>' +
+        (merchant ? '<div style="text-align:center;font-weight:700;margin:-6px 0 14px;">' + escapeHtml(merchant) + '</div>' : '') +
+        (errMsg ? '<div style="background:#fdecec;color:#b42318;border-radius:10px;padding:10px 12px;font-size:0.85rem;margin-bottom:12px;">' + escapeHtml(errMsg) + '</div>' : '') +
+        '<div class="form-group"><label class="form-label">' + (dr.payload ? 'Ganti gambar QRIS' : 'Gambar QRIS') + '</label>' +
+          '<input type="file" accept="image/*" class="form-control" onchange="onQrisImagePicked(this)"></div>' +
+        '<label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0 16px;cursor:pointer;font-size:0.88rem;">' +
+          '<input type="checkbox" id="qrisDynamic"' + (dr.dynamic ? ' checked' : '') + ' onchange="APP_STATE.qrisDraft.dynamic=this.checked" style="margin-top:3px;">' +
+          '<span><b>Nominal otomatis</b><br><span style="color:var(--text-muted);font-size:0.8rem;">Total transaksi langsung terisi saat pelanggan memindai. Matikan bila aplikasi pembayaran pelanggan menolak QR-nya.</span></span></label>' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          ((b && b.qris_payload) ? '<button type="button" class="btn btn-danger" onclick="saveBranchQris(true)">Hapus QRIS</button>' : '<span></span>') +
+          '<div style="display:flex;gap:8px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="button" class="btn btn-primary" onclick="saveBranchQris(false)"' + (dr.payload ? '' : ' disabled') + '>Simpan QRIS</button>' +
+          '</div>' +
+        '</div>'
+      );
+      if (dr.payload) {
+        loadQrisLib('encode').then(function() {
+          var box = document.getElementById('qrisPreview');
+          if (box) box.innerHTML = qrisSvg(dr.payload, 220);
+        }).catch(function(e) { var box = document.getElementById('qrisPreview'); if (box) box.textContent = e.message; });
+      }
+    }
+    function onQrisImagePicked(input) {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      showLoading('Membaca QRIS...');
+      loadQrisLib('decode').then(function() {
+        return new Promise(function(resolve, reject) {
+          var img = new Image();
+          img.onload = function() {
+            var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+            var cv = document.createElement('canvas');
+            cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+            var cx = cv.getContext('2d');
+            cx.drawImage(img, 0, 0, cv.width, cv.height);
+            var data = cx.getImageData(0, 0, cv.width, cv.height);
+            var res = jsQR(data.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
+            URL.revokeObjectURL(img.src);
+            res ? resolve(res.data) : reject(new Error('QR tidak terbaca dari gambar ini. Gunakan foto/screenshot yang lebih jelas dan tidak terpotong.'));
+          };
+          img.onerror = function() { reject(new Error('File bukan gambar yang dapat dibaca.')); };
+          img.src = URL.createObjectURL(file);
+        });
+      }).then(function(text) {
+        hideLoading();
+        text = String(text || '').trim();
+        var err = qrisValidate(text);
+        if (err) { renderBranchQrisModal(err); return; }
+        APP_STATE.qrisDraft.payload = text;
+        renderBranchQrisModal();
+      }).catch(function(e) { hideLoading(); renderBranchQrisModal(e.message); });
+    }
+    function saveBranchQris(remove) {
+      var dr = APP_STATE.qrisDraft;
+      if (remove) {
+        Swal.fire({ icon: 'warning', title: 'Hapus QRIS cabang ini?', showCancelButton: true, confirmButtonText: 'Hapus', cancelButtonText: 'Batal', confirmButtonColor: '#DC2626' })
+          .then(function(r) { if (r.isConfirmed) doSaveBranchQris(dr.branchId, '', true); });
+        return;
+      }
+      doSaveBranchQris(dr.branchId, dr.payload, dr.dynamic);
+    }
+    function doSaveBranchQris(branchId, payload, dynamic) {
+      showLoading('Menyimpan QRIS...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); closeModal(); showToast('success', r.message); refreshAllData(); })
+        .withFailureHandler(handleServerError)
+        .saveBranchQris(APP_STATE.authToken, branchId, payload, dynamic);
+    }
+
+    /* --- Tampilkan QRIS di Kasir --- */
+    function showPosQris(branchId, amount, onPaid) {
+      var b = branchQris(branchId);
+      var payload = b.qris_dynamic !== false ? qrisWithAmount(b.qris_payload, amount) : b.qris_payload;
+      var merchant = qrisField(b.qris_payload, '59');
+      APP_STATE.qrisOnPaid = onPaid;
+      openModal(
+        '<div style="text-align:center;">' +
+          '<div style="font-size:0.78rem;font-weight:700;letter-spacing:.05em;color:var(--text-muted);text-transform:uppercase;">Bayar dengan QRIS</div>' +
+          '<div style="font-size:1.6rem;font-weight:800;color:var(--primary);margin:2px 0 10px;">' + formatRupiah(amount) + '</div>' +
+          '<div id="posQrisBox" style="display:flex;justify-content:center;margin-bottom:8px;"><div style="padding:60px 0;color:var(--text-muted);">Memuat QR...</div></div>' +
+          '<div style="font-weight:700;">' + escapeHtml(merchant || b.name) + '</div>' +
+          '<div style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">' + escapeHtml(b.name) + '</div>' +
+          '<div style="background:#FFF7E6;border:1px solid #F3D98F;color:#8A5A12;border-radius:10px;padding:10px 12px;font-size:0.82rem;text-align:left;margin-bottom:14px;">' +
+            (b.qris_dynamic !== false
+              ? 'Nominal sudah terisi otomatis. Jika aplikasi pelanggan meminta nominal, minta pelanggan mengisi <b>' + formatRupiah(amount) + '</b>.'
+              : 'Minta pelanggan mengisi nominal <b>' + formatRupiah(amount) + '</b>.') +
+            ' Tekan <b>Pembayaran Diterima</b> setelah dana benar-benar masuk (cek notifikasi/mutasi).' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;">' +
+            '<button type="button" class="btn btn-secondary" style="flex:1;" onclick="closeModal()">Batal</button>' +
+            '<button type="button" class="btn btn-primary" style="flex:2;" onclick="confirmPosQrisPaid()"><i data-lucide="check-circle" style="width:18px;height:18px;"></i> Pembayaran Diterima</button>' +
+          '</div>' +
+        '</div>'
+      );
+      loadQrisLib('encode').then(function() {
+        var box = document.getElementById('posQrisBox');
+        if (box) box.innerHTML = qrisSvg(payload, 280);
+      }).catch(function(e) { var box = document.getElementById('posQrisBox'); if (box) box.innerHTML = '<div style="padding:30px 0;color:#b42318;">' + escapeHtml(e.message) + '</div>'; });
+    }
+    function confirmPosQrisPaid() {
+      var fn = APP_STATE.qrisOnPaid;
+      APP_STATE.qrisOnPaid = null;
+      closeModal();
+      if (fn) fn();
+    }
+
+    function renderBranchesPage() {
+      var branches = APP_STATE.data.branches || [];
+      var rows = branches.map(function(b) {
+        var statusBadge = b.is_active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-red">Nonaktif</span>';
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(b.id) + '</strong></td>' +
+          '<td>' + escapeHtml(b.name) + '</td>' +
+          '<td>' + escapeHtml(b.address) + '</td>' +
+          '<td>' + escapeHtml(b.phone) + '</td>' +
+          '<td>' + statusBadge + '</td>' +
+          '<td>' + (b.qris_payload ? '<span class="badge badge-green">Terpasang</span>' : '<span class="badge badge-gray">Belum</span>') + '</td>' +
+          '<td style="text-align:right;white-space:nowrap;">' +
+            '<button type="button" class="btn btn-soft btn-sm" style="margin-right:6px;" onclick="openBranchQrisModal(\'' + b.id + '\')"><i data-lucide="qr-code" style="width:14px;height:14px;"></i> QRIS</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="openBranchModal(\'' + b.id + '\')">Edit</button>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      if (!rows) {
+        rows = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada data cabang barbershop.</td></tr>';
+      }
+
+      var html =
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
+          '<div>' +
+            '<h2 style="font-size:1.25rem;font-weight:800;">Manajemen Cabang Barbershop</h2>' +
+            '<p style="font-size:0.85rem;color:var(--text-muted);">Kelola daftar lokasi cabang dan operasional bisnis.</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" onclick="openBranchModal()">' +
+            '<i data-lucide="plus" style="width:16px;height:16px;"></i> Tambah Cabang' +
+          '</button>' +
+        '</div>' +
+        '<div class="card">' +
+          '<div class="table-responsive">' +
+            '<table class="data-table">' +
+              '<thead><tr><th>ID</th><th>Nama Cabang</th><th>Alamat</th><th>Telepon</th><th>Status</th><th>QRIS</th><th style="text-align:right;">Aksi</th></tr></thead>' +
+              '<tbody>' + rows + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function openBranchModal(branchId) {
+      var branch = branchId ? (APP_STATE.data.branches || []).find(function(b) { return b.id === branchId; }) : null;
+      var isEdit = !!branch;
+
+      var content =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:16px;">' + (isEdit ? 'Edit Cabang' : 'Tambah Cabang Baru') + '</h3>' +
+        '<form onsubmit="submitBranchForm(event, \'' + (branchId || '') + '\')">' +
+          '<div class="form-group" style="margin-bottom:12px;">' +
+            '<label class="form-label">Nama Cabang</label>' +
+            '<input type="text" id="branchNameInput" class="form-control" value="' + (branch ? escapeHtml(branch.name) : '') + '" required>' +
+          '</div>' +
+          '<div class="form-group" style="margin-bottom:12px;">' +
+            '<label class="form-label">Alamat Lengkap</label>' +
+            '<textarea id="branchAddressInput" class="form-control" rows="2" required>' + (branch ? escapeHtml(branch.address) : '') + '</textarea>' +
+          '</div>' +
+          '<div class="form-group" style="margin-bottom:16px;">' +
+            '<label class="form-label">Nomor Telepon</label>' +
+            '<input type="text" id="branchPhoneInput" class="form-control" value="' + (branch ? escapeHtml(branch.phone) : '') + '" required>' +
+          '</div>' +
+          '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Cabang</button>' +
+          '</div>' +
+        '</form>';
+
+      openModal(content);
+    }
+
+    function submitBranchForm(event, branchId) {
+      event.preventDefault();
+      var payload = {
+        id: branchId,
+        name: document.getElementById('branchNameInput').value,
+        address: document.getElementById('branchAddressInput').value,
+        phone: document.getElementById('branchPhoneInput').value
+      };
+
+      showLoading('Menyimpan data cabang...');
+      google.script.run
+        .withSuccessHandler(function(res) {
+          hideLoading();
+          if (res && (res.success || res.ok)) {
+            var msg = (res.message && typeof res.message === 'object') ? (res.message.message || 'Cabang berhasil disimpan.') : (res.message || 'Cabang berhasil disimpan.');
+            showToast('success', String(msg));
+            closeModal();
+            refreshAllData();
+          } else {
+            var errText = res && res.error ? (typeof res.error === 'object' ? (res.error.message || JSON.stringify(res.error)) : res.error) : 'Gagal menyimpan cabang.';
+            showToast('error', String(errText));
+          }
+        })
+        .withFailureHandler(function(err) {
+          hideLoading();
+          var errStr = err && err.message ? err.message : String(err);
+          showToast('error', typeof errStr === 'object' ? JSON.stringify(errStr) : errStr);
+        })
+        .saveBranch(APP_STATE.authToken, payload);
+    }
+
+    /* =========================================================================
+       1. MODUL DASHBOARD
+       ========================================================================= */
+    /* =========================================================================
+       SHIFT KERJA (buka / tutup shift barber)
+       ========================================================================= */
+    APP_STATE.shiftDate = '';
+
+    function getMyStaffRow() {
+      var me = APP_STATE.currentUser || {};
+      return (APP_STATE.data.barbers || []).find(function(b) { return b.user_id && String(b.user_id) === String(me.id); }) || null;
+    }
+    function shiftsOf(barberId) {
+      return (APP_STATE.data.barberShifts || []).filter(function(s) { return s.barber_id === barberId; });
+    }
+    function openShiftOf(barberId) {
+      return shiftsOf(barberId).filter(function(s) { return !s.closed_at; }).pop() || null;
+    }
+    function wibTime(iso) {
+      if (!iso) return '-';
+      try { return new Date(iso).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':'); }
+      catch (e) { return String(iso).slice(11, 16); }
+    }
+    function durText(min) {
+      min = Math.max(0, Math.round(Number(min || 0)));
+      return Math.floor(min / 60) + ' j ' + (min % 60) + ' m';
+    }
+    function liveMinutes(s) {
+      if (s.closed_at) return Number(s.duration_minutes || 0);
+      return Math.max(0, Math.round((Date.now() - new Date(s.opened_at).getTime()) / 60000));
+    }
+    function shortDate(d) {
+      var p = String(d || '').split('-');
+      return p.length === 3 ? Number(p[2]) + ' ' + ID_MONTHS[Number(p[1]) - 1] + ' ' + p[0] : d;
+    }
+    function mapLink(lat, lng, label) {
+      if (lat == null || lng == null || lat === '' || lng === '') return '';
+      return '<a href="https://www.google.com/maps?q=' + Number(lat) + ',' + Number(lng) + '" target="_blank" rel="noopener" class="shift-loc"><i data-lucide="map-pin" style="width:12px;height:12px;"></i> ' + label + '</a>';
+    }
+
+    function getShiftLocation() {
+      return new Promise(function(resolve) {
+        if (!navigator.geolocation) return resolve({});
+        var done = false;
+        var t = setTimeout(function() { if (!done) { done = true; resolve({}); } }, 8000);
+        navigator.geolocation.getCurrentPosition(function(p) {
+          if (done) return; done = true; clearTimeout(t);
+          resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) });
+        }, function() { if (done) return; done = true; clearTimeout(t); resolve({}); },
+        { enableHighAccuracy: true, timeout: 7500, maximumAge: 60000 });
+      });
+    }
+
+    function doShift(action, barberId) {
+      var me = getMyStaffRow();
+      var self = !barberId || (me && me.id === barberId);
+      var bid = self ? '' : barberId;
+      var isOpen = action === 'open';
+      var who = self ? '' : ' &middot; ' + escapeHtml(getBarberName(barberId));
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">' + (isOpen ? 'Buka Shift' : 'Tutup Shift') + who + '</h3>' +
+        '<div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">' +
+          (isOpen
+            ? 'Hitung uang tunai yang ada di laci kas ' + (self ? 'Anda' : 'barber ini') + ' sebelum mulai bekerja (termasuk uang kembalian). Isi 0 jika laci kosong.'
+            : 'Hitung semua uang fisik di laci kas ' + (self ? 'Anda' : 'barber ini') + ', lalu masukkan jumlahnya. Jumlah yang seharusnya baru ditampilkan setelah hitungan disimpan.') +
+        '</div>' +
+        (isOpen ? '' : '<div id="shTipInfo" style="display:none;background:#E8F6EE;border:1px solid #B5E0C7;color:#1F5E3B;border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:12px;font-size:0.84rem;"></div>') +
+        '<form onsubmit="submitShift(event, \'' + action + '\', \'' + bid + '\')">' +
+          '<div class="form-group"><label class="form-label">' + (isOpen ? 'Modal awal laci kas (Rp)' : 'Uang fisik di laci kas (Rp)' + ' &ndash; setelah tip diambil') + '</label>' +
+            '<input type="number" id="shCash" class="form-control" min="0" step="1" inputmode="numeric" required placeholder="Contoh: 200000" oninput="shiftCashPreview(this.value)">' +
+            '<div id="shCashPreview" style="font-size:0.8rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="shNoteIn" class="form-control" maxlength="200"></div>' +
+          (isOpen ? '' : '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Setelah shift ditutup, ' + (self ? 'Anda' : 'barber ini') + ' tidak bisa lagi dicatat melayani sampai buka shift lagi.</div>') +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+          '<button type="submit" class="btn btn-primary">' + (isOpen ? 'Buka Shift' : 'Simpan & Tutup Shift') + '</button></div>' +
+        '</form>';
+      openModal(html);
+      setTimeout(function() { var el = document.getElementById('shCash'); if (el) el.focus(); }, 50);
+      if (!isOpen) {
+        google.script.run
+          .withSuccessHandler(function(t) {
+            var box = document.getElementById('shTipInfo');
+            if (!box || !t || !(Number(t.tips_total) > 0)) return;
+            box.innerHTML = '<b>Ambil dulu uang tip ' + formatRupiah(t.tips_total) + '</b> (' + Number(t.tips_count) + ' transaksi) dari laci untuk ' + (self ? 'Anda' : escapeHtml(getBarberName(barberId))) +
+              '. Jika uang di laci tidak cukup, ambil semuanya; kekurangannya tercatat di laporan untuk dibayar Owner. Setelah itu hitung sisa uang di laci.';
+            box.style.display = 'block';
+          })
+          .withFailureHandler(function() {})
+          .shiftPendingTips(APP_STATE.authToken, bid);
+      }
+    }
+
+    function shiftCashPreview(v) {
+      var el = document.getElementById('shCashPreview');
+      if (el) el.textContent = v === '' ? '' : formatRupiah(v);
+    }
+
+    function submitShift(event, action, barberId) {
+      event.preventDefault();
+      var raw = document.getElementById('shCash').value;
+      var note = document.getElementById('shNoteIn').value;
+      if (raw === '' || isNaN(Number(raw)) || Number(raw) < 0) { showToast('warning', 'Isi jumlah uang di laci kas dengan benar.'); return; }
+      var isOpen = action === 'open';
+      closeModal();
+      showLoading(isOpen ? 'Membuka shift...' : 'Menutup shift...');
+      (!barberId ? getShiftLocation() : Promise.resolve({})).then(function(loc) {
+        var payload = { barber_id: barberId || '', lat: loc.lat, lng: loc.lng, acc: loc.acc, note: note };
+        payload[isOpen ? 'opening_cash' : 'closing_cash'] = Number(raw);
+        google.script.run
+          .withSuccessHandler(function(r) {
+            showToast('success', r.message);
+            APP_STATE.payrollCache = null;
+            refreshAllData(false);
+            if (!isOpen && r.id) openShiftReport(r.id, true);
+          })
+          .withFailureHandler(handleServerError)
+          [isOpen ? 'shiftOpen' : 'shiftClose'](APP_STATE.authToken, payload);
+      });
+    }
+
+    /* ---------- Laporan tutup shift ---------- */
+    APP_STATE.shiftReport = null;
+
+    function openShiftReport(id, quiet) {
+      if (!quiet) showLoading('Memuat laporan shift...');
+      google.script.run
+        .withSuccessHandler(function(r) { if (!quiet) hideLoading(); APP_STATE.shiftReport = r; openModal(shiftReportHtml(r)); })
+        .withFailureHandler(handleServerError)
+        .shiftReport(APP_STATE.authToken, id);
+    }
+
+    function shiftDiffLabel(d) {
+      d = Number(d || 0);
+      if (d === 0) return 'Pas';
+      return (d > 0 ? 'Lebih ' : 'Kurang ') + formatRupiah(Math.abs(d));
+    }
+
+    function shiftReportHtml(r) {
+      var line = function(a, b, strong) { return '<div class="pr-line' + (strong ? ' strong' : '') + '"><span>' + a + '</span><b>' + b + '</b></div>'; };
+      var hr = '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">';
+      var list = function(arr) {
+        return (arr || []).map(function(x) { return line(escapeHtml(x.name) + ' &times;' + Number(x.qty || 0), formatRupiah(x.amount)); }).join('');
+      };
+      var closed = !!r.closed_at;
+      var counted = r.closing_cash !== null && r.closing_cash !== undefined;
+      var diff = Number(r.cash_diff || 0);
+      var diffColor = diff === 0 ? 'var(--success, #1F9D55)' : 'var(--danger)';
+      var html =
+        '<div id="shiftReportBox">' +
+          '<div style="text-align:center;margin-bottom:12px;"><div style="font-weight:800;font-size:1.05rem;">' + escapeHtml(r.shop_name || 'BarberSync') + '</div>' +
+          '<div style="font-size:0.8rem;color:var(--text-muted);">Laporan ' + (closed ? 'Tutup' : 'Sementara') + ' Shift &middot; ' + escapeHtml(shortDate(r.shift_date)) + '</div></div>' +
+          line('Nama', escapeHtml(r.barber_name || '-')) +
+          (r.branch_id ? line('Cabang', escapeHtml(getBranchName(r.branch_id))) : '') +
+          line('Jam kerja', wibTime(r.opened_at) + ' &ndash; ' + (closed ? wibTime(r.closed_at) : 'bertugas') + ' (' + durText(r.duration_minutes) + ')') +
+          hr +
+          line('Jumlah transaksi', Number(r.trx_count || 0)) +
+          (r.by_method || []).map(function(m) { return line(escapeHtml(m.method) + ' (' + m.count + ')', formatRupiah(m.amount)); }).join('') +
+          line('Total pendapatan', formatRupiah(r.total), true) +
+          (Number(r.tips_total) > 0 ? line('Tip diterima (' + Number(r.tips_count) + ')', formatRupiah(r.tips_total)) : '') +
+          line('Komisi', formatRupiah(r.commission)) +
+          ((r.services || []).length ? hr + '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LAYANAN</div>' + list(r.services) : '') +
+          ((r.products || []).length ? hr + '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">PRODUK</div>' + list(r.products) : '') +
+          hr +
+          '<div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LACI KAS (TUNAI)</div>' +
+          line('Modal awal', r.opening_cash === null || r.opening_cash === undefined ? '-' : formatRupiah(r.opening_cash)) +
+          line('Penjualan tunai', formatRupiah(r.cash_sales)) +
+          (Number(r.tips_cash) > 0 ? line('Tip tunai masuk laci', formatRupiah(r.tips_cash)) : '') +
+          (Number(r.tips_total) > 0 ? line('Tip diambil barber', '-' + formatRupiah(r.tips_total)) : '') +
+          line('Seharusnya di laci', formatRupiah(r.expected_cash), true) +
+          (Number(r.tips_unpaid) > 0 ? '<div class="pr-line strong" style="color:#B7791F;"><span>Tip belum terbayar (uang laci kurang)</span><b>' + formatRupiah(r.tips_unpaid) + '</b></div>' +
+            '<div style="font-size:0.74rem;color:var(--text-muted);">Bayarkan kekurangan tip ini dari kas toko.</div>' : '') +
+          (counted
+            ? line('Uang fisik dihitung', formatRupiah(r.closing_cash), true) +
+              '<div class="pr-line strong" style="color:' + diffColor + ';"><span>Selisih</span><b>' + shiftDiffLabel(diff) + '</b></div>'
+            : '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">' + (closed ? 'Uang fisik tidak dihitung (shift ditutup otomatis/dikoreksi).' : 'Shift masih berjalan.') + '</div>') +
+          (r.close_note ? '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:6px;">Catatan: ' + escapeHtml(r.close_note) + '</div>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-secondary" onclick="closeModal()">Tutup</button>' +
+          '<a class="btn btn-soft" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shiftReportText(r)) + '">Kirim WhatsApp</a>' +
+          '<button type="button" class="btn btn-primary" onclick="printShiftReport()">Cetak</button>' +
+        '</div>';
+      return html;
+    }
+
+    function shiftReportText(r) {
+      var L = function(a, b) { return a + ': ' + b; };
+      var t = ['*LAPORAN ' + (r.closed_at ? 'TUTUP' : 'SEMENTARA') + ' SHIFT - ' + (r.shop_name || 'BarberSync') + '*',
+        L('Tanggal', shortDate(r.shift_date)), L('Nama', r.barber_name || '-'),
+        L('Jam', wibTime(r.opened_at) + ' - ' + (r.closed_at ? wibTime(r.closed_at) : 'bertugas') + ' (' + durText(r.duration_minutes) + ')'), '',
+        L('Transaksi', Number(r.trx_count || 0))];
+      (r.by_method || []).forEach(function(m) { t.push(L(m.method + ' (' + m.count + ')', formatRupiah(m.amount))); });
+      t.push(L('*Total pendapatan*', formatRupiah(r.total)), L('Komisi', formatRupiah(r.commission)));
+      if (Number(r.tips_total) > 0) t.push(L('Tip diterima', formatRupiah(r.tips_total)));
+      t.push('', '*Laci kas (tunai)*',
+        L('Modal awal', r.opening_cash == null ? '-' : formatRupiah(r.opening_cash)), L('Penjualan tunai', formatRupiah(r.cash_sales)));
+      if (Number(r.tips_cash) > 0) t.push(L('Tip tunai masuk laci', formatRupiah(r.tips_cash)));
+      if (Number(r.tips_total) > 0) t.push(L('Tip diambil barber', '-' + formatRupiah(r.tips_total)));
+      t.push(L('Seharusnya', formatRupiah(r.expected_cash)));
+      if (Number(r.tips_unpaid) > 0) t.push(L('*Tip belum terbayar (laci kurang)*', formatRupiah(r.tips_unpaid)));
+      if (r.closing_cash != null) t.push(L('Dihitung', formatRupiah(r.closing_cash)), L('*Selisih*', shiftDiffLabel(r.cash_diff)));
+      if (r.close_note) t.push('Catatan: ' + r.close_note);
+      return t.join('\n');
+    }
+
+    function printShiftReport() {
+      var box = document.getElementById('shiftReportBox');
+      if (!box) return;
+      var w = window.open('', '_blank');
+      if (!w) { showToast('warning', 'Pop-up diblokir browser. Izinkan pop-up untuk mencetak.'); return; }
+      w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Laporan Shift</title><style>' +
+        'body{font-family:Arial,sans-serif;max-width:420px;margin:24px auto;color:#111;font-size:14px}' +
+        '.pr-line{display:flex;justify-content:space-between;gap:12px;padding:4px 0}.pr-line.strong{font-weight:700;font-size:15px}' +
+        'hr{border:none;border-top:1px dashed #999}</style></head><body>' + box.innerHTML +
+        '<script>window.onload=function(){window.print();}<\/script></body></html>');
+      w.document.close();
+    }
+
+    function myShiftCardHtml(compact) {
+      var me = getMyStaffRow();
+      if (!me) return '';
+      var open = openShiftOf(me.id);
+      var today = APP_STATE.data.serverDate || '';
+      var todays = shiftsOf(me.id).filter(function(s) { return String(s.shift_date) === today; });
+      var todayMin = todays.reduce(function(a, s) { return a + liveMinutes(s); }, 0);
+      var sch = staffScheduleOn(me, today);
+      var multiBranch = getActiveBranches().length > 1;
+      var schLine = !sch ? '' : '<div class="shift-sched">' +
+        '<span><i data-lucide="calendar-clock"></i>' + (sch.working ? 'Jadwal hari ini ' + escapeHtml(sch.start) + ' &ndash; ' + escapeHtml(sch.end) : escapeHtml(sch.off || 'Libur') + ' hari ini') + '</span>' +
+        (sch.working && multiBranch ? '<span><i data-lucide="map-pin"></i>' + escapeHtml(sch.branch ? getBranchName(sch.branch) : 'Semua cabang') + '</span>' : '') +
+        (todays.length && shiftLateMin(todays[0], sch) ? '<span class="late"><i data-lucide="alert-circle"></i>Terlambat ' + lateText(shiftLateMin(todays[0], sch)) + '</span>' : '') +
+      '</div>';
+      var mismatch = open && multiBranch && sch && sch.working && sch.branch && open.branch_id && open.branch_id !== sch.branch
+        ? '<div class="shift-mismatch"><i data-lucide="alert-triangle" style="width:15px;height:15px;flex-shrink:0;margin-top:1px;"></i><span>Shift ini dibuka di <b>' + escapeHtml(getBranchName(open.branch_id)) +
+          '</b>, sedangkan jadwal hari ini di <b>' + escapeHtml(getBranchName(sch.branch)) + '</b>. Tutup shift lalu buka lagi agar tercatat di cabang sesuai jadwal.</span></div>'
+        : '';
+      if (open) {
+        return '<div class="shift-card on">' +
+          '<div class="shift-ic"><i data-lucide="clock"></i></div>' +
+          '<div class="shift-tx"><b>Sedang bertugas</b><span>Buka shift ' + wibTime(open.opened_at) + ' WIB &middot; ' + durText(liveMinutes(open)) + (open.opening_cash != null ? ' &middot; modal ' + formatRupiah(open.opening_cash) : '') + '</span></div>' +
+          '<button type="button" class="btn btn-sm shift-btn-close" onclick="doShift(\'close\')"><i data-lucide="log-out" style="width:14px;height:14px;"></i> Tutup Shift</button>' +
+        '</div>' + schLine + mismatch;
+      }
+      return '<div class="shift-card' + (todays.length ? ' done' : ' off') + '">' +
+        '<div class="shift-ic"><i data-lucide="' + (todays.length ? 'check-circle' : 'alarm-clock') + '"></i></div>' +
+        '<div class="shift-tx"><b>' + (todays.length ? 'Shift hari ini selesai' : 'Belum buka shift') + '</b><span>' +
+          (todays.length ? 'Total ' + durText(todayMin) + ' hari ini' : 'Wajib buka shift & isi modal laci kas sebelum melayani') + '</span></div>' +
+        '<button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')"><i data-lucide="log-in" style="width:14px;height:14px;"></i> Buka Shift</button>' +
+      '</div>' + schLine;
+    }
+
+    function setShiftDate(v) { APP_STATE.shiftDate = v || ''; renderActivePage(); }
+
+    // Jadwal staf pada tanggal (YYYY-MM-DD): slot khusus > jadwal mingguan > jam buka toko.
+    // null = tidak memakai jadwal (kasir).
+    function staffScheduleOn(b, dateStr) {
+      if (!b || (b.staff_role || 'barber') === 'cashier') return null;
+      var D = APP_STATE.data, st = D.settings || {};
+      var day = String(dateStr).slice(0, 10);
+      var res = { working: true, start: st.booking_open_time || '09:00', end: st.booking_close_time || '21:00', branch: barberBranchOn(b.id, day), off: '' };
+      var slot = (D.barberSlotDays || []).find(function(x) { return x.barber_id === b.id && String(x.slot_date).slice(0, 10) === day; });
+      var wd = new Date(day + 'T00:00:00Z').getUTCDay();
+      var sc = (D.barberSchedules || []).find(function(x) { return x.barber_id === b.id && Number(x.weekday) === wd; });
+      if (slot) { res.start = slot.start_time; res.end = slot.end_time; }
+      else if (sc) { res.working = !!sc.is_working; res.start = sc.start_time; res.end = sc.end_time; if (!sc.is_working) res.off = 'Libur mingguan'; }
+      var to = (D.barberTimeOff || []).find(function(t) { return t.barber_id === b.id && String(t.off_date).slice(0, 10) === day && (!t.start_time || !t.end_time); });
+      if (to) { res.working = false; res.off = to.reason ? 'Libur: ' + to.reason : 'Libur'; }
+      return res;
+    }
+    function hmToMin(t) { var m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+    // keterlambatan buka shift pertama dibanding jam mulai jadwal (toleransi 10 menit)
+    function shiftLateMin(firstShift, sch) {
+      if (!firstShift || !sch || !sch.working) return 0;
+      var a = hmToMin(wibTime(firstShift.opened_at)), b = hmToMin(sch.start);
+      if (a == null || b == null) return 0;
+      return a - b > 10 ? a - b : 0;
+    }
+    function lateText(m) { return m >= 60 ? Math.floor(m / 60) + ' j ' + (m % 60) + ' mnt' : m + ' mnt'; }
+
+    function shiftRowHtml(s, canManage) {
+      var me = APP_STATE.currentUser || {};
+      var flags = (s.forgot_close ? '<span class="badge badge-red">Lupa tutup</span>' : '') + (s.edited ? '<span class="badge badge-gray">Dikoreksi</span>' : '');
+      var locs = mapLink(s.open_lat, s.open_lng, 'Lokasi buka') + mapLink(s.close_lat, s.close_lng, 'Lokasi tutup');
+      var cash = '';
+      if (s.opening_cash != null) cash += '<span class="badge badge-gray">Modal ' + formatRupiah(s.opening_cash) + '</span>';
+      if (s.closing_cash != null) {
+        var d = Number(s.cash_diff || 0);
+        cash += '<span class="badge badge-gray">Laci ' + formatRupiah(s.closing_cash) + '</span>' +
+          '<span class="badge ' + (d === 0 ? 'badge-green' : 'badge-red') + '">' + shiftDiffLabel(d) + '</span>';
+      }
+      var canReport = s.closed_at || canManage;
+      return '<div class="shift-row">' +
+        '<div class="shift-times"><b>' + wibTime(s.opened_at) + ' &ndash; ' + (s.closed_at ? wibTime(s.closed_at) : '<span style="color:var(--primary);">bertugas</span>') + '</b>' +
+          '<span>' + durText(liveMinutes(s)) + (liveMinutes(s) >= 480 ? ' &middot; ≥ 8 jam' : '') + '</span></div>' +
+        '<div class="shift-meta">' + flags + cash + locs + '</div>' +
+        '<div class="shift-acts">' +
+          (canReport ? '<button type="button" class="btn btn-soft btn-sm" onclick="openShiftReport(\'' + s.id + '\')">Laporan</button>' : '') +
+        (canManage ? 
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="openShiftEdit(\'' + s.id + '\')">Koreksi</button>' +
+          (me.role === 'owner' ? '<button type="button" class="btn btn-danger btn-sm" style="width:32px;padding:0;" onclick="deleteShift(\'' + s.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' : '') : '') +
+        '</div>' +
+      '</div>';
+    }
+
+    function renderShiftsPage() {
+      var me = APP_STATE.currentUser || {};
+      var canManage = me.role === 'owner' || me.role === 'manager';
+      var today = APP_STATE.data.serverDate || '';
+      var day = APP_STATE.shiftDate || today;
+      var html = '';
+
+      var mine = myShiftCardHtml();
+      if (mine) html += '<div class="sec-head"><h3>Shift Saya</h3></div>' + mine;
+
+      if (canManage) {
+        var f = activeBranchFilter();
+        // cabang tiap staf pada hari itu: cabang shift-nya, atau cabang di jadwal kerja hari itu
+        var dayBranch = function(b) {
+          var sh = shiftsOf(b.id).filter(function(s) { return String(s.shift_date) === day && s.branch_id; }).pop();
+          return sh ? sh.branch_id : barberBranchOn(b.id, day);
+        };
+        var staff = (APP_STATE.data.barbers || []).filter(function(b) { var br = dayBranch(b); return !f || !br || br === f; });
+        var onDuty = 0, done = 0, absent = 0, offCnt = 0;
+        var multiBranch = getActiveBranches().length > 1;
+        var cards = staff.map(function(b) {
+          var ss = shiftsOf(b.id).filter(function(s) { return String(s.shift_date) === day; });
+          var open = ss.filter(function(s) { return !s.closed_at; }).pop();
+          var total = ss.reduce(function(a, s) { return a + liveMinutes(s); }, 0);
+          var sch = staffScheduleOn(b, day);
+          var isOff = !ss.length && sch && !sch.working;
+          var st, rank;
+          if (open) { st = '<span class="badge badge-green">Bertugas</span>'; onDuty++; rank = 0; }
+          else if (ss.length) { st = '<span class="badge badge-blue">Sudah pulang</span>'; done++; rank = 2; }
+          else if (isOff) { st = '<span class="badge badge-gray">Libur</span>'; offCnt++; rank = 3; }
+          else { st = '<span class="badge badge-amber">' + (day === today ? 'Belum datang' : 'Tidak masuk') + '</span>'; absent++; rank = 1; }
+          var late = shiftLateMin(ss[0], sch);
+          var info = [];
+          if (sch) info.push('<span><i data-lucide="calendar-clock"></i>' + (sch.working ? escapeHtml(sch.start) + ' &ndash; ' + escapeHtml(sch.end) : escapeHtml(sch.off || 'Libur')) + '</span>');
+          else info.push('<span><i data-lucide="user"></i>Kasir</span>');
+          if (multiBranch) info.push('<span><i data-lucide="map-pin"></i>' + escapeHtml(dayBranch(b) ? getBranchName(dayBranch(b)) : 'Semua cabang') + '</span>');
+          if (ss.length) info.push('<span><i data-lucide="timer"></i>' + durText(total) + '</span>');
+          if (late) info.push('<span class="late"><i data-lucide="alert-circle"></i>Terlambat ' + lateText(late) + '</span>');
+          var btn = day !== today ? '' : (open
+            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="doShift(\'close\', \'' + b.id + '\')">Tutup shift</button>'
+            : '<button type="button" class="btn btn-soft btn-sm" onclick="doShift(\'open\', \'' + b.id + '\')">Buka shift</button>');
+          return { rank: rank, name: String(b.name || ''), html: '<div class="card shift-staff' + (isOff ? ' is-off' : '') + '">' +
+            '<div class="shift-staff-top"><span class="cs-av">' + escapeHtml(String(b.name || '?').charAt(0).toUpperCase()) + '</span>' +
+              '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(b.name) + '</div>' +
+              '<div class="shift-info">' + info.join('') + '</div></div>' +
+              st + '</div>' +
+            (ss.length ? ss.map(function(s) { return shiftRowHtml(s, true); }).join('') : '') +
+            (btn ? '<div class="shift-acts" style="margin-top:8px;">' + btn + '</div>' : '') +
+          '</div>' };
+        });
+        // urutan: bertugas, belum datang, sudah pulang, libur
+        cards.sort(function(a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
+        var rows = cards.map(function(c) { return c.html; }).join('');
+
+        html +=
+          '<div class="card" style="margin:16px 0;">' +
+            '<div class="pr-head"><div><div class="pr-eyebrow">Papan shift</div><div class="pr-month">' + escapeHtml(shortDate(day)) + (day === today ? ' (hari ini)' : '') + '</div></div>' +
+              '<input type="date" class="form-control" style="width:auto;min-height:42px;" value="' + day + '" max="' + today + '" onchange="setShiftDate(this.value)"></div>' +
+            '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Semua staf wajib buka shift (dengan modal laci kas) sebelum melayani atau menerima pembayaran, dan tutup shift (hitung uang laci) saat pulang.</div>' +
+          '</div>' +
+          '<div class="kpi-grid shift-kpi">' +
+            '<div class="card kpi-card dark"><div class="kpi-label">Bertugas</div><div class="kpi-val">' + onDuty + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">' + (day === today ? 'Belum datang' : 'Tidak masuk') + '</div><div class="kpi-val">' + absent + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">Sudah pulang</div><div class="kpi-val">' + done + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">Libur</div><div class="kpi-val">' + offCnt + '</div></div>' +
+          '</div>' +
+          '<div class="pr-grid">' + (rows || '<div class="card">Belum ada data staf.</div>') + '</div>';
+      }
+
+      var myRow = getMyStaffRow();
+      if (myRow && !canManage) {
+        var month = today.slice(0, 7);
+        var mineList = shiftsOf(myRow.id).filter(function(s) { return String(s.shift_date).slice(0, 7) === month; }).slice().reverse();
+        var perDay = {};
+        mineList.forEach(function(s) { perDay[s.shift_date] = (perDay[s.shift_date] || 0) + liveMinutes(s); });
+        var days = Object.keys(perDay).length, full = Object.keys(perDay).filter(function(k) { return perDay[k] >= 480; }).length;
+        var mins = Object.keys(perDay).reduce(function(a, k) { return a + perDay[k]; }, 0);
+        html += '<div class="kpi-grid shift-kpi3" style="margin-top:16px;">' +
+            '<div class="card kpi-card dark"><div class="kpi-label">Hari kerja ' + escapeHtml(payrollMonthLabel(month)) + '</div><div class="kpi-val">' + days + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">Hari ≥ 8 jam</div><div class="kpi-val">' + full + '</div></div>' +
+            '<div class="card kpi-card"><div class="kpi-label">Total jam</div><div class="kpi-val">' + durText(mins) + '</div></div>' +
+          '</div>' +
+          '<div class="card" style="padding:8px 16px;"><h3 style="font-size:1rem;font-weight:800;margin:8px 0;">Riwayat Shift Bulan Ini</h3>' +
+          (mineList.length ? mineList.map(function(s) { return '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:8px;">' + escapeHtml(shortDate(s.shift_date)) + '</div>' + shiftRowHtml(s, false); }).join('')
+            : '<div style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada shift bulan ini.</div>') +
+          '</div>';
+      }
+
+      if (!html) html = '<div class="card">Akun Anda belum terhubung ke data barber/staf. Hubungi Owner.</div>';
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function openShiftEdit(id) {
+      var s = (APP_STATE.data.barberShifts || []).find(function(x) { return x.id === id; });
+      if (!s) return;
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Koreksi Jam Shift</h3>' +
+        '<div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(getBarberName(s.barber_id)) + ' &middot; ' + escapeHtml(shortDate(s.shift_date)) + '</div>' +
+        '<form onsubmit="submitShiftEdit(event, \'' + s.id + '\')">' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Jam buka</label><input type="time" id="shOpen" class="form-control" value="' + wibTime(s.opened_at) + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Jam tutup</label><input type="time" id="shClose" class="form-control" value="' + (s.closed_at && !s.forgot_close ? wibTime(s.closed_at) : '') + '"></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Alasan koreksi</label><input type="text" id="shNote" class="form-control" maxlength="200" placeholder="Contoh: lupa tutup shift, pulang 21:00"></div>' +
+          '<div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:12px;">Kosongkan jam tutup jika barber masih bertugas.</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitShiftEdit(event, id) {
+      event.preventDefault();
+      var payload = { id: id, open_time: document.getElementById('shOpen').value, close_time: document.getElementById('shClose').value, note: document.getElementById('shNote').value };
+      closeModal();
+      showLoading('Menyimpan koreksi...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); APP_STATE.payrollCache = null; refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .shiftUpdate(APP_STATE.authToken, payload);
+    }
+
+    function deleteShift(id) {
+      var go = function() {
+        showLoading('Menghapus...');
+        google.script.run
+          .withSuccessHandler(function(r) { showToast('success', r.message); APP_STATE.payrollCache = null; refreshAllData(false); })
+          .withFailureHandler(handleServerError)
+          .shiftDelete(APP_STATE.authToken, id);
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Hapus data shift?', icon: 'warning', showCancelButton: true, confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal' })
+          .then(function(x) { if (x && x.isConfirmed) go(); });
+      } else if (confirm('Hapus data shift?')) go();
+    }
+
+    function payrollShiftHtml(r) {
+      var month = r.month, cur = (APP_STATE.data.serverDate || '').slice(0, 7);
+      var p = month.split('-');
+      var dim = new Date(Number(p[0]), Number(p[1]), 0).getDate();
+      var elapsed = month === cur ? Number((APP_STATE.data.serverDate || '').slice(8, 10)) : (month < cur ? dim : 0);
+      var multi = Number(r.branch_count || 1) > 1;
+      var off = Math.max(0, elapsed - Number((multi ? r.shift_days_all : r.shift_days) || 0));
+      return '<div class="pr-shift">' +
+        '<i data-lucide="clock" style="width:14px;height:14px;"></i>' +
+        '<span><b>' + Number(r.shift_days || 0) + '</b> hari kerja' + (multi ? ' di cabang ini (total ' + Number(r.shift_days_all || 0) + ' hari semua cabang)' : '') + ' &middot; <b>' + Number(r.shift_full_days || 0) + '</b> hari ≥ 8 jam &middot; ' + durText(r.shift_minutes) +
+        ' &middot; tidak masuk <b' + (off > 4 ? ' style="color:var(--danger);"' : '') + '>' + off + '</b> dari ' + elapsed + ' hari' +
+        (Number(r.shift_forgot) > 0 ? ' &middot; <span style="color:var(--danger);">' + r.shift_forgot + 'x lupa tutup</span>' : '') + '</span></div>';
+    }
+
+    /* =========================================================================
+       FILTER CABANG (laporan, transaksi, komisi/gaji, pengeluaran)
+       ========================================================================= */
+    function getActiveBranches() {
+      return (APP_STATE.data.branches || []).filter(function(b) { return b.is_active !== false; });
+    }
+    function getBranchName(id) {
+      if (!id) return 'Pusat / Umum';
+      var b = (APP_STATE.data.branches || []).find(function(x) { return x.id === id; });
+      return b ? b.name : 'Cabang dihapus';
+    }
+    // cabang tempat bertugas hari ini (shift terbuka -> jadwal hari ini -> cabang utama)
+    function getMyBranchId() {
+      return (APP_STATE.currentUser && APP_STATE.currentUser.branchId) || '';
+    }
+    // cabang utama staf (untuk gaji & bon)
+    function getHomeBranchId() {
+      var u = APP_STATE.currentUser;
+      if (!u) return '';
+      return (u.homeBranchId !== undefined ? u.homeBranchId : u.branchId) || '';
+    }
+    function homeBranchFilter() {
+      return getHomeBranchId() || APP_STATE.branchFilter || '';
+    }
+    // perbarui cabang tugas dari server; true bila berubah
+    function syncMyBranch(r) {
+      var u = APP_STATE.currentUser;
+      if (!u || !r || r.myBranchId === undefined) return false;
+      if (r.homeBranchId !== undefined) u.homeBranchId = r.homeBranchId || '';
+      var next = r.myBranchId || '';
+      if ((u.branchId || '') === next) return false;
+      u.branchId = next;
+      return true;
+    }
+    function activeBranchFilter() {
+      return getMyBranchId() || APP_STATE.branchFilter || '';
+    }
+    function inBranch(row) {
+      if (APP_STATE.currentUser && APP_STATE.currentUser.role === 'barber') return true;
+      var f = activeBranchFilter();
+      return !f || (row && row.branch_id === f);
+    }
+    // booking/antrean: tampil di cabang tempat barber bertugas pada tanggal itu;
+    // booking tanpa cabang tampil di semua cabang; barber selalu melihat booking miliknya.
+    function aptInBranch(a) {
+      var f = activeBranchFilter();
+      if (!f || !a.branch_id || a.branch_id === f) return true;
+      var mine = getMyStaffRow();
+      return !!mine && String(a.barber_id) === String(mine.id);
+    }
+    function aptBranchHtml(a) {
+      if (getActiveBranches().length < 2 || !a.branch_id) return '';
+      return '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;"><i data-lucide="map-pin" style="width:11px;height:11px;vertical-align:-1px;"></i> ' + escapeHtml(getBranchName(a.branch_id)) + '</div>';
+    }
+    // cabang tempat barber bertugas pada tanggal (YYYY-MM-DD) menurut jadwal mingguan
+    function barberBranchOn(barberId, dateStr) {
+      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === barberId; });
+      var wd = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z').getUTCDay();
+      var s = (APP_STATE.data.barberSchedules || []).find(function(x) { return x.barber_id === barberId && Number(x.weekday) === wd; });
+      return (s && s.branch_id) || (b && b.branch_id) || '';
+    }
+    function setBranchFilter(v) {
+      APP_STATE.branchFilter = v || '';
+      renderActivePage();
+    }
+    function branchOptionsHtml(selected, withAll, allLabel) {
+      var h = withAll ? '<option value="">' + escapeHtml(allLabel || 'Semua Cabang') + '</option>' : '';
+      getActiveBranches().forEach(function(b) {
+        h += '<option value="' + b.id + '"' + (b.id === selected ? ' selected' : '') + '>' + escapeHtml(b.name) + '</option>';
+      });
+      return h;
+    }
+    function branchBarHtml() {
+      var mine = getMyBranchId();
+      var list = getActiveBranches();
+      if (mine) {
+        var home = getHomeBranchId();
+        var away = home && home !== mine;
+        return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:0.85rem;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> ' +
+          (away ? 'Bertugas hari ini di' : 'Cabang Anda:') + ' <strong>' + escapeHtml(getBranchName(mine)) + '</strong>' +
+          (away ? '<span style="font-size:0.75rem;color:var(--text-muted);">(cabang utama: ' + escapeHtml(getBranchName(home)) + ')</span>' : '') +
+        '</div>';
+      }
+      if (!list.length) return '';
+      if (APP_STATE.currentUser && APP_STATE.currentUser.role !== 'owner') {
+        return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:0.85rem;color:var(--danger);"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> Akun Anda belum ditugaskan ke cabang. Hubungi Owner untuk mengatur penugasan cabang.</div>';
+      }
+      return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;">' +
+        '<span style="display:flex;align-items:center;gap:6px;font-size:0.85rem;font-weight:700;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> Cabang</span>' +
+        '<select class="form-control" style="width:auto;min-width:200px;min-height:36px;" onchange="setBranchFilter(this.value)">' + branchOptionsHtml(APP_STATE.branchFilter, true) + '</select>' +
+        '<span style="font-size:0.78rem;color:var(--text-muted);">' + (APP_STATE.branchFilter ? 'Data difilter untuk cabang ini.' : 'Menampilkan gabungan semua cabang.') + '</span>' +
+      '</div>';
+    }
+    function withBranchBar(fn) {
+      return function() {
+        fn.apply(this, arguments);
+        var host = document.getElementById('mainContent');
+        if (!host) return;
+        var old = document.getElementById('branchBar');
+        if (old) old.remove();
+        var h = branchBarHtml();
+        if (h) { host.insertAdjacentHTML('afterbegin', h); if (typeof lucide !== 'undefined') lucide.createIcons(); }
+      };
+    }
+    function branchSelectField(id, selected, label) {
+      var mine = getMyBranchId();
+      if (mine) return '';
+      var list = getActiveBranches();
+      if (!list.length) return '';
+      return '<div class="form-group"><label class="form-label">' + (label || 'Cabang') + '</label><select id="' + id + '" class="form-control">' + branchOptionsHtml(selected, true, 'Pusat / Umum (semua cabang)') + '</select></div>';
+    }
+
+    /* Jadwal libur karyawan (tampil di dashboard semua user) */
+    function dashboardTimeOffHtml() {
+      var d = APP_STATE.data;
+      var me = APP_STATE.currentUser || {};
+      var showReason = me.role === 'owner' || me.role === 'manager';
+      var today = String(d.serverDate).slice(0, 10);
+      var dayMs = 86400000;
+      var toUtc = function(s) { return Date.parse(s + 'T00:00:00Z'); };
+      var isoOf = function(ms) { return new Date(ms).toISOString().slice(0, 10); };
+      var dm = function(s) { var p = s.split('-'); return Number(p[2]) + ' ' + ID_MONTHS[Number(p[1]) - 1]; };
+      var range = function(a, b) {
+        if (a === b) return dm(a);
+        return a.slice(0, 7) === b.slice(0, 7) ? Number(a.slice(8)) + '&ndash;' + dm(b) : dm(a) + ' &ndash; ' + dm(b);
+      };
+      var staff = (d.barbers || []).slice().sort(function(a, b) { return String(a.name).localeCompare(String(b.name)); });
+      var timeOff = (d.barberTimeOff || []).filter(function(t) { return String(t.off_date).slice(0, 10) >= today; });
+      var weeklyOff = (d.barberSchedules || []).filter(function(s) { return s.is_working === false || s.is_working === 'false'; });
+      var hasSlot = function(bid, day) {
+        return (d.barberSlotDays || []).some(function(x) { return x.barber_id === bid && String(x.slot_date).slice(0, 10) === day; });
+      };
+      var offOn = function(b, day) { // '' = tidak libur, 'Seharian' atau 'HH:MM-HH:MM'
+        var parts = timeOff.filter(function(t) { return t.barber_id === b.id && String(t.off_date).slice(0, 10) === day; });
+        if (parts.some(function(t) { return !t.start_time || !t.end_time; })) return 'Seharian';
+        var wd = new Date(toUtc(day)).getUTCDay();
+        if (!hasSlot(b.id, day) && weeklyOff.some(function(s) { return s.barber_id === b.id && Number(s.weekday) === wd; })) return 'Seharian';
+        return parts.map(function(t) { return t.start_time + '&ndash;' + t.end_time; }).join(', ');
+      };
+      var whoOff = function(day) {
+        return staff.map(function(b) { var o = offOn(b, day); return o ? escapeHtml(b.name) + (o === 'Seharian' ? '' : ' (' + o + ')') : ''; })
+          .filter(Boolean);
+      };
+      var tomorrow = isoOf(toUtc(today) + dayMs);
+      var offToday = whoOff(today), offTomorrow = whoOff(tomorrow);
+
+      var rows = staff.map(function(b) {
+        var chips = [];
+        var mine = timeOff.filter(function(t) { return t.barber_id === b.id; })
+          .sort(function(x, y) { return String(x.off_date).localeCompare(String(y.off_date)); });
+        // gabungkan tanggal libur seharian yang berurutan
+        var full = mine.filter(function(t) { return !t.start_time || !t.end_time; });
+        var i = 0;
+        while (i < full.length) {
+          var a = String(full[i].off_date).slice(0, 10), e = a, why = [full[i].reason];
+          while (i + 1 < full.length && toUtc(String(full[i + 1].off_date).slice(0, 10)) - toUtc(e) <= dayMs) {
+            i++; e = String(full[i].off_date).slice(0, 10); why.push(full[i].reason);
+          }
+          var r = why.filter(function(x, k) { return x && why.indexOf(x) === k; }).join(', ');
+          chips.push({ k: a, h: '<span class="off-chip"><i data-lucide="calendar-x"></i>' + range(a, e) + (showReason && r ? ' &middot; ' + escapeHtml(r) : '') + '</span>' });
+          i++;
+        }
+        mine.filter(function(t) { return t.start_time && t.end_time; }).forEach(function(t) {
+          chips.push({ k: String(t.off_date).slice(0, 10) + ' ' + t.start_time, h: '<span class="off-chip part"><i data-lucide="clock"></i>' + dm(String(t.off_date).slice(0, 10)) + ', ' + escapeHtml(t.start_time) + '&ndash;' + escapeHtml(t.end_time) +
+            (showReason && t.reason ? ' &middot; ' + escapeHtml(t.reason) : '') + '</span>' });
+        });
+        var weekly = SCH_DAY_ORDER.filter(function(wd) { return weeklyOff.some(function(s) { return s.barber_id === b.id && Number(s.weekday) === wd; }); });
+        chips.sort(function(x, y) { return x.k < y.k ? -1 : (x.k > y.k ? 1 : 0); });
+        chips = chips.map(function(c) { return c.h; });
+        if (weekly.length) chips.push('<span class="off-chip weekly"><i data-lucide="repeat"></i>Libur rutin: ' + weekly.map(function(wd) { return SCH_DAY_NAMES[wd]; }).join(', ') + '</span>');
+        if (!chips.length) return '';
+        return '<div class="schv-row"><div class="schv-day">' + escapeHtml(b.name) + '</div><div class="off-chips">' + chips.join('') + '</div></div>';
+      }).join('');
+
+      var line = function(label, list) {
+        return '<div class="off-now"><b>' + label + '</b>' + (list.length ? list.join(', ') : '<span style="color:var(--text-muted);">Semua masuk</span>') + '</div>';
+      };
+      return '<div class="card" style="margin-bottom:16px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">' +
+          '<h3 style="font-size:1rem;font-weight:800;">Jadwal Libur</h3>' +
+          (hasModule('schedule') ? '<button type="button" class="btn btn-soft btn-sm" onclick="navigateTo(\'schedule\')">Jadwal Kerja</button>' : '') +
+        '</div>' +
+        '<div class="off-now-wrap">' + line('Hari ini', offToday) + line('Besok', offTomorrow) + '</div>' +
+        (rows ? '<div class="schv-list">' + rows + '</div>'
+              : '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">Tidak ada jadwal libur.</div>') +
+      '</div>';
+    }
+
+    function renderDashboard() {
+      var role = APP_STATE.currentUser.role;
+      var isOwner = role === 'owner';
+      var today = APP_STATE.data.serverDate;
+
+      var paidToday = APP_STATE.data.transactions.filter(function(t) {
+        return t.status === 'paid' && String(t.created_at).indexOf(today) === 0 && inBranch(t);
+      });
+
+      var omzetToday = paidToday.reduce(function(sum, t) { return sum + Number(t.total || 0); }, 0);
+      var trxCountToday = paidToday.length;
+
+      var todayTrxIds = paidToday.map(function(t) { return t.id; });
+      var todayItems = APP_STATE.data.transactionItems.filter(function(it) {
+        return todayTrxIds.indexOf(it.transaction_id) !== -1;
+      });
+      var commToday = todayItems.reduce(function(sum, it) { return sum + Number(it.commission_amount || 0); }, 0);
+      var expToday = APP_STATE.data.expenses
+        .filter(function(e) { return String(e.expense_date) === today && inBranch(e); })
+        .reduce(function(sum, e) { return sum + Number(e.amount || 0); }, 0);
+      var netProfitToday = omzetToday - commToday - expToday;
+
+      var activeQueue = APP_STATE.data.appointments.filter(function(a) {
+        return String(a.appointment_date) === today && ['waiting', 'in_progress', 'confirmed'].indexOf(a.status) !== -1;
+      });
+
+      var lowStockProducts = APP_STATE.data.products.filter(function(p) {
+        return Number(p.stock) <= Number(p.min_stock);
+      });
+
+      var kpiHtml =
+        '<div class="card kpi-card dark' + (isOwner ? ' kpi-dup' : '') + '">' +
+          '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="trending-up"></i></span></div>' +
+          '<div class="kpi-label">' + 'Omzet hari ini' + '</div>' +
+          '<div class="kpi-val">' + formatRupiah(omzetToday) + '</div>' +
+          '<div class="kpi-sub">' + 'Dari ' + trxCountToday + ' transaksi selesai' + '</div>' +
+        '</div>' +
+        '<div class="card kpi-card">' +
+          '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="clock"></i></span></div>' +
+          '<div class="kpi-label">' + 'Antrean & booking aktif' + '</div>' +
+          '<div class="kpi-val">' + activeQueue.length + ' pelanggan' + '</div>' +
+          '<div class="kpi-sub">' + 'Menunggu & sedang dilayani' + '</div>' +
+        '</div>' +
+        '<div class="card kpi-card' + (isOwner ? '' : ' kpi-dup') + '">' +
+          '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="wallet"></i></span></div>' +
+          '<div class="kpi-label">' + (isOwner ? 'Estimasi laba bersih' : 'Total komisi hari ini') + '</div>' +
+          '<div class="kpi-val">' + formatRupiah(isOwner ? netProfitToday : commToday) + '</div>' +
+          '<div class="kpi-sub">' + (isOwner ? 'Omzet - komisi - pengeluaran' : 'Akumulasi komisi layanan') + '</div>' +
+        '</div>' +
+        '<div class="card kpi-card">' +
+          '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="package"></i></span></div>' +
+          '<div class="kpi-label">' + 'Peringatan stok produk' + '</div>' +
+          '<div class="kpi-val">' + (lowStockProducts.length > 0 ? lowStockProducts.length + ' perlu restock' : 'Stok aman') + '</div>' +
+          '<div class="kpi-sub">' + 'Produk di bawah batas minimum' + '</div>' +
+        '</div>';
+
+      var queueRows = activeQueue.slice(0, 6).map(function(a) {
+        var badgeCls = a.status === 'in_progress' ? 'badge-blue' : (a.status === 'confirmed' ? 'badge-green' : 'badge-amber');
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(a.queue_number) + '</strong></td>' +
+          '<td>' + escapeHtml(getCustomerName(a.customer_id)) + '</td>' +
+          '<td>' + escapeHtml(getBarberName(a.barber_id)) + '</td>' +
+          '<td>' + escapeHtml(a.appointment_time) + '</td>' +
+          '<td><span class="badge ' + badgeCls + '">' + escapeHtml(statusLabel(a.status)) + '</span></td>' +
+        '</tr>';
+      }).join('');
+
+      if (!queueRows) {
+        queueRows = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">Belum ada antrean aktif hari ini.</td></tr>';
+      }
+
+      var me = APP_STATE.currentUser || {};
+      var hourWib = Number(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', hour12: false }));
+      var greet = hourWib < 11 ? 'Selamat pagi' : (hourWib < 15 ? 'Selamat siang' : (hourWib < 18 ? 'Selamat sore' : 'Selamat malam'));
+      var firstName = String(me.name || '').split(' ')[0] || 'Kak';
+
+      var soldCount = {};
+      APP_STATE.data.transactionItems.forEach(function(it) {
+        if (it.item_type === 'service') soldCount[it.item_id] = (soldCount[it.item_id] || 0) + Number(it.qty || 1);
+      });
+      var popular = APP_STATE.data.services.filter(function(sv) { return sv.is_active; })
+        .slice().sort(function(a, b) { return (soldCount[b.id] || 0) - (soldCount[a.id] || 0); }).slice(0, 8);
+      var canPos = hasModule('pos');
+      var popularHtml = popular.map(function(sv) {
+        return '<button type="button" class="pop-card" onclick="' + (canPos ? 'quickAddService(\'' + sv.id + '\')' : '') + '">' +
+          '<span class="fav"><i data-lucide="heart"></i></span>' +
+          '<div class="thumb"><i data-lucide="scissors"></i></div>' +
+          '<div class="nm">' + escapeHtml(sv.name) + '</div>' +
+          '<div class="pr">' + formatRupiah(sv.price) + '</div>' +
+        '</button>';
+      }).join('');
+
+      var pendingBk = pendingBookingCount();
+      var todayBk = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking' && String(a.appointment_date) === today && a.status !== 'cancelled'; }).length;
+
+      var heroHtml =
+        '<div class="hero-card">' +
+          '<div class="hero-text">' +
+            '<div class="eyebrow">' + (isOwner ? 'Omzet hari ini' : 'Komisi hari ini') + '</div>' +
+            '<div class="big">' + formatRupiah(isOwner ? omzetToday : commToday) + '</div>' +
+            '<div class="sub">' + trxCountToday + ' transaksi selesai &middot; ' + activeQueue.length + ' antrean aktif</div>' +
+            (canPos ? '<button type="button" class="hero-btn" onclick="navigateTo(\'pos\')">Buka Kasir <i data-lucide="arrow-right" style="width:15px;height:15px;"></i></button>' : '') +
+          '</div>' +
+          '<div class="hero-art"><i data-lucide="scissors"></i></div>' +
+        '</div>';
+
+      var searchHtml = hasModule('customers')
+        ? '<div class="search-row">' +
+            '<label class="search-box"><i data-lucide="search"></i><input type="search" placeholder="Cari pelanggan, lalu tekan Enter..." onkeydown="if(event.key===\'Enter\'){APP_STATE.customerSearch=this.value;navigateTo(\'customers\');}"></label>' +
+            (hasModule('reports') ? '<button type="button" class="square-btn" title="Laporan" onclick="navigateTo(\'reports\')"><i data-lucide="sliders-horizontal" style="width:19px;height:19px;"></i></button>' : '') +
+          '</div>'
+        : '';
+
+      var bookingStrip = hasModule('booking')
+        ? '<div class="reward-strip">' +
+            '<div class="ic"><i data-lucide="calendar-heart"></i></div>' +
+            '<div class="tx"><b>Booking Online</b><span>' + todayBk + ' booking hari ini' + (pendingBk ? ' &middot; ' + pendingBk + ' menunggu konfirmasi' : '') + '</span></div>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="navigateTo(\'booking\')">Lihat Booking</button>' +
+          '</div>'
+        : '';
+
+      var html =
+        '<div class="hello-block">' +
+          '<div class="hello-small">' + greet + ', ' + escapeHtml(firstName) + ' &#9986;</div>' +
+          '<div class="hello-title">Siap melayani pelanggan<br>hari ini?</div>' +
+        '</div>' +
+        myShiftCardHtml() +
+        searchHtml +
+        '<div class="dash-top">' +
+          '<div>' + heroHtml + '<div class="hero-dots"><i class="on"></i><i></i><i></i></div>' + bookingStrip + '</div>' +
+          '<div>' +
+            (popularHtml ? '<div class="sec-head"><h3>Layanan Populer</h3>' + (hasModule('services') ? '<button type="button" class="link" onclick="navigateTo(\'services\')">Lihat semua</button>' : '') + '</div><div class="hscroll">' + popularHtml + '</div>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="sec-head"><h3>Ringkasan Hari Ini</h3></div>' +
+        '<div class="kpi-grid">' + kpiHtml + '</div>' +
+        dashboardTimeOffHtml() +
+        '<div class="grid-2 dash-bottom">' +
+          '<div class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+              '<h3 style="font-size:1rem;font-weight:800;">Tren Pendapatan 7 Hari Terakhir</h3>' +
+              '<span class="badge badge-gray">7 hari</span>' +
+            '</div>' +
+            '<div class="dash-chart" style="height:240px;position:relative;"><canvas id="dashboardRevenueChart"></canvas></div>' +
+          '</div>' +
+
+          '<div class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+              '<h3 style="font-size:1rem;font-weight:800;">Jadwal & Antrean Aktif Hari Ini</h3>' +
+              '<button type="button" class="btn btn-soft btn-sm" onclick="navigateTo(\'queue\')">Kelola Antrean</button>' +
+            '</div>' +
+            '<div class="table-responsive">' +
+              '<table class="data-table">' +
+                '<thead><tr><th>No.</th><th>Pelanggan</th><th>Barber</th><th>Jam</th><th>Status</th></tr></thead>' +
+                '<tbody>' + queueRows + '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+
+      var ctx = document.getElementById('dashboardRevenueChart');
+      if (ctx && typeof Chart !== 'undefined') {
+        var labels = [];
+        var values = [];
+        for (var d = 6; d >= 0; d--) {
+          var dt = new Date();
+          dt.setDate(dt.getDate() - d);
+          var isoDay = dt.toISOString().slice(0, 10);
+          labels.push(isoDay.slice(5));
+          var sumDay = APP_STATE.data.transactions
+            .filter(function(t) { return t.status === 'paid' && String(t.created_at).indexOf(isoDay) === 0 && inBranch(t); })
+            .reduce(function(acc, t) { return acc + Number(t.total || 0); }, 0);
+          values.push(sumDay);
+        }
+
+        APP_STATE.charts.dashRev = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [{
+              label: 'Omzet (Rp)',
+              data: values,
+              backgroundColor: '#1D4FCB',
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              y: { beginAtZero: true }
+            }
+          }
+        });
+      }
+    }
+
+    /* =========================================================================
+       2. MODUL KASIR (POS) TERINTEGRASI
+       ========================================================================= */
+    function renderPosPage() {
+      var pos = APP_STATE.pos;
+      var query = pos.searchQuery.toLowerCase();
+
+      var serviceCards = [];
+      if (pos.tabFilter === 'ALL' || pos.tabFilter === 'SERVICE') {
+        APP_STATE.data.services.forEach(function(s) {
+          if (!s.is_active) return;
+          if (query && s.name.toLowerCase().indexOf(query) === -1 && s.category.toLowerCase().indexOf(query) === -1) return;
+          serviceCards.push({
+            type: 'service',
+            id: s.id,
+            name: s.name,
+            category: s.category,
+            price: Number(s.price),
+            meta: s.duration_minutes + ' mnt'
+          });
+        });
+      }
+
+      var productCards = [];
+      if (pos.tabFilter === 'ALL' || pos.tabFilter === 'PRODUCT') {
+        APP_STATE.data.products.forEach(function(p) {
+          if (!p.is_active) return;
+          if (query && p.name.toLowerCase().indexOf(query) === -1 && String(p.sku).toLowerCase().indexOf(query) === -1) return;
+          productCards.push({
+            type: 'product',
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            price: Number(p.sell_price),
+            stock: Number(p.stock),
+            meta: 'Stok: ' + p.stock
+          });
+        });
+      }
+
+      var allCatalog = serviceCards.concat(productCards);
+      var catalogHtml = allCatalog.map(function(item) {
+        var isOut = item.type === 'product' && item.stock <= 0;
+        var chip = item.type === 'service' ? escapeHtml(item.meta) : (isOut ? 'Stok habis' : 'Stok ' + item.stock);
+        return '<button type="button" class="pop-card pos-tile' + (isOut ? ' out' : '') + '" ' + (isOut ? 'disabled' : '') + ' onclick="addPosItem(\'' + item.type + '\', \'' + item.id + '\')">' +
+          '<span class="fav" aria-hidden="true"><i data-lucide="plus"></i></span>' +
+          '<div class="thumb"><span class="chip">' + chip + '</span><i data-lucide="' + (item.type === 'service' ? 'scissors' : 'package') + '"></i></div>' +
+          '<div class="nm">' + escapeHtml(item.name) + '</div>' +
+          '<div class="pr">' + formatRupiah(item.price) + '<span class="mt"> · ' + chip + '</span></div>' +
+        '</button>';
+      }).join('');
+
+      if (!catalogHtml) {
+        catalogHtml = '<div style="grid-column:1/-1;text-align:center;padding:28px;color:var(--text-muted);">Tidak ada layanan atau produk yang cocok dengan pencarian.</div>';
+      }
+
+      var subtotal = 0;
+      var cartItemsHtml = pos.cart.map(function(c, index) {
+        var lineGross = Number(c.unit_price) * Number(c.qty);
+        var lineNet = lineGross - Number(c.discount || 0);
+        subtotal += lineNet;
+
+        var barberSelect = '';
+        if (c.item_type === 'service') {
+          if (!c.barber_id) {
+            c.barber_id = getDefaultBarberId();
+          }
+          var opts = '<option value="">-- Pilih Barber Wajib --</option>' +
+            APP_STATE.data.barbers.map(function(b) {
+              var sel = String(c.barber_id) === String(b.id) ? 'selected' : '';
+              var noShift = !openShiftOf(b.id);
+              return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + (noShift ? ' (belum buka shift)' : '') + '</option>';
+            }).join('');
+          barberSelect =
+            '<div style="margin-top:6px;">' +
+              '<select class="form-control" style="min-height:36px;padding:4px 8px;font-size:0.8rem;border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
+                opts +
+              '</select>' +
+            '</div>';
+        }
+
+        return '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+            '<div style="flex:1;min-width:0;">' +
+              '<div style="font-weight:700;font-size:0.875rem;">' + escapeHtml(c.item_name) + '</div>' +
+              '<div style="font-size:0.78rem;color:var(--text-muted);">' + formatRupiah(c.unit_price) + ' x ' + c.qty +
+                (c.discount > 0 ? ' (-' + formatRupiah(c.discount) + ')' : '') + '</div>' +
+            '</div>' +
+            '<div style="font-weight:800;font-size:0.875rem;">' + formatRupiah(lineNet) + '</div>' +
+          '</div>' +
+          barberSelect +
+          '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:6px;">' +
+            '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" style="min-height:30px;padding:2px 10px;" onclick="updateCartQty(' + index + ', -1)">-</button>' +
+              '<span style="font-weight:700;min-width:20px;text-align:center;">' + c.qty + '</span>' +
+              '<button type="button" class="btn btn-secondary btn-sm" style="min-height:30px;padding:2px 10px;" onclick="updateCartQty(' + index + ', 1)">+</button>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:30px;padding:2px 8px;font-size:0.75rem;" onclick="promptItemDiscount(' + index + ')">Diskon</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" style="min-height:30px;padding:2px 8px;" onclick="removeCartItem(' + index + ')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      if (!cartItemsHtml) {
+        cartItemsHtml = '<div style="text-align:center;padding:24px 12px;color:var(--text-muted);font-size:0.85rem;">Belum ada item di keranjang. Pilih layanan atau produk dari katalog.</div>';
+      }
+
+      var orderDiscountNominal = 0;
+      if (pos.discountType === 'percent') {
+        orderDiscountNominal = Math.round((subtotal * Number(pos.discountValue || 0)) / 100);
+      } else {
+        orderDiscountNominal = Number(pos.discountValue || 0);
+      }
+      var redeemNominal = Number(pos.redeemPointsRp || 0);
+      if (orderDiscountNominal + redeemNominal > subtotal) orderDiscountNominal = Math.max(0, subtotal - redeemNominal);
+      var grandTotal = Math.max(0, subtotal - orderDiscountNominal - redeemNominal);
+      var tipBarbers = posTipBarbers();
+      var tipList = posTipList();
+      var tipAmount = posTipTotal();
+      var payTotal = grandTotal + tipAmount;
+      var changeAmount = pos.paymentMethod === 'Tunai' ? Math.max(0, Number(pos.cashReceived || 0) - payTotal) : 0;
+
+      var customerOptions = '<option value="">Pelanggan Umum (Walk-in)</option>' +
+        APP_STATE.data.customers.map(function(c) {
+          var sel = pos.selectedCustomerId === c.id ? 'selected' : '';
+          return '<option value="' + c.id + '" ' + sel + '>' + escapeHtml(c.name) + ' (' + escapeHtml(c.phone) + ')</option>';
+        }).join('');
+
+      var isSharedOutletPos = !getUserLinkedBarber();
+      var shiftBarberSelectorHtml = '';
+      if (isSharedOutletPos) {
+        var shiftBarberOpts = '<option value="">-- Pilih Barber per Layanan --</option>' +
+          APP_STATE.data.barbers.map(function(b) {
+            var sel = String(pos.defaultShiftBarberId) === String(b.id) ? 'selected' : '';
+            return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + ' (' + escapeHtml(statusLabel(b.status)) + ')</option>';
+          }).join('');
+        shiftBarberSelectorHtml =
+          '<div style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--radius-sm);padding:10px;margin-bottom:12px;">' +
+            '<div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:700;color:var(--primary);margin-bottom:6px;">' +
+              '<i data-lucide="monitor" style="width:14px;height:14px;"></i> Mode Kasir Outlet (1 Perangkat)' +
+            '</div>' +
+            '<select class="form-control" style="min-height:36px;padding:4px 8px;font-size:0.8rem;" onchange="setPosShiftBarber(this.value)">' +
+              shiftBarberOpts +
+            '</select>' +
+          '</div>';
+      }
+
+      var recentTrxRows = APP_STATE.data.transactions.filter(inBranch).reverse().slice(0, 8).map(function(t) {
+        var isVoid = t.status === 'void';
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(t.invoice_no) + '</strong></td>' +
+          '<td>' + escapeHtml(getCustomerName(t.customer_id)) + '</td>' +
+          '<td>' + formatRupiah(t.total) + '</td>' +
+          '<td>' + escapeHtml(t.payment_method) + '</td>' +
+          '<td><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'Dibatalkan' : 'Lunas') + '</span></td>' +
+          '<td>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="viewTransactionReceipt(\'' + t.id + '\')" title="Lihat Struk"><i data-lucide="printer" style="width:14px;height:14px;"></i></button>' +
+              (!isVoid ? '<button type="button" class="btn btn-danger btn-sm" onclick="confirmVoidTransaction(\'' + t.id + '\', \'' + escapeHtml(t.invoice_no) + '\')" title="Void Transaksi"><i data-lucide="x-circle" style="width:14px;height:14px;"></i></button>' : '') +
+            '</div>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      if (!pos.cart.length) pos.sheetOpen = false;
+      document.body.classList.toggle('pos-sheet-lock', !!pos.sheetOpen && !APP_STATE.posRenderTarget);
+      var html =
+        '<div class="pos-layout">' +
+          '<div>' +
+            '<div class="pos-shift-top">' + posShiftTopHtml() + '</div>' +
+            '<div class="card" style="margin-bottom:16px;">' +
+              '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+                '<div class="seg-tabs">' +
+                  '<button type="button" class="seg-tab ' + (pos.tabFilter === 'ALL' ? 'active' : '') + '" onclick="setPosTab(\'ALL\')">Semua</button>' +
+                  '<button type="button" class="seg-tab ' + (pos.tabFilter === 'SERVICE' ? 'active' : '') + '" onclick="setPosTab(\'SERVICE\')">Layanan</button>' +
+                  '<button type="button" class="seg-tab ' + (pos.tabFilter === 'PRODUCT' ? 'active' : '') + '" onclick="setPosTab(\'PRODUCT\')">Produk</button>' +
+                '</div>' +
+                '<label class="pos-search"><i data-lucide="search"></i><input type="text" class="form-control" placeholder="Cari layanan / produk / SKU..." value="' + escapeHtml(pos.searchQuery) + '" oninput="setPosSearch(this.value)"></label>' +
+              '</div>' +
+              '<div class="pos-catalog-grid" id="posCatalog">' + catalogHtml + '</div>' +
+            '</div>' +
+
+            '<button type="button" class="btn btn-soft btn-block pos-history-btn" style="margin-bottom:16px;" onclick="navigateTo(\'transactions\')"><i data-lucide="receipt-text" style="width:16px;height:16px;"></i> Lihat Riwayat Transaksi</button>' +
+          '</div>' +
+
+          '<div class="pos-sheet-backdrop' + (pos.sheetOpen ? ' open' : '') + '" onclick="closePosSheet()"></div>' +
+          '<div class="card pos-cart-panel' + (pos.sheetOpen ? ' open' : '') + '" id="posCartPanel">' +
+            '<div class="pos-sheet-head">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Keranjang (' + pos.cart.length + ' item)</h3>' +
+              '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="closePosSheet()" aria-label="Tutup"><i data-lucide="x" style="width:16px;height:16px;"></i></button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="pos-cart-title" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Keranjang Checkout</h3>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
+            '</div>' +
+
+            shiftBarberSelectorHtml +
+
+            posCustomerBlockHtml() +
+
+            '<div class="pos-cart-items" style="max-height:260px;overflow-y:auto;margin-bottom:12px;border-top:1px solid var(--border);">' +
+              cartItemsHtml +
+            '</div>' +
+
+            '<div class="form-group">' +
+              '<label class="form-label">Diskon Total</label>' +
+              '<div style="display:flex;gap:8px;">' +
+                '<select class="form-control" style="max-width:110px;" onchange="setPosDiscountType(this.value)">' +
+                  '<option value="fixed" ' + (pos.discountType === 'fixed' ? 'selected' : '') + '>Rp</option>' +
+                  '<option value="percent" ' + (pos.discountType === 'percent' ? 'selected' : '') + '>%</option>' +
+                '</select>' +
+                '<input type="number" id="posDiscInput" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (Number(pos.discountValue) ? pos.discountValue : '') + '" oninput="setPosDiscountValue(this.value)">' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="form-group">' +
+              '<label class="form-label">Metode Pembayaran</label>' +
+              '<select class="form-control" onchange="setPosPaymentMethod(this.value)">' +
+                '<option value="Tunai" ' + (pos.paymentMethod === 'Tunai' ? 'selected' : '') + '>Tunai</option>' +
+                '<option value="QRIS" ' + (pos.paymentMethod === 'QRIS' ? 'selected' : '') + '>QRIS</option>' +
+                '<option value="Transfer" ' + (pos.paymentMethod === 'Transfer' ? 'selected' : '') + '>Transfer Bank</option>' +
+                '<option value="Debit" ' + (pos.paymentMethod === 'Debit' ? 'selected' : '') + '>Kartu Debit</option>' +
+              '</select>' +
+            '</div>' +
+
+            posTipBlockHtml(tipBarbers) +
+
+            (pos.paymentMethod === 'QRIS' ? posQrisHintHtml() : '') +
+
+            (pos.paymentMethod === 'Tunai' ?
+              '<div class="form-group">' +
+                '<label class="form-label">Uang Tunai Diterima (Rp)</label>' +
+                '<input type="number" id="posCashInput" min="0" inputmode="numeric" class="form-control" value="' + (pos.cashReceived || '') + '" placeholder="Masukkan nominal tunai..." oninput="setPosCashReceived(this.value, true)">' +
+                '<div id="posCashQuick" style="display:flex;gap:6px;margin-top:8px;">' +
+                  '<button type="button" class="btn ' + (payTotal > 0 && Number(pos.cashReceived) === payTotal ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(' + payTotal + ')">Uang Pas</button>' +
+                  '<button type="button" class="btn ' + (Number(pos.cashReceived) === 50000 ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(50000)">50.000</button>' +
+                  '<button type="button" class="btn ' + (Number(pos.cashReceived) === 100000 ? 'btn-soft' : 'btn-secondary') + ' btn-sm" style="flex:1;padding:6px 8px;" onclick="setPosCashReceived(100000)">100.000</button>' +
+                '</div>' +
+              '</div>' : '') +
+
+            function() {
+              var selectedCust = APP_STATE.data.customers.find(function(c) { return c.id === pos.selectedCustomerId; });
+              var custPoints = selectedCust ? Number(selectedCust.loyalty_points || 0) : 0;
+              var settings = APP_STATE.data.settings || {};
+              var redemptionRate = Number(settings.loyalty_redemption_rate || 1000);
+              var maxRedeemRp = custPoints * redemptionRate;
+              var currentRedeemRp = Number(pos.redeemPointsRp || 0);
+              if (currentRedeemRp > maxRedeemRp) currentRedeemRp = maxRedeemRp;
+              if (currentRedeemRp > subtotal) currentRedeemRp = subtotal;
+
+              var redeemSection = '';
+              if (pos.selectedCustomerId) {
+                redeemSection = '<div style="background:#FBEFD9;border:1px solid #F3D98F;border-radius:var(--radius-sm);padding:10px;margin-bottom:12px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+                    '<span style="font-size:0.8rem;font-weight:700;color:#8A5A12;"><i data-lucide="star" style="width:14px;height:14px;vertical-align:text-bottom;"></i> Poin Pelanggan: ' + custPoints + ' Pts</span>' +
+                    '<span style="font-size:0.75rem;color:#6E470F;">Nilai: ' + formatRupiah(maxRedeemRp) + '</span>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;align-items:center;">' +
+                    '<input type="number" min="0" max="' + maxRedeemRp + '" step="' + redemptionRate + '" class="form-control" style="background:#FFFFFF;min-height:36px;" placeholder="Tukar rupiah poin..." value="' + (currentRedeemRp || '') + '" oninput="setPosRedeemPoints(this.value, true)" onchange="setPosRedeemPoints(this.value)">' +
+                    '<button type="button" class="btn btn-secondary btn-sm" style="min-height:36px;white-space:nowrap;" onclick="setPosRedeemPoints(' + maxRedeemRp + ')">Tukar Semua</button>' +
+                  '</div>' +
+                '</div>';
+              }
+              return redeemSection;
+            }() +
+
+            '<div id="posSummary" style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:14px;">' +
+              '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;"><span>Subtotal</span><span>' + formatRupiah(subtotal) + '</span></div>' +
+              (Number(pos.redeemPointsRp || 0) > 0 ? '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;color:#B7791F;"><span>Tukar Poin Loyalitas</span><span>-' + formatRupiah(pos.redeemPointsRp) + '</span></div>' : '') +
+              '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:6px;color:var(--danger);"><span>Diskon Total</span><span>-' + formatRupiah(orderDiscountNominal) + '</span></div>' +
+              '<div style="display:flex;justify-content:space-between;font-size:1.15rem;font-weight:800;color:var(--primary);border-top:1px dashed var(--border);padding-top:6px;"><span>Total Bayar</span><span>' + formatRupiah(grandTotal) + '</span></div>' +
+              (tipAmount > 0 ?
+                tipList.map(function(t, k) { return '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-top:' + (k ? 2 : 6) + 'px;color:#1F7A4D;"><span>Tip untuk ' + escapeHtml(getBarberName(t.barber_id)) + '</span><span>+' + formatRupiah(t.amount) + '</span></div>'; }).join('') +
+                '<div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;"><span>Dibayar pelanggan</span><span>' + formatRupiah(payTotal) + '</span></div>' : '') +
+              (pos.paymentMethod === 'Tunai' ?
+                '<div style="display:flex;justify-content:space-between;font-size:0.875rem;font-weight:700;margin-top:6px;"><span>Kembalian</span><span>' + formatRupiah(changeAmount) + '</span></div>' : '') +
+            '</div>' +
+
+            posShiftGateHtml() +
+            '<button type="button" class="btn btn-primary btn-block" onclick="checkoutPos()"' + (posShiftBlock() ? ' disabled style="opacity:.55;cursor:not-allowed;"' : '') + '>' +
+              '<i data-lucide="check-circle" style="width:18px;height:18px;"></i> Proses Pembayaran' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="mobile-pos-bar' + (pos.cart.length ? '' : ' empty') + '">' +
+          '<div>' +
+            '<div style="font-size:0.72rem;color:var(--text-muted);font-weight:600;display:flex;align-items:center;gap:6px;"><i data-lucide="shopping-cart" style="width:15px;height:15px;"></i> Keranjang (' + pos.cart.length + ' item)</div>' +
+            '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal) + '</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="scrollToCart()">Bayar</button>' +
+        '</div>';
+
+      if (APP_STATE.posRenderTarget) { APP_STATE.posRenderTarget.innerHTML = html; return; }
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    /* Perbarui sebagian halaman Kasir saja (tanpa mengganti kolom yang sedang diketik),
+       agar keyboard HP tidak tertutup dan halaman tidak melompat ke atas. */
+    function patchPosPage(ids) {
+      if (!document.getElementById('posSummary')) { renderPosPage(); return; }
+      var tmp = document.createElement('div');
+      APP_STATE.posRenderTarget = tmp;
+      try { renderPosPage(); } finally { APP_STATE.posRenderTarget = null; }
+      ids.forEach(function(id) {
+        var cur = document.getElementById(id), next = tmp.querySelector('#' + id);
+        if (cur && next) cur.innerHTML = next.innerHTML;
+      });
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    var POS_TOTAL_PARTS = ['posSummary', 'posCashQuick', 'posMobileTotal'];
+
+    /* Tip: hanya untuk barber yang melayani layanan di keranjang */
+    function posTipBarbers() {
+      var ids = [];
+      (APP_STATE.pos.cart || []).forEach(function(c) {
+        if (c.item_type === 'service' && c.barber_id && ids.indexOf(String(c.barber_id)) === -1) ids.push(String(c.barber_id));
+      });
+      return ids;
+    }
+    // tip per barber yang (masih) melayani di keranjang: [{barber_id, amount}]
+    function posTipList() {
+      var tips = APP_STATE.pos.tips || {};
+      return posTipBarbers().map(function(id) { return { barber_id: id, amount: Math.max(0, Math.round(Number(tips[id] || 0))) }; })
+        .filter(function(t) { return t.amount > 0; });
+    }
+    function posTipTotal() {
+      return posTipList().reduce(function(s, t) { return s + t.amount; }, 0);
+    }
+    /* Bagian tip di keranjang: tertutup (satu tombol) sampai kasir membukanya */
+    function posTipBlockHtml(tipBarbers) {
+      if (!tipBarbers.length) return '';
+      var pos = APP_STATE.pos, tips = pos.tips || {};
+      var total = posTipTotal();
+      if (!pos.tipOpen && !total) {
+        return '<button type="button" class="pos-tip-add" onclick="togglePosTip(true)">' +
+          '<i data-lucide="hand-coins" style="width:16px;height:16px;"></i> Tambah tip untuk barber' +
+          '<span>opsional</span></button>';
+      }
+      var many = tipBarbers.length > 1;
+      return '<div class="pos-tip-box">' +
+        '<div class="pos-tip-head"><span><i data-lucide="hand-coins" style="width:15px;height:15px;"></i> Tip untuk barber</span>' +
+          '<button type="button" class="pos-tip-x" onclick="togglePosTip(false)" title="Hapus semua tip">Batal</button>' +
+        '</div>' +
+        tipBarbers.map(function(id) {
+          var v = Number(tips[id] || 0);
+          return '<label class="pos-tip-row">' +
+            '<span class="nm">' + escapeHtml(getBarberName(id)) + '</span>' +
+            '<span class="pos-tip-inp"><em>Rp</em><input type="number" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (v || '') + '" oninput="setPosTip(\'' + id + '\', this.value)"></span>' +
+          '</label>';
+        }).join('') +
+        '<div class="pos-tip-note">' + (many ? 'Isi hanya barber yang menerima tip. ' : '') + 'Tip tidak masuk omzet; diambil dari laci saat tutup shift.</div>' +
+      '</div>';
+    }
+    function togglePosTip(open) {
+      APP_STATE.pos.tipOpen = !!open;
+      if (!open) APP_STATE.pos.tips = {};
+      renderPosPage();
+      if (open) {
+        var inp = document.querySelector('.pos-tip-box input');
+        if (inp) inp.focus();
+      }
+    }
+    function setPosTip(id, val) {
+      if (!APP_STATE.pos.tips) APP_STATE.pos.tips = {};
+      APP_STATE.pos.tips[id] = Math.max(0, Math.round(Number(val || 0)));
+      patchPosPage(POS_TOTAL_PARTS);
+    }
+
+    function quickAddService(id) {
+      navigateTo('pos');
+      addPosItem('service', id);
+    }
+
+    function scrollToCart() {
+      if (window.matchMedia('(max-width: 767px)').matches) {
+        if (!APP_STATE.pos.cart.length) { showToast('warning', 'Keranjang masih kosong.'); return; }
+        APP_STATE.pos.sheetOpen = true;
+        renderPosPage();
+        return;
+      }
+      var el = document.getElementById('posCartPanel');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+    }
+    function closePosSheet() {
+      APP_STATE.pos.sheetOpen = false;
+      document.body.classList.remove('pos-sheet-lock');
+      var p = document.getElementById('posCartPanel'), bd = document.querySelector('.pos-sheet-backdrop');
+      if (p) p.classList.remove('open');
+      if (bd) bd.classList.remove('open');
+    }
+
+    function setPosTab(tab) {
+      APP_STATE.pos.tabFilter = tab;
+      renderPosPage();
+    }
+
+    function setPosSearch(val) {
+      APP_STATE.pos.searchQuery = val;
+      patchPosPage(['posCatalog']);
+    }
+
+    function getDefaultBarberId() {
+      var barbers = APP_STATE.data.barbers || [];
+      if (barbers.length === 0) return '';
+
+      // Prioritas 1 (Role Barber / perangkat masing-masing): Barber yang terhubung dengan akun login
+      var linkedBarber = getUserLinkedBarber();
+      if (linkedBarber) return linkedBarber.id;
+
+      // Prioritas 2 (Role Kasir 1 perangkat outlet): Barber yang dipilih pada selector transaksi ini
+      if (APP_STATE.pos.defaultShiftBarberId) {
+        var shiftBarber = barbers.find(function(b) {
+          return String(b.id) === String(APP_STATE.pos.defaultShiftBarberId);
+        });
+        if (shiftBarber) return shiftBarber.id;
+      }
+
+      // Prioritas 3 (Role Kasir 1 perangkat outlet): Barber favorit dari pelanggan yang dipilih
+      if (APP_STATE.pos.selectedCustomerId) {
+        var cust = (APP_STATE.data.customers || []).find(function(c) {
+          return String(c.id) === String(APP_STATE.pos.selectedCustomerId);
+        });
+        if (cust && cust.favorite_barber_id) {
+          var favBarber = barbers.find(function(b) {
+            return String(b.id) === String(cust.favorite_barber_id);
+          });
+          if (favBarber) return favBarber.id;
+        }
+      }
+
+      // Pada mode Kasir (1 perangkat outlet), biarkan kosong agar kasir wajib memilih barber yang melayani
+      return '';
+    }
+
+    function setPosShiftBarber(barberId) {
+      APP_STATE.pos.defaultShiftBarberId = barberId;
+      APP_STATE.pos.cart.forEach(function(item) {
+        if (item.item_type === 'service' && !item.barberManualOverride) {
+          item.barber_id = barberId;
+        }
+      });
+      renderPosPage();
+    }
+
+    function setPosCustomer(customerId) {
+      APP_STATE.pos.selectedCustomerId = customerId;
+      APP_STATE.pos.redeemPointsRp = 0; // Reset tukar poin saat ganti pelanggan
+      if (!getUserLinkedBarber()) {
+        var defaultBarberId = getDefaultBarberId();
+        APP_STATE.pos.cart.forEach(function(item) {
+          if (item.item_type === 'service' && !item.barberManualOverride) {
+            item.barber_id = defaultBarberId;
+          }
+        });
+      }
+      renderPosPage();
+    }
+
+    function addPosItem(type, id) {
+      if (type === 'service') {
+        var srv = APP_STATE.data.services.find(function(s) { return s.id === id; });
+        if (!srv) return;
+        APP_STATE.pos.cart.push({
+          item_type: 'service',
+          item_id: srv.id,
+          item_name: srv.name,
+          barber_id: getDefaultBarberId(),
+          barberManualOverride: false,
+          qty: 1,
+          unit_price: Number(srv.price),
+          discount: 0
+        });
+      } else {
+        var prod = APP_STATE.data.products.find(function(p) { return p.id === id; });
+        if (!prod || Number(prod.stock) <= 0) {
+          showToast('warning', 'Stok produk habis.');
+          return;
+        }
+        var existing = APP_STATE.pos.cart.find(function(c) { return c.item_type === 'product' && c.item_id === id; });
+        if (existing) {
+          if (existing.qty + 1 > Number(prod.stock)) {
+            showToast('warning', 'Melebihi stok tersedia (' + prod.stock + ').');
+            return;
+          }
+          existing.qty += 1;
+        } else {
+          APP_STATE.pos.cart.push({
+            item_type: 'product',
+            item_id: prod.id,
+            item_name: prod.name,
+            barber_id: '',
+            qty: 1,
+            unit_price: Number(prod.sell_price),
+            discount: 0
+          });
+        }
+      }
+      renderPosPage();
+    }
+
+    function updateCartQty(index, delta) {
+      var item = APP_STATE.pos.cart[index];
+      if (!item) return;
+      var next = item.qty + delta;
+      if (next <= 0) {
+        APP_STATE.pos.cart.splice(index, 1);
+      } else {
+        if (item.item_type === 'product') {
+          var prod = APP_STATE.data.products.find(function(p) { return p.id === item.item_id; });
+          if (prod && next > Number(prod.stock)) {
+            showToast('warning', 'Stok maksimal ' + prod.stock);
+            return;
+          }
+        }
+        item.qty = next;
+      }
+      renderPosPage();
+    }
+
+    function updateCartBarber(index, barberId) {
+      if (APP_STATE.pos.cart[index]) {
+        APP_STATE.pos.cart[index].barber_id = barberId;
+        APP_STATE.pos.cart[index].barberManualOverride = true;
+        renderPosPage();
+      }
+    }
+
+    function removeCartItem(index) {
+      APP_STATE.pos.cart.splice(index, 1);
+      renderPosPage();
+    }
+
+    function clearPosCart() {
+      APP_STATE.pos.cart = [];
+      APP_STATE.pos.discountValue = 0;
+      APP_STATE.pos.cashReceived = 0;
+      APP_STATE.pos.tips = {};
+      APP_STATE.pos.tipOpen = false;
+      APP_STATE.pos.redeemPointsRp = 0;
+      APP_STATE.pos.defaultShiftBarberId = '';
+      APP_STATE.pos.linkedAppointmentId = '';
+      APP_STATE.pos.selectedCustomerId = '';
+      APP_STATE.pos.custQuery = '';
+      APP_STATE.pos.custPhone = '';
+      renderPosPage();
+    }
+
+    /* ---------- Pelanggan di Kasir: saran nama saat mengetik ---------- */
+    var ID_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    function customerLastVisit(custId) {
+      var last = '';
+      (APP_STATE.data.transactions || []).forEach(function(t) {
+        if (t.customer_id === custId && t.status === 'paid' && String(t.created_at) > last) last = String(t.created_at);
+      });
+      if (!last) return 'Belum pernah';
+      var d = last.slice(0, 10).split('-');
+      return Number(d[2]) + ' ' + ID_MONTHS[Number(d[1]) - 1] + ' ' + d[0];
+    }
+
+    function findCustomerSuggestions(raw) {
+      var q = String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (q.length < 2) return [];
+      var res = [];
+      (APP_STATE.data.customers || []).forEach(function(c) {
+        var n = String(c.name || '').toLowerCase();
+        var rank = -1, pos = -1;
+        if (n.indexOf(q) === 0) { rank = 0; pos = 0; }
+        else {
+          var m = n.search(new RegExp('(^|[\\s.,\'-])' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+          if (m !== -1) { rank = 1; pos = n.indexOf(q, m); }
+          else if ((pos = n.indexOf(q)) !== -1) rank = 2;
+        }
+        if (rank !== -1) res.push({ c: c, rank: rank, pos: pos, len: q.length });
+      });
+      res.sort(function(a, b) { return a.rank - b.rank || String(a.c.name).length - String(b.c.name).length || String(a.c.name).localeCompare(String(b.c.name), 'id'); });
+      return res.slice(0, 5);
+    }
+
+    function highlightName(name, pos, len) {
+      name = String(name || '');
+      if (pos < 0) return escapeHtml(name);
+      return escapeHtml(name.slice(0, pos)) + '<mark class="cs-hl">' + escapeHtml(name.slice(pos, pos + len)) + '</mark>' + escapeHtml(name.slice(pos + len));
+    }
+
+    function custSuggestHtml() {
+      var pos = APP_STATE.pos;
+      var raw = String(pos.custQuery || '');
+      var q = raw.trim();
+      if (q.length < 2) return '';
+      var list = findCustomerSuggestions(q);
+      if (!list.length) {
+        if (q.length < 3) return '';
+        return '<div class="cs-box"><div class="cs-empty">Pelanggan "' + escapeHtml(q) + '" belum terdaftar.</div>' +
+          '<button type="button" class="cs-new" onclick="saveTypedCustomer()"><i data-lucide="user-plus" style="width:16px;height:16px;"></i> Simpan sebagai pelanggan baru</button></div>';
+      }
+      return '<div class="cs-box">' + list.map(function(r) {
+        var c = r.c;
+        return '<button type="button" class="cs-item" onclick="pickPosCustomer(\'' + c.id + '\')">' +
+          '<span class="cs-av">' + escapeHtml(String(c.name || '?').charAt(0).toUpperCase()) + '</span>' +
+          '<span class="cs-main"><span class="cs-name">' + highlightName(c.name, r.pos, r.len) + '</span>' +
+          '<span class="cs-meta">' + escapeHtml(c.phone || '-') + ' &middot; Terakhir: ' + escapeHtml(customerLastVisit(c.id)) + '</span></span>' +
+          '<span class="cs-pts">' + Number(c.loyalty_points || 0) + ' poin</span>' +
+        '</button>';
+      }).join('') + '</div>';
+    }
+
+    function onPosCustInput(val) {
+      APP_STATE.pos.custQuery = val;
+      var box = document.getElementById('posCustSuggest');
+      if (box) {
+        box.innerHTML = custSuggestHtml();
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+      }
+    }
+
+    function onPosCustPhone(val) {
+      APP_STATE.pos.custPhone = val;
+    }
+
+    function pickPosCustomer(id) {
+      APP_STATE.pos.custQuery = '';
+      APP_STATE.pos.custPhone = '';
+      setPosCustomer(id);
+    }
+
+    function clearPosCustomer() {
+      setPosCustomer('');
+      setTimeout(function() { var el = document.getElementById('posCustName'); if (el) el.focus(); }, 0);
+    }
+
+    function saveTypedCustomer() {
+      openCustomerModal('', { name: String(APP_STATE.pos.custQuery || '').trim(), phone: APP_STATE.pos.custPhone || '' });
+      setTimeout(function() {
+        var ph = document.getElementById('cstPhone');
+        if (ph && !ph.value) ph.focus();
+      }, 50);
+    }
+
+    function posCustomerBlockHtml() {
+      var pos = APP_STATE.pos;
+      var c = pos.selectedCustomerId ? (APP_STATE.data.customers || []).find(function(x) { return x.id === pos.selectedCustomerId; }) : null;
+      if (c) {
+        return '<div class="form-group"><label class="form-label">Pelanggan</label>' +
+          '<div class="member-card">' +
+            '<div class="mc-top">' +
+              '<span class="mc-av">' + escapeHtml(String(c.name || '?').charAt(0).toUpperCase()) + '</span>' +
+              '<div class="mc-id"><b>' + escapeHtml(c.name) + '</b><span>' + escapeHtml(c.phone || '-') + '</span></div>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCustomer()">Ganti</button>' +
+            '</div>' +
+            '<div class="mc-stats">' +
+              '<div><small>Poin</small><b>' + Number(c.loyalty_points || 0) + '</b></div>' +
+              '<div><small>Kunjungan</small><b>' + Number(c.total_visits || 0) + 'x</b></div>' +
+              '<div><small>Terakhir</small><b>' + escapeHtml(customerLastVisit(c.id)) + '</b></div>' +
+            '</div>' +
+            (c.favorite_barber_id ? '<div class="mc-note"><i data-lucide="scissors" style="width:13px;height:13px;"></i> Barber favorit: ' + escapeHtml(getBarberName(c.favorite_barber_id)) + '</div>' : '') +
+            (c.hair_notes ? '<div class="mc-note"><i data-lucide="notebook-pen" style="width:13px;height:13px;"></i> ' + escapeHtml(c.hair_notes) + '</div>' : '') +
+          '</div></div>';
+      }
+      return '<div class="form-group cs-wrap">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">' +
+            '<label class="form-label" for="posCustName" style="margin:0;">Pelanggan</label>' +
+            '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="saveTypedCustomer()">+ Pelanggan Baru</button>' +
+          '</div>' +
+          '<label class="pos-search" style="max-width:none;"><i data-lucide="user"></i><input type="text" id="posCustName" class="form-control" autocomplete="off" placeholder="Ketik nama pelanggan..." value="' + escapeHtml(pos.custQuery || '') + '" oninput="onPosCustInput(this.value)"></label>' +
+          '<div id="posCustSuggest">' + custSuggestHtml() + '</div>' +
+          '<input type="tel" class="form-control" style="margin-top:8px;" placeholder="No. HP (opsional, untuk pelanggan baru)" value="' + escapeHtml(pos.custPhone || '') + '" oninput="onPosCustPhone(this.value)">' +
+          '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:5px;">Kosongkan untuk Pelanggan Umum (walk-in).</div>' +
+        '</div>';
+    }
+
+    function promptItemDiscount(index) {
+      var item = APP_STATE.pos.cart[index];
+      if (!item) return;
+      var maxLine = item.unit_price * item.qty;
+      Swal.fire({
+        title: 'Diskon Item',
+        text: item.item_name + ' (Maks. ' + formatRupiah(maxLine) + ')',
+        input: 'number',
+        inputValue: item.discount || 0,
+        inputAttributes: { min: 0, max: maxLine },
+        showCancelButton: true,
+        confirmButtonText: 'Terapkan',
+        confirmButtonColor: '#1D4FCB'
+      }).then(function(res) {
+        if (res.isConfirmed) {
+          var val = Number(res.value || 0);
+          if (val < 0 || val > maxLine) {
+            showToast('error', 'Nominal diskon tidak valid.');
+            return;
+          }
+          item.discount = val;
+          renderPosPage();
+        }
+      });
+    }
+
+    function setPosDiscountType(t) {
+      APP_STATE.pos.discountType = t;
+      renderPosPage();
+    }
+
+    function setPosDiscountValue(val) {
+      APP_STATE.pos.discountValue = Math.max(0, Number(val || 0));
+      patchPosPage(POS_TOTAL_PARTS);
+    }
+
+    function setPosRedeemPoints(val, typing) {
+      var pos = APP_STATE.pos;
+      var cust = APP_STATE.data.customers.find(function(c) { return c.id === pos.selectedCustomerId; });
+      var custPoints = cust ? Number(cust.loyalty_points || 0) : 0;
+      var settings = APP_STATE.data.settings || {};
+      var redemptionRate = Number(settings.loyalty_redemption_rate || 1000);
+      var maxRedeemRp = custPoints * redemptionRate;
+
+      var redeemRp = Math.max(0, Number(val || 0));
+      if (redeemRp > maxRedeemRp) redeemRp = maxRedeemRp;
+
+      var subtotal = 0;
+      pos.cart.forEach(function(c) {
+        subtotal += (c.unit_price * c.qty) - (c.discount || 0);
+      });
+      if (redeemRp > subtotal) redeemRp = subtotal;
+
+      pos.redeemPointsRp = redeemRp;
+      if (typing) patchPosPage(POS_TOTAL_PARTS); else renderPosPage();
+    }
+
+    function setPosPaymentMethod(m) {
+      APP_STATE.pos.paymentMethod = m;
+      renderPosPage();
+    }
+
+    function setPosCashReceived(val, typing) {
+      APP_STATE.pos.cashReceived = Math.max(0, Number(val || 0));
+      if (typing) patchPosPage(POS_TOTAL_PARTS); else renderPosPage();
+    }
+
+    /* Yang memproses pembayaran wajib terdaftar sebagai staf & sedang buka shift */
+    function posShiftBlock() {
+      var me = getMyStaffRow();
+      if (!me) return 'nostaff';
+      if (!openShiftOf(me.id)) return 'noshift';
+      return '';
+    }
+    function posShiftGateHtml() {
+      var b = posShiftBlock();
+      if (!b) return '';
+      return '<div style="background:#FDECEC;border:1px solid #F5C2C2;color:#9B1C1C;border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:12px;font-size:0.82rem;">' +
+        (b === 'nostaff'
+          ? '<b>Akun Anda belum terdaftar sebagai staf.</b> Daftarkan akun ini di menu Data Barber (misalnya sebagai Kasir), lalu buka shift untuk bisa menerima pembayaran.'
+          : '<b>Anda belum buka shift.</b> Buka shift dan isi modal awal laci kas untuk bisa menerima pembayaran.' +
+            '<div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')">Buka Shift Sekarang</button></div>') +
+      '</div>';
+    }
+
+    function posShiftTopHtml() {
+      var b = posShiftBlock();
+      if (!b) return '';
+      if (b === 'nostaff') return '<div class="pos-shift-bar"><span><b>Akun belum terdaftar sebagai staf.</b> Daftarkan di Data Barber agar bisa menerima pembayaran.</span></div>';
+      return '<div class="pos-shift-bar"><span><b>Belum buka shift.</b> Wajib sebelum menerima pembayaran.</span>' +
+        '<button type="button" class="btn btn-primary btn-sm" onclick="doShift(\'open\')">Buka Shift</button></div>';
+    }
+
+    function posQrisHintHtml() {
+      var bid = getMyBranchId() || APP_STATE.branchFilter || '';
+      if (!bid) { var act = getActiveBranches(); if (act.length === 1) bid = act[0].id; }
+      var ok = bid && branchQris(bid);
+      return '<div style="display:flex;gap:8px;align-items:flex-start;font-size:0.78rem;border-radius:10px;padding:8px 10px;margin:-4px 0 12px;' +
+        (ok ? 'background:var(--primary-soft);color:var(--primary);">' : 'background:#F5F7FB;color:var(--text-muted);">') +
+        '<i data-lucide="qr-code" style="width:15px;height:15px;flex-shrink:0;margin-top:1px;"></i><span>' +
+        (ok ? 'QR pembayaran akan tampil setelah menekan <b>Proses Pembayaran</b>.'
+            : (bid ? 'QRIS cabang ini belum dipasang' + (APP_STATE.currentUser.role === 'owner' ? ' (atur di menu Multi Cabang)' : '') + '. Pelanggan memindai QRIS di meja kasir.'
+                   : 'Pilih cabang untuk menampilkan QRIS cabang.')) +
+        '</span></div>';
+    }
+
+    function checkoutPos() {
+      var gate = posShiftBlock();
+      if (gate) {
+        showToast('warning', gate === 'nostaff' ? 'Akun Anda belum terdaftar sebagai staf.' : 'Buka shift dulu sebelum menerima pembayaran.');
+        return;
+      }
+      var pos = APP_STATE.pos;
+      if (pos.cart.length === 0) {
+        showToast('warning', 'Keranjang masih kosong.');
+        return;
+      }
+
+      var subtotal = 0;
+      for (var i = 0; i < pos.cart.length; i++) {
+        var c = pos.cart[i];
+        if (c.item_type === 'service' && !c.barber_id) {
+          Swal.fire({ icon: 'warning', title: 'Pilih Barber', text: 'Silakan pilih barber untuk layanan "' + c.item_name + '".', confirmButtonColor: '#1D4FCB' });
+          return;
+        }
+        subtotal += (c.unit_price * c.qty) - (c.discount || 0);
+      }
+
+      var orderDisc = pos.discountType === 'percent'
+        ? Math.round((subtotal * Number(pos.discountValue || 0)) / 100)
+        : Number(pos.discountValue || 0);
+      var redeemRp = Number(pos.redeemPointsRp || 0);
+      if (orderDisc + redeemRp > subtotal) orderDisc = Math.max(0, subtotal - redeemRp);
+      var total = Math.max(0, subtotal - orderDisc - redeemRp);
+
+      var tip = posTipTotal();
+      if (pos.paymentMethod === 'Tunai' && Number(pos.cashReceived || 0) < total + tip) {
+        Swal.fire({ icon: 'warning', title: 'Uang Tunai Kurang', text: 'Nominal tunai diterima kurang dari total tagihan' + (tip ? ' + tip' : '') + ' (' + formatRupiah(total + tip) + ').', confirmButtonColor: '#1D4FCB' });
+        return;
+      }
+
+      var trxBranch = getMyBranchId();
+      if (!trxBranch && APP_STATE.currentUser.role !== 'owner') {
+        if (getActiveBranches().length) {
+          showToast('warning', 'Akun Anda belum ditugaskan ke cabang. Hubungi Owner.');
+          return;
+        }
+      } else if (!trxBranch) trxBranch = APP_STATE.branchFilter || '';
+      if (!trxBranch && APP_STATE.currentUser.role === 'owner') {
+        var actB = getActiveBranches();
+        if (actB.length === 1) trxBranch = actB[0].id;
+        else if (actB.length > 1) {
+          showToast('warning', 'Pilih cabang terlebih dahulu pada pilihan "Cabang" di atas sebelum checkout.');
+          return;
+        }
+      }
+      var payload = {
+        branch_id: trxBranch,
+        customer_id: pos.selectedCustomerId,
+        appointment_id: pos.linkedAppointmentId,
+        items: pos.cart,
+        discount_total: orderDisc + redeemRp,
+        redeem_points_rp: redeemRp,
+        payment_method: pos.paymentMethod,
+        cash_received: pos.paymentMethod === 'Tunai' ? Number(pos.cashReceived || 0) : total + tip,
+        tips: posTipList()
+      };
+
+      var submit = function() {
+        showLoading('Memproses transaksi...');
+        google.script.run
+          .withSuccessHandler(function(res) {
+            clearPosCart();
+            refreshAllData(false);
+            showReceiptModal(res.transaction, res.items);
+          })
+          .withFailureHandler(handleServerError)
+          .createTransaction(APP_STATE.authToken, payload);
+      };
+      if (pos.paymentMethod === 'QRIS' && total + tip > 0 && branchQris(trxBranch)) {
+        showPosQris(trxBranch, total + tip, submit);
+        return;
+      }
+      submit();
+    }
+
+    /* =========================================================================
+       RIWAYAT TRANSAKSI (halaman sendiri)
+       ========================================================================= */
+    APP_STATE.trxFilter = { period: 'today', start: '', end: '', q: '', method: '', status: '' };
+
+    function trxRange() {
+      var f = APP_STATE.trxFilter, today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+      if (f.period === 'today') return [today, today];
+      if (f.period === 'week') { var d = new Date(today); d.setDate(d.getDate() - 6); return [d.toISOString().slice(0, 10), today]; }
+      if (f.period === 'month') return [today.slice(0, 7) + '-01', today];
+      if (f.period === 'all') return ['0000-00-00', '9999-99-99'];
+      return [f.start || today, f.end || today];
+    }
+
+    function setTrxFilter(key, val) {
+      APP_STATE.trxFilter[key] = val;
+      if (key === 'start' || key === 'end') APP_STATE.trxFilter.period = 'custom';
+      renderTransactionsPage();
+      if (key === 'q') {
+        var el = document.getElementById('trxSearch');
+        if (el) { el.focus(); var n = el.value.length; try { el.setSelectionRange(n, n); } catch (e) {} }
+      }
+    }
+
+    function renderTransactionsPage() {
+      var f = APP_STATE.trxFilter, r = trxRange();
+      var role = APP_STATE.currentUser.role;
+      var canVoid = role === 'owner' || role === 'manager';
+      var q = String(f.q || '').toLowerCase();
+      var list = APP_STATE.data.transactions.filter(function(t) {
+        var dt = String(t.created_at).slice(0, 10);
+        if (dt < r[0] || dt > r[1]) return false;
+        if (!inBranch(t)) return false;
+        if (f.method && t.payment_method !== f.method) return false;
+        if (f.status && t.status !== f.status) return false;
+        if (q && String(t.invoice_no).toLowerCase().indexOf(q) === -1 && getCustomerName(t.customer_id).toLowerCase().indexOf(q) === -1) return false;
+        return true;
+      }).slice().sort(function(a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+
+      var paid = list.filter(function(t) { return t.status === 'paid'; });
+      var sum = paid.reduce(function(a, t) { return a + Number(t.total || 0); }, 0);
+      var voided = list.length - paid.length;
+
+      var rows = list.map(function(t) {
+        var isVoid = t.status === 'void';
+        var its = APP_STATE.data.transactionItems.filter(function(i) { return i.transaction_id === t.id; });
+        var names = its.map(function(i) { return i.item_name + (Number(i.qty) > 1 ? ' x' + i.qty : ''); }).join(', ');
+        var when = String(t.created_at).slice(0, 16).replace('T', ' ').replace(' ', ' • ');
+        return '<div class="trx-row' + (isVoid ? ' void' : '') + '">' +
+          '<div class="trx-ic"><i data-lucide="' + (isVoid ? 'receipt' : 'receipt-text') + '"></i></div>' +
+          '<div class="trx-main">' +
+            '<div class="trx-top"><b>' + escapeHtml(t.invoice_no) + '</b><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'Dibatalkan' : 'Lunas') + '</span></div>' +
+            '<div class="trx-sub">' + escapeHtml(getCustomerName(t.customer_id)) + ' &middot; ' + escapeHtml(t.payment_method || '-') + (getActiveBranches().length ? ' &middot; ' + escapeHtml(getBranchName(t.branch_id)) : '') + '</div>' +
+            (names ? '<div class="trx-items">' + escapeHtml(names) + '</div>' : '') +
+            '<div class="trx-when">' + escapeHtml(when) + '</div>' +
+          '</div>' +
+          '<div class="trx-side">' +
+            '<div class="trx-total">' + formatRupiah(t.total) + '</div>' +
+            '<div class="trx-act">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="viewTransactionReceipt(\'' + t.id + '\')" title="Lihat / cetak struk"><i data-lucide="printer" style="width:14px;height:14px;"></i></button>' +
+              (!isVoid && canVoid ? '<button type="button" class="btn btn-danger btn-sm" onclick="confirmVoidTransaction(\'' + t.id + '\', \'' + escapeHtml(t.invoice_no) + '\')" title="Void transaksi"><i data-lucide="x-circle" style="width:14px;height:14px;"></i></button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      var pb = function(id, label) {
+        return '<button type="button" class="seg-tab ' + (f.period === id ? 'active' : '') + '" onclick="setTrxFilter(\'period\', \'' + id + '\')">' + label + '</button>';
+      };
+      var methods = ['Tunai', 'QRIS', 'Transfer', 'Debit'];
+
+      var html =
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<div class="trx-filters">' +
+            '<div class="seg-tabs" style="overflow-x:auto;max-width:100%;">' + pb('today', 'Hari Ini') + pb('week', '7 Hari') + pb('month', 'Bulan Ini') + pb('all', 'Semua') + '</div>' +
+            '<div class="trx-dates"><input type="date" class="form-control" value="' + (f.period === 'all' ? '' : r[0]) + '" onchange="setTrxFilter(\'start\', this.value)"><span>s/d</span><input type="date" class="form-control" value="' + (f.period === 'all' ? '' : r[1]) + '" onchange="setTrxFilter(\'end\', this.value)"></div>' +
+          '</div>' +
+          '<div class="trx-filters" style="margin-top:10px;">' +
+            '<label class="pos-search" style="max-width:none;"><i data-lucide="search"></i><input id="trxSearch" type="text" class="form-control" placeholder="Cari invoice / pelanggan..." value="' + escapeHtml(f.q) + '" oninput="setTrxFilter(\'q\', this.value)"></label>' +
+            '<select class="form-control" style="width:auto;min-width:140px;" onchange="setTrxFilter(\'method\', this.value)"><option value="">Semua metode</option>' +
+              methods.map(function(m) { return '<option value="' + m + '"' + (f.method === m ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select>' +
+            '<select class="form-control" style="width:auto;min-width:130px;" onchange="setTrxFilter(\'status\', this.value)"><option value="">Semua status</option>' +
+              '<option value="paid"' + (f.status === 'paid' ? ' selected' : '') + '>Paid</option><option value="void"' + (f.status === 'void' ? ' selected' : '') + '>Void</option></select>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="kpi-grid trx-kpi">' +
+          '<div class="card kpi-card dark"><div class="kpi-label">Total omzet</div><div class="kpi-val">' + formatRupiah(sum) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Transaksi paid</div><div class="kpi-val">' + paid.length + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Void</div><div class="kpi-val">' + voided + '</div></div>' +
+        '</div>' +
+
+        '<div class="card" style="padding:6px 16px;">' +
+          (rows || '<div style="text-align:center;color:var(--text-muted);padding:32px 10px;">Belum ada transaksi pada periode ini.</div>') +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function viewTransactionReceipt(trxId) {
+      var trx = APP_STATE.data.transactions.find(function(t) { return t.id === trxId; });
+      if (!trx) return;
+      var items = APP_STATE.data.transactionItems.filter(function(it) { return it.transaction_id === trxId; });
+      showReceiptModal(trx, items);
+    }
+
+    function receiptSettings() {
+      var s = APP_STATE.data.settings || {};
+      return {
+        paper: s.receipt_paper === '58' ? '58' : '80',
+        showLogo: s.receipt_show_logo !== '0',
+        showCashier: s.receipt_show_cashier !== '0',
+        header: s.receipt_header || '',
+        footer: s.receipt_footer || ''
+      };
+    }
+    // identitas di struk: cabang transaksi (jika ada), selain itu data toko
+    function receiptShop(trx) {
+      var s = APP_STATE.data.settings || {};
+      var br = trx && trx.branch_id ? (APP_STATE.data.branches || []).find(function(b) { return b.id === trx.branch_id; }) : null;
+      return {
+        name: s.shop_name || 'BarberSync Pro',
+        branch: br && getActiveBranches().length > 1 ? br.name : '',
+        address: (br && br.address) || s.shop_address || '',
+        phone: (br && br.phone) || s.shop_phone || ''
+      };
+    }
+    function receiptCashierName(trx) {
+      if (!trx || !trx.cashier_id) return '';
+      var me = APP_STATE.currentUser || {};
+      if (String(trx.cashier_id) === String(me.id)) return me.name || '';
+      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.user_id && String(x.user_id) === String(trx.cashier_id); });
+      if (b) return b.name;
+      var u = (APP_STATE.data.users || []).find(function(x) { return String(x.id) === String(trx.cashier_id); });
+      return u ? u.name : '';
+    }
+    function receiptAmounts(trx) {
+      var tip = Number(trx.tip_amount || 0), total = Number(trx.total || 0);
+      var tips = Array.isArray(trx.tips) && trx.tips.length ? trx.tips
+        : (tip > 0 && trx.tip_barber_id ? [{ barber_id: trx.tip_barber_id, amount: tip }] : []);
+      return { tip: tip, tips: tips, total: total, paid: total + tip, cash: trx.payment_method === 'Tunai' };
+    }
+    function buildReceiptHtml(trx, items, cfg) {
+      cfg = cfg || receiptSettings();
+      var shop = receiptShop(trx), a = receiptAmounts(trx);
+      var cashier = cfg.showCashier ? receiptCashierName(trx) : '';
+      var row = function(l, r, cls) { return '<div class="rc-row' + (cls ? ' ' + cls : '') + '"><span>' + l + '</span><span>' + r + '</span></div>'; };
+      var nl = function(t) { return escapeHtml(t).replace(/\n/g, '<br>'); };
+      var itemLines = items.map(function(it) {
+        var qty = Number(it.qty || 1);
+        return '<div class="rc-item">' +
+          row(escapeHtml(it.item_name), formatRupiah(it.subtotal)) +
+          (qty > 1 || Number(it.discount) > 0 ? '<div class="rc-sub">' + qty + ' x ' + formatRupiah(it.unit_price) + (Number(it.discount) > 0 ? ' (disk. ' + formatRupiah(it.discount) + ')' : '') + '</div>' : '') +
+          (it.barber_id ? '<div class="rc-sub">Barber: ' + escapeHtml(getBarberName(it.barber_id)) + '</div>' : '') +
+        '</div>';
+      }).join('');
+      return '<div class="rc' + (cfg.paper === '58' ? ' w58' : '') + '">' +
+        '<div class="rc-c">' +
+          (cfg.showLogo ? '<img class="rc-logo app-logo-sync" data-logo-variant="full" src="' + escapeHtml(getActiveLogoSrc('full')) + '" alt="" onerror="handleLogoError(this, \'full\')">' : '') +
+          '<div class="rc-shop">' + escapeHtml(shop.name) + '</div>' +
+          (shop.branch ? '<div>' + escapeHtml(shop.branch) + '</div>' : '') +
+          (shop.address ? '<div class="rc-sm">' + escapeHtml(shop.address) + '</div>' : '') +
+          (shop.phone ? '<div class="rc-sm">Telp/WA: ' + escapeHtml(shop.phone) + '</div>' : '') +
+          (cfg.header ? '<div class="rc-sm" style="margin-top:3px;">' + nl(cfg.header) + '</div>' : '') +
+        '</div>' +
+        (trx.status === 'void' ? '<div class="rc-void">VOID / BATAL</div>' : '') +
+        '<hr class="rc-hr">' +
+        row('No', escapeHtml(trx.invoice_no || '-'), 'rc-meta') +
+        row('Tanggal', escapeHtml(String(trx.created_at || '').replace('T', ' ').slice(0, 16)), 'rc-meta') +
+        (cashier ? row('Kasir', escapeHtml(cashier), 'rc-meta') : '') +
+        row('Pelanggan', escapeHtml(getCustomerName(trx.customer_id)), 'rc-meta') +
+        '<hr class="rc-hr">' +
+        itemLines +
+        '<hr class="rc-hr">' +
+        row('Subtotal', formatRupiah(trx.subtotal)) +
+        (Number(trx.discount_total) > 0 ? row('Diskon / poin', '-' + formatRupiah(trx.discount_total)) : '') +
+        row('TOTAL', formatRupiah(a.total), 'rc-big') +
+        (a.tip > 0 ? a.tips.map(function(t) { return row('Tip ' + escapeHtml(getBarberName(t.barber_id)), formatRupiah(t.amount)); }).join('') + row('Total dibayar', formatRupiah(a.paid), 'rc-big') : '') +
+        '<hr class="rc-hr">' +
+        (a.cash
+          ? row('Tunai', formatRupiah(trx.cash_received)) + row('Kembali', formatRupiah(trx.change_amount))
+          : row('Pembayaran', escapeHtml(trx.payment_method) + ' ' + formatRupiah(a.paid))) +
+        (cfg.footer ? '<hr class="rc-hr"><div class="rc-c rc-sm">' + nl(cfg.footer) + '</div>' : '') +
+      '</div>';
+    }
+    function receiptWaText(trx, items) {
+      var cfg = receiptSettings(), shop = receiptShop(trx), a = receiptAmounts(trx);
+      var L = [];
+      L.push('*' + shop.name + '*' + (shop.branch ? ' - ' + shop.branch : ''));
+      if (shop.address) L.push(shop.address);
+      if (trx.status === 'void') L.push('*VOID / BATAL*');
+      L.push('------------------------');
+      L.push('No: ' + trx.invoice_no);
+      L.push('Tanggal: ' + String(trx.created_at || '').replace('T', ' ').slice(0, 16));
+      L.push('Pelanggan: ' + getCustomerName(trx.customer_id));
+      L.push('------------------------');
+      items.forEach(function(it) {
+        L.push('- ' + it.item_name + (Number(it.qty) > 1 ? ' x' + it.qty : '') + ': ' + formatRupiah(it.subtotal) +
+               (it.barber_id ? ' (' + getBarberName(it.barber_id) + ')' : ''));
+      });
+      L.push('------------------------');
+      if (Number(trx.discount_total) > 0) L.push('Subtotal: ' + formatRupiah(trx.subtotal), 'Diskon/poin: -' + formatRupiah(trx.discount_total));
+      L.push('*Total: ' + formatRupiah(a.total) + '*');
+      if (a.tip > 0) {
+        a.tips.forEach(function(t) { L.push('Tip ' + getBarberName(t.barber_id) + ': ' + formatRupiah(t.amount)); });
+        L.push('*Total dibayar: ' + formatRupiah(a.paid) + '*');
+      }
+      if (a.cash) L.push('Tunai: ' + formatRupiah(trx.cash_received) + ' | Kembali: ' + formatRupiah(trx.change_amount));
+      else L.push('Pembayaran: ' + trx.payment_method);
+      L.push('', cfg.footer || 'Terima kasih!');
+      return L.join('\n');
+    }
+
+    function showReceiptModal(trx, items) {
+      var cust = APP_STATE.data.customers.find(function(c) { return c.id === trx.customer_id; });
+      var custPhone = cust ? waPhone(cust.phone) : '';
+      var waUrl = 'https://wa.me/' + custPhone + '?text=' + encodeURIComponent(receiptWaText(trx, items));
+      APP_STATE.lastReceipt = { trx: trx, items: items };
+      var html =
+        '<div class="rc-wrap">' + buildReceiptHtml(trx, items) + '</div>' +
+        '<div class="no-print" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;">' +
+          '<a href="' + waUrl + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm"><i data-lucide="message-circle" style="width:15px;height:15px;"></i> Kirim WhatsApp</a>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="printThermalReceipt()"><i data-lucide="printer" style="width:15px;height:15px;"></i> Cetak Struk</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Tutup</button>' +
+        '</div>';
+      openModal(html);
+    }
+
+    function printThermalReceipt() {
+      var last = APP_STATE.lastReceipt;
+      if (!last) return;
+      var cfg = receiptSettings();
+      var root = document.getElementById('receiptPrintRoot');
+      if (!root) { root = document.createElement('div'); root.id = 'receiptPrintRoot'; document.body.appendChild(root); }
+      root.innerHTML = buildReceiptHtml(last.trx, last.items, cfg);
+      var widthMm = cfg.paper === '58' ? 58 : 80;
+      var go = function() {
+        // tinggi halaman mengikuti panjang struk, agar printer thermal tidak menggulung kertas kosong
+        root.style.display = 'block'; root.style.position = 'absolute'; root.style.left = '-9999px'; root.style.width = widthMm + 'mm';
+        var hMm = Math.ceil(root.scrollHeight * 25.4 / 96) + 6;
+        root.removeAttribute('style');
+        var st = document.getElementById('receiptPageStyle');
+        if (!st) { st = document.createElement('style'); st.id = 'receiptPageStyle'; document.head.appendChild(st); }
+        st.textContent = '@media print { @page { size: ' + widthMm + 'mm ' + Math.max(hMm, 60) + 'mm; margin: 0; } #receiptPrintRoot { width: ' + widthMm + 'mm; } }';
+        document.body.classList.add('printing-receipt');
+        window.print();
+        setTimeout(function() { document.body.classList.remove('printing-receipt'); }, 500);
+      };
+      var img = root.querySelector('img');
+      if (img && !img.complete) { img.onload = img.onerror = go; setTimeout(function() { if (!document.body.classList.contains('printing-receipt')) go(); }, 1500); }
+      else go();
+    }
+
+    function confirmVoidTransaction(trxId, invoiceNo) {
+      var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : '';
+      if (role !== 'owner' && role !== 'manager') {
+        showToast('warning', 'Hanya Owner atau Manager yang memiliki izin untuk membatalkan (void) transaksi.');
+        return;
+      }
+      Swal.fire({
+        title: 'Batalkan (Void) Transaksi?',
+        text: 'Transaksi ' + invoiceNo + ' akan dibatalkan dan stok produk akan dikembalikan otomatis.',
+        input: 'text',
+        inputPlaceholder: 'Alasan pembatalan wajib diisi...',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#C2412F',
+        confirmButtonText: 'Ya, Void Transaksi',
+        inputValidator: function(value) {
+          if (!value) {
+            return 'Anda wajib mengisi alasan pembatalan transaksi!';
+          }
+        }
+      }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Membatalkan transaksi...');
+          google.script.run
+            .withSuccessHandler(function(r) {
+              showToast('success', r.message);
+              refreshAllData(false);
+            })
+            .withFailureHandler(handleServerError)
+            .voidTransaction(APP_STATE.authToken, trxId, res.value);
+        }
+      });
+    }
+
+    /* =========================================================================
+       3. MODUL BOOKING (SINKRONISASI RESERVASI WEBSITE EKSTERNAL)
+       ========================================================================= */
+    var BOOKING_FILTERS = [
+      { id: 'upcoming', label: 'Mendatang' },
+      { id: 'today', label: 'Hari Ini' },
+      { id: 'history', label: 'Riwayat' },
+      { id: 'all', label: 'Semua' }
+    ];
+    var bookingFilter = 'upcoming';
+
+    function setBookingFilter(f) {
+      bookingFilter = f;
+      renderBookingPage();
+    }
+
+    function bookingDayLabel(day, today) {
+      var dt = new Date(day + 'T00:00:00Z');
+      var diff = Math.round((dt - new Date(today + 'T00:00:00Z')) / 86400000);
+      var names = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+      var rel = diff === 0 ? 'Hari ini' : (diff === 1 ? 'Besok' : (diff === -1 ? 'Kemarin' : names[dt.getUTCDay()]));
+      return { rel: rel, full: names[dt.getUTCDay()] + ', ' + shortDate(day) };
+    }
+
+    function renderBookingPage() {
+      var today = APP_STATE.data.serverDate;
+      var closed = ['done', 'cancelled', 'skipped'];
+      var allBookings = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking' && aptInBranch(a); });
+      var isHistory = function(a) { return String(a.appointment_date).slice(0, 10) < today || closed.indexOf(a.status) !== -1; };
+      var bookings = allBookings.filter(function(a) {
+        var d = String(a.appointment_date).slice(0, 10);
+        if (bookingFilter === 'upcoming') return d >= today && closed.indexOf(a.status) === -1;
+        if (bookingFilter === 'today') return d === today;
+        if (bookingFilter === 'history') return isHistory(a);
+        return true;
+      });
+      var key = function(a) { return String(a.appointment_date).slice(0, 10) + ' ' + String(a.appointment_time || ''); };
+      var desc = bookingFilter === 'history' || bookingFilter === 'all';
+      bookings.sort(function(a, b) { var x = key(a), y = key(b); return x < y ? (desc ? 1 : -1) : (x > y ? (desc ? -1 : 1) : 0); });
+      var counts = {
+        upcoming: allBookings.filter(function(a) { return String(a.appointment_date).slice(0, 10) >= today && closed.indexOf(a.status) === -1; }).length,
+        today: allBookings.filter(function(a) { return String(a.appointment_date).slice(0, 10) === today; }).length,
+        history: allBookings.filter(isHistory).length,
+        all: allBookings.length
+      };
+      var pendingCount = allBookings.filter(function(a) { return a.status === 'pending' && String(a.appointment_date).slice(0, 10) >= today; }).length;
+      var filterBar = BOOKING_FILTERS.map(function(f) {
+        return '<button type="button" class="bk-tab' + (bookingFilter === f.id ? ' active' : '') + '" onclick="setBookingFilter(\'' + f.id + '\')">' +
+          f.label + ' <span>' + counts[f.id] + '</span></button>';
+      }).join('');
+      var emptyMsg = { upcoming: 'Tidak ada booking mendatang.', today: 'Tidak ada booking untuk hari ini.', history: 'Belum ada riwayat booking.', all: 'Belum ada data booking.' }[bookingFilter];
+      var multiBranch = getActiveBranches().length > 1;
+
+      var itemHtml = function(b) {
+        var cust = APP_STATE.data.customers.find(function(c) { return c.id === b.customer_id; });
+        var waMsg = 'Halo ' + (cust ? cust.name : 'Kak') + ', konfirmasi jadwal booking di *' +
+          (APP_STATE.data.settings.shop_name || 'BarberSync Pro') + '*:\n' +
+          'Tanggal: ' + b.appointment_date + ' pukul ' + b.appointment_time + '\n' +
+          'Layanan: ' + getServiceName(b.service_id) + '\n' +
+          (b.price != null && b.price !== '' ? 'Harga booking: ' + formatRupiah(b.price) + '\n' : '') +
+          'Barber: ' + getBarberName(b.barber_id) + '\n' +
+          (multiBranch && b.branch_id ? 'Cabang: ' + getBranchName(b.branch_id) + '\n' : '') +
+          'Kami tunggu kedatangannya!';
+        var waLink = 'https://wa.me/' + (cust ? waPhone(cust.phone) : '') + '?text=' + encodeURIComponent(waMsg);
+        var badgeCls = b.status === 'confirmed' ? 'badge-green' : (b.status === 'done' ? 'badge-blue' : (b.status === 'cancelled' || b.status === 'skipped' ? 'badge-red' : 'badge-amber'));
+        var isActionable = closed.indexOf(b.status) === -1;
+        var isToday = String(b.appointment_date).slice(0, 10) === today;
+        var meta = [
+          '<span><i data-lucide="scissors"></i>' + escapeHtml(getBarberName(b.barber_id)) + '</span>',
+          (multiBranch && b.branch_id ? '<span><i data-lucide="map-pin"></i>' + escapeHtml(getBranchName(b.branch_id)) + '</span>' : ''),
+          (b.source === 'website' ? '<span><i data-lucide="globe"></i>Website</span>' : '')
+        ].join('');
+        var acts =
+          (isActionable ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + b.id + '\')"><i data-lucide="shopping-bag" style="width:14px;height:14px;"></i> Bayar</button>' : '') +
+          (isActionable && b.status === 'pending' ? '<button type="button" class="btn btn-soft btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')"><i data-lucide="check" style="width:14px;height:14px;"></i> Konfirmasi</button>' : '') +
+          (isActionable && isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')"><span class="bk-lbl">Masuk </span>Antrean</button>' : '') +
+          '<a href="' + waLink + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm bk-ic" title="Kirim konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i><span class="bk-lbl"> WA</span></a>' +
+          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm bk-ic" title="Batalkan booking" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')"><i data-lucide="x" style="width:14px;height:14px;"></i><span class="bk-lbl"> Batal</span></button>' : '');
+        return '<div class="bk-item' + (isActionable ? '' : ' closed') + (b.status === 'pending' ? ' pending' : '') + '">' +
+          '<div class="bk-time"><b>' + escapeHtml(b.appointment_time || '-') + '</b><span>' + escapeHtml(b.queue_number || '') + '</span></div>' +
+          '<div class="bk-body">' +
+            '<div class="bk-top"><div class="bk-name">' + escapeHtml(getCustomerName(b.customer_id)) + '</div>' +
+              '<span class="badge ' + badgeCls + '">' + escapeHtml(BOOKING_STATUS_LABEL[b.status] || b.status) + '</span></div>' +
+            '<div class="bk-svc">' + escapeHtml(getServiceName(b.service_id)) +
+              (b.price != null && b.price !== '' ? ' <b>' + formatRupiah(b.price) + '</b>' : '') +
+              (b.duration_minutes ? ' &middot; ' + b.duration_minutes + ' mnt' : '') + '</div>' +
+            '<div class="bk-meta">' + meta + '</div>' +
+            (b.notes ? '<div class="bk-note"><i data-lucide="sticky-note"></i>' + escapeHtml(b.notes) + '</div>' : '') +
+            '<div class="bk-acts">' + acts + '</div>' +
+          '</div>' +
+        '</div>';
+      };
+
+      // kelompokkan per tanggal
+      var groups = [], cur = null;
+      bookings.forEach(function(b) {
+        var day = String(b.appointment_date).slice(0, 10);
+        if (!cur || cur.day !== day) { cur = { day: day, items: [] }; groups.push(cur); }
+        cur.items.push(b);
+      });
+      var listHtml = groups.map(function(g) {
+        var lb = bookingDayLabel(g.day, today);
+        return '<div class="bk-group">' +
+          '<div class="bk-day"><b>' + escapeHtml(lb.rel) + '</b><span>' + escapeHtml(lb.rel === lb.full.split(',')[0] ? shortDate(g.day) : lb.full) + '</span><em>' + g.items.length + ' booking</em></div>' +
+          g.items.map(itemHtml).join('') +
+        '</div>';
+      }).join('');
+
+      var html =
+        '<div class="card">' +
+          '<div class="bk-head">' +
+            '<div>' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Daftar Reservasi Booking</h3>' +
+              '<p style="font-size:0.8rem;color:var(--text-muted);">Booking dari website pelanggan dan yang ditambahkan staf' + (pendingCount ? ' &middot; <b style="color:#8A5A12;">' + pendingCount + ' menunggu konfirmasi</b>' : '') + '</p>' +
+            '</div>' +
+            '<div class="bk-head-acts">' +
+              '<button type="button" class="btn btn-primary btn-sm" onclick="openBookingModal()"><i data-lucide="plus" style="width:14px;height:14px;"></i> Tambah Booking</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()" title="Salin link booking untuk pelanggan"><i data-lucide="link" style="width:14px;height:14px;"></i> Link<span class="bk-lbl"> Pelanggan</span></button>' +
+              '<button type="button" class="btn btn-secondary btn-sm bk-icon-btn" onclick="refreshAllData()" title="Muat ulang"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i></button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="bk-tabs">' + filterBar + '</div>' +
+          (listHtml || '<div class="bk-empty"><i data-lucide="calendar-x"></i><div>' + emptyMsg + '</div></div>') +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    /* ---- Booking: tambah manual oleh staf & link booking pelanggan ---- */
+    function statusLabel(v) {
+      var m = { available: 'Tersedia', busy: 'Sibuk', off: 'Libur', active: 'Aktif', inactive: 'Nonaktif', suspended: 'Ditangguhkan' };
+      return m[v] || BOOKING_STATUS_LABEL[v] || v || '';
+    }
+    var BOOKING_STATUS_LABEL = { pending: 'Menunggu Konfirmasi', confirmed: 'Terkonfirmasi', waiting: 'Masuk Antrean', in_progress: 'Dilayani', done: 'Selesai', cancelled: 'Dibatalkan', skipped: 'Dilewati' };
+
+    function copyBookingLink() {
+      var link = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'booking.html';
+      var done = function() { showToast('success', 'Link booking disalin: ' + link); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(done, function() { window.prompt('Salin link booking pelanggan:', link); });
+      } else {
+        window.prompt('Salin link booking pelanggan:', link);
+      }
+    }
+
+    function openBookingModal() {
+      var d = APP_STATE.data;
+      var custOpts = '<option value="__new__">+ Pelanggan baru</option>' + d.customers.map(function(c) {
+        return '<option value="' + c.id + '">' + escapeHtml(c.name) + ' (' + escapeHtml(c.phone) + ')</option>';
+      }).join('');
+      var brbOpts = d.barbers.some(function(b) { return (b.staff_role || 'barber') !== 'cashier'; }) ? 'ok' : '';
+      var srvOpts = d.services.filter(function(s) { return s.is_active; }).map(function(s) {
+        return '<option value="' + s.id + '">' + escapeHtml(s.name) + ' (' + formatRupiah(s.booking_price != null && s.booking_price !== '' ? s.booking_price : s.price) + ', ' + (s.booking_duration_minutes != null && s.booking_duration_minutes !== '' ? s.booking_duration_minutes : s.duration_minutes) + ' mnt)</option>';
+      }).join('');
+      if (!brbOpts || !srvOpts) {
+        showToast('warning', 'Tambahkan minimal 1 barber (menu Staff) dan 1 layanan aktif terlebih dahulu.');
+        return;
+      }
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">Tambah Booking Baru</h3>' +
+        '<form onsubmit="submitBookingForm(event)">' +
+          '<div class="form-group"><label class="form-label">Pelanggan</label><select id="bkCust" class="form-control" onchange="onBookingCustChange()" required>' + custOpts + '</select></div>' +
+          '<div id="bkNewWrap">' +
+            '<div class="form-group"><label class="form-label">Nama Pelanggan Baru</label><input type="text" id="bkNewName" class="form-control" placeholder="Nama lengkap"></div>' +
+            '<div class="form-group"><label class="form-label">Nomor WhatsApp</label><input type="tel" id="bkNewPhone" class="form-control" placeholder="08xxxxxxxxxx"></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Layanan</label><select id="bkSrv" class="form-control" onchange="loadBookingSlots()" required>' + srvOpts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="bkDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '" onchange="fillBookingBarbers(); loadBookingSlots()" required></div>' +
+          '<div class="form-group"><label class="form-label">Barber</label><select id="bkBrb" class="form-control" onchange="loadBookingSlots()" required></select>' +
+            '<div id="bkBrbInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
+          '<div class="form-group"><label class="form-label">Jam</label><select id="bkTime" class="form-control" required><option value="">Memuat jam tersedia...</option></select>' +
+            '<div id="bkTimeInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Hanya jam yang sesuai slot jadwal barber dan belum terisi yang bisa dipilih.</div></div>' +
+          '<div class="form-group"><label class="form-label">Catatan (Opsional)</label><input type="text" id="bkNotes" class="form-control" placeholder="Permintaan model potongan..."></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Booking</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+      fillBookingBarbers();
+      loadBookingSlots();
+    }
+
+    // Pilihan barber di form booking mengikuti jadwal kerja pada tanggal terpilih (dan filter cabang).
+    function fillBookingBarbers() {
+      var sel = document.getElementById('bkBrb');
+      var dateEl = document.getElementById('bkDate');
+      if (!sel || !dateEl) return;
+      var date = dateEl.value || APP_STATE.data.serverDate;
+      var prev = sel.value;
+      var f = activeBranchFilter();
+      var multi = getActiveBranches().length > 1;
+      var list = (APP_STATE.data.barbers || []).filter(function(b) {
+        if ((b.staff_role || 'barber') === 'cashier' || b.status === 'off') return false;
+        var br = barberBranchOn(b.id, date);
+        return !f || !br || br === f;
+      }).map(function(b) {
+        var sch = staffScheduleOn(b, date) || { working: true };
+        return { b: b, sch: sch, br: barberBranchOn(b.id, date) };
+      });
+      list.sort(function(x, y) { return (x.sch.working ? 0 : 1) - (y.sch.working ? 0 : 1) || String(x.b.name).localeCompare(String(y.b.name)); });
+      var working = list.filter(function(x) { return x.sch.working; });
+      sel.innerHTML = list.map(function(x) {
+        var lbl = x.b.name + (x.sch.working
+          ? ' · ' + x.sch.start + '–' + x.sch.end + (multi && x.br ? ' · ' + getBranchName(x.br) : '')
+          : ' — ' + (x.sch.off || 'Libur'));
+        return '<option value="' + x.b.id + '"' + (x.sch.working ? '' : ' disabled') + '>' + escapeHtml(lbl) + '</option>';
+      }).join('') || '<option value="">Tidak ada barber</option>';
+      var keep = working.some(function(x) { return x.b.id === prev; });
+      sel.value = keep ? prev : (working[0] ? working[0].b.id : '');
+      var info = document.getElementById('bkBrbInfo');
+      if (info) info.textContent = working.length
+        ? working.length + ' barber bertugas pada tanggal ini' + (f ? ' di ' + getBranchName(f) : '') + '. Barber yang libur tidak bisa dipilih.'
+        : 'Tidak ada barber yang bertugas pada tanggal ini. Pilih tanggal lain.';
+    }
+
+    var bookingSlotReq = 0;
+    function loadBookingSlots() {
+      var sel = document.getElementById('bkTime');
+      var info = document.getElementById('bkTimeInfo');
+      if (!sel) return;
+      var brb = document.getElementById('bkBrb').value;
+      var srv = document.getElementById('bkSrv').value;
+      var date = document.getElementById('bkDate').value;
+      sel.innerHTML = '<option value="">Memuat jam tersedia...</option>';
+      sel.disabled = true;
+      if (!brb || !srv || !date) {
+        sel.innerHTML = '<option value="">Pilih barber, layanan & tanggal</option>';
+        return;
+      }
+      var my = ++bookingSlotReq;
+      google.script.run
+        .withSuccessHandler(function(slots) {
+          if (my !== bookingSlotReq || !document.getElementById('bkTime')) return;
+          slots = slots || [];
+          var free = slots.filter(function(x) { return x.ok; });
+          if (!slots.length) {
+            sel.innerHTML = '<option value="">Barber tidak bekerja di tanggal ini</option>';
+            info.textContent = 'Pilih tanggal lain, atau atur jadwal/slot barber di menu Jadwal Kerja.';
+            return;
+          }
+          if (!free.length) {
+            sel.innerHTML = '<option value="">Semua jam sudah terisi</option>';
+            info.textContent = 'Tidak ada jam kosong untuk layanan ini (bentrok, kuota penuh, atau jam sudah lewat).';
+            return;
+          }
+          sel.innerHTML = slots.map(function(x) {
+            return '<option value="' + escapeHtml(x.t) + '"' + (x.ok ? '' : ' disabled') + '>' + escapeHtml(x.t) + (x.ok ? '' : ' - terisi') + '</option>';
+          }).join('');
+          sel.value = free[0].t;
+          sel.disabled = false;
+          info.textContent = free.length + ' jam tersedia. Jam yang terisi atau sudah lewat tidak bisa dipilih.';
+        })
+        .withFailureHandler(function(err) {
+          if (my !== bookingSlotReq || !document.getElementById('bkTime')) return;
+          sel.innerHTML = '<option value="">Gagal memuat jam</option>';
+          info.textContent = (err && err.message) || 'Gagal memuat jam tersedia.';
+        })
+        .getBarberSlots(APP_STATE.authToken, brb, date, srv);
+    }
+
+    function onBookingCustChange() {
+      var isNew = document.getElementById('bkCust').value === '__new__';
+      document.getElementById('bkNewWrap').style.display = isNew ? 'block' : 'none';
+    }
+
+    function submitBookingForm(event) {
+      event.preventDefault();
+      var custVal = document.getElementById('bkCust').value;
+      var newName = (document.getElementById('bkNewName').value || '').trim();
+      var newPhone = (document.getElementById('bkNewPhone').value || '').trim();
+      if (custVal === '__new__' && (!newName || !newPhone)) {
+        showToast('warning', 'Nama dan nomor WhatsApp pelanggan baru wajib diisi.');
+        return;
+      }
+      var base = {
+        type: 'booking',
+        barber_id: document.getElementById('bkBrb').value,
+        service_id: document.getElementById('bkSrv').value,
+        appointment_date: document.getElementById('bkDate').value,
+        appointment_time: document.getElementById('bkTime').value,
+        status: 'confirmed',
+        notes: document.getElementById('bkNotes').value
+      };
+      var saveApt = function(customerId) {
+        base.customer_id = customerId;
+        google.script.run
+          .withSuccessHandler(function(r) { hideLoading(); showToast('success', r.message); refreshAllData(false); })
+          .withFailureHandler(handleServerError)
+          .saveAppointment(APP_STATE.authToken, base);
+      };
+      closeModal();
+      showLoading('Menyimpan booking...');
+      if (custVal === '__new__') {
+        google.script.run
+          .withSuccessHandler(function(r) { saveApt(r.id); })
+          .withFailureHandler(handleServerError)
+          .saveCustomer(APP_STATE.authToken, { name: newName, phone: newPhone, favorite_barber_id: '', hair_notes: '' });
+      } else {
+        saveApt(custVal);
+      }
+    }
+
+    function moveBookingToQueue(aptId) {
+      var apt = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
+      if (apt && String(apt.appointment_date).slice(0, 10) !== APP_STATE.data.serverDate) {
+        showToast('warning', 'Booking ini dijadwalkan ' + apt.appointment_date + '. Hanya booking hari ini yang bisa dimasukkan ke antrean.');
+        return;
+      }
+      changeAptStatus(aptId, 'waiting');
+    }
+
+    function checkoutFromBooking(aptId) {
+      var apt = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
+      if (!apt) return;
+      var srv = APP_STATE.data.services.find(function(s) { return s.id === apt.service_id; });
+
+      APP_STATE.pos.cart = [];
+      APP_STATE.pos.selectedCustomerId = apt.customer_id || '';
+      APP_STATE.pos.linkedAppointmentId = apt.id;
+      if (srv) {
+        var bookPrice = (apt.price != null && apt.price !== '') ? Number(apt.price) : Number(srv.price);
+        APP_STATE.pos.cart.push({
+          item_type: 'service',
+          item_id: srv.id,
+          item_name: srv.name,
+          barber_id: apt.barber_id || getDefaultBarberId(),
+          barberManualOverride: Boolean(apt.barber_id),
+          qty: 1,
+          unit_price: Math.max(Number(srv.price), bookPrice),
+          discount: Math.max(0, Number(srv.price) - bookPrice)
+        });
+      }
+      navigateTo('pos');
+      showToast('info', 'Data booking ' + apt.queue_number + ' masuk ke keranjang Kasir (POS).');
+    }
+
+    function changeAptStatus(aptId, status) {
+      showLoading('Memperbarui status...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          showToast('success', r.message || 'Status diperbarui.');
+          refreshAllData(false);
+        })
+        .withFailureHandler(handleServerError)
+        .updateAppointmentStatus(APP_STATE.authToken, aptId, status);
+    }
+
+    /* =========================================================================
+       4. MODUL ANTREAN (WALK-IN & REAL-TIME QUEUE)
+       ========================================================================= */
+    function renderQueuePage() {
+      var today = APP_STATE.data.serverDate;
+      var queues = APP_STATE.data.appointments.filter(function(a) {
+        return String(a.appointment_date) === today && ['waiting', 'in_progress', 'done', 'skipped'].indexOf(a.status) !== -1 && aptInBranch(a);
+      });
+
+      var cardsHtml = queues.map(function(q) {
+        var badgeCls = q.status === 'in_progress' ? 'badge-blue' : (q.status === 'done' ? 'badge-green' : (q.status === 'skipped' ? 'badge-red' : 'badge-amber'));
+        var statusLabel = q.status === 'in_progress' ? 'Sedang Dilayani' : (q.status === 'done' ? 'Selesai' : (q.status === 'skipped' ? 'Dilewati' : 'Menunggu'));
+
+        return '<div class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+            '<span style="font-size:1.25rem;font-weight:800;color:var(--primary);">' + escapeHtml(q.queue_number) + '</span>' +
+            '<span class="badge ' + badgeCls + '">' + statusLabel + '</span>' +
+          '</div>' +
+          '<div style="font-weight:700;font-size:1rem;">' + escapeHtml(getCustomerName(q.customer_id)) + '</div>' +
+          '<div style="font-size:0.82rem;color:var(--text-muted);margin-top:4px;">Layanan: <strong>' + escapeHtml(getServiceName(q.service_id)) + '</strong></div>' +
+          '<div style="font-size:0.82rem;color:var(--text-muted);">Barber: <strong>' + escapeHtml(getBarberName(q.barber_id)) + '</strong> • ' + escapeHtml(q.appointment_time) + '</div>' + aptBranchHtml(q) +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;">' +
+            (q.status === 'waiting' ? '<button type="button" class="btn btn-primary btn-sm" onclick="changeAptStatus(\'' + q.id + '\', \'in_progress\')">Mulai Layani</button>' : '') +
+            (q.status === 'in_progress' ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + q.id + '\')">Selesai & Bayar POS</button>' : '') +
+            (q.status === 'waiting' ? '<button type="button" class="btn btn-secondary btn-sm" onclick="changeAptStatus(\'' + q.id + '\', \'skipped\')">Lewati</button>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      var html =
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
+          '<div>' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Antrean Operasional Hari Ini (' + today + ')</h3>' +
+            '<p style="font-size:0.8rem;color:var(--text-muted);">Pantau giliran kursi barber dan lanjutkan langsung ke Kasir POS</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="openQueueModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Tambah Antrean Walk-in</button>' +
+        '</div>' +
+        '<div class="kpi-grid">' + (cardsHtml || '<div class="card" style="grid-column:1/-1;text-align:center;padding:28px;color:var(--text-muted);">Belum ada antrean berjalan hari ini.</div>') + '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    function openQueueModal() {
+      var custOpts = APP_STATE.data.customers.map(function(c) {
+        return '<option value="' + c.id + '">' + escapeHtml(c.name) + ' (' + escapeHtml(c.phone) + ')</option>';
+      }).join('');
+      var brbOpts = APP_STATE.data.barbers.map(function(b) {
+        return '<option value="' + b.id + '">' + escapeHtml(b.name) + '</option>';
+      }).join('');
+      var srvOpts = APP_STATE.data.services.filter(function(s) { return s.is_active; }).map(function(s) {
+        return '<option value="' + s.id + '">' + escapeHtml(s.name) + ' (' + formatRupiah(s.price) + ')</option>';
+      }).join('');
+
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">Tambah Antrean Walk-in Baru</h3>' +
+        '<form onsubmit="submitQueueForm(event)">' +
+          '<div class="form-group"><label class="form-label">Pelanggan</label><select id="qCust" class="form-control" required>' + custOpts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Barber</label><select id="qBrb" class="form-control" required>' + brbOpts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Layanan</label><select id="qSrv" class="form-control" required>' + srvOpts + '</select></div>' +
+          '<div class="form-group"><label class="form-label">Catatan (Opsional)</label><input type="text" id="qNotes" class="form-control" placeholder="Permintaan model potongan..."></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Masukkan Antrean</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitQueueForm(event) {
+      event.preventDefault();
+      var nowTime = new Date().toTimeString().slice(0, 5);
+      var payload = {
+        type: 'walk_in',
+        customer_id: document.getElementById('qCust').value,
+        barber_id: document.getElementById('qBrb').value,
+        service_id: document.getElementById('qSrv').value,
+        appointment_date: APP_STATE.data.serverDate,
+        appointment_time: nowTime,
+        status: 'waiting',
+        notes: document.getElementById('qNotes').value
+      };
+      closeModal();
+      showLoading('Menambahkan antrean...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveAppointment(APP_STATE.authToken, payload);
+    }
+
+    /* =========================================================================
+       5. MODUL PELANGGAN & LOYALTY POINTS (CRM BARBERSHOP)
+       ========================================================================= */
+    function renderCustomersPage() {
+      var q = APP_STATE.customerSearch.toLowerCase();
+      var list = APP_STATE.data.customers.filter(function(c) {
+        if (!q) return true;
+        return String(c.name).toLowerCase().indexOf(q) !== -1 || String(c.phone).indexOf(q) !== -1;
+      });
+
+      var isOwnerOrManager = APP_STATE.currentUser && (APP_STATE.currentUser.role === 'owner' || APP_STATE.currentUser.role === 'manager');
+      var settings = APP_STATE.data.settings || {};
+      var ptsPerAmount = settings.loyalty_points_per_amount || 10000;
+      var ptsEarned = settings.loyalty_points_earned || 10;
+
+      var rows = list.map(function(c) {
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(c.name) + '</strong></td>' +
+          '<td><a href="https://wa.me/' + waPhone(c.phone) + '" target="_blank" style="color:var(--primary);font-weight:600;">' + escapeHtml(c.phone) + '</a></td>' +
+          '<td>' + escapeHtml(getBarberName(c.favorite_barber_id)) + '</td>' +
+          '<td style="max-width:260px;font-size:0.8rem;color:var(--text-muted);">' + escapeHtml(c.hair_notes || '-') + '</td>' +
+          '<td><span class="badge badge-green">' + (c.total_visits || 0) + 'x</span></td>' +
+          '<td><span class="badge badge-amber"><i data-lucide="star" style="width:12px;height:12px;"></i> ' + (c.loyalty_points || 0) + ' Pts</span></td>' +
+          '<td>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openCustomerModal(\'' + c.id + '\')">Edit</button>' +
+              (isOwnerOrManager ? '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteCustomer(\'' + c.id + '\')">Hapus</button>' : '') +
+            '</div>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      var settingsBanner = isOwnerOrManager ?
+        '<div style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--radius-sm);padding:12px;margin-bottom:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">' +
+          '<div>' +
+            '<div style="font-weight:700;font-size:0.875rem;color:var(--primary);margin-bottom:2px;"><i data-lucide="award" style="width:16px;height:16px;vertical-align:text-bottom;"></i> Kebijakan Poin Loyalitas</div>' +
+            '<div style="font-size:0.8rem;color:var(--text-muted);">Setiap kelipatan <strong>' + formatRupiah(ptsPerAmount) + '</strong> transaksi pembayaran, pelanggan otomatis mendapat <strong>' + ptsEarned + ' Poin</strong>.</div>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="openLoyaltySettingsModal()">Atur Poin Loyalitas</button>' +
+        '</div>' : '';
+
+      var html =
+        settingsBanner +
+        '<div class="card">' +
+          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">' +
+            '<input type="text" class="form-control" style="max-width:300px;" placeholder="Cari nama atau nomor WA..." value="' + escapeHtml(APP_STATE.customerSearch) + '" oninput="setCustomerSearch(this.value)">' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openCustomerModal()"><i data-lucide="user-plus" style="width:15px;height:15px;"></i> Tambah Pelanggan</button>' +
+          '</div>' +
+          '<div class="table-responsive">' +
+            '<table class="data-table">' +
+              '<thead><tr><th>Nama</th><th>WhatsApp</th><th>Barber Favorit</th><th>Catatan Potongan</th><th>Kunjungan</th><th>Poin Loyalitas</th><th>Aksi</th></tr></thead>' +
+              '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-muted);">Data pelanggan tidak ditemukan.</td></tr>') + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function setCustomerSearch(v) {
+      APP_STATE.customerSearch = v;
+      renderCustomersPage();
+    }
+
+    function openCustomerModal(custId, prefill) {
+      var c = custId ? APP_STATE.data.customers.find(function(x) { return x.id === custId; }) : null;
+      prefill = prefill || {};
+      var isOwnerOrManager = APP_STATE.currentUser && (APP_STATE.currentUser.role === 'owner' || APP_STATE.currentUser.role === 'manager');
+      var brbOpts = '<option value="">-- Tidak Ada --</option>' +
+        APP_STATE.data.barbers.map(function(b) {
+          var sel = c && c.favorite_barber_id === b.id ? 'selected' : '';
+          return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + '</option>';
+        }).join('');
+
+      var pointsInputHtml = isOwnerOrManager ?
+        '<div class="form-group"><label class="form-label">Poin Loyalitas</label><input type="number" min="0" id="cstPoints" class="form-control" value="' + (c ? Number(c.loyalty_points || 0) : 0) + '"></div>' : '';
+
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (c ? 'Edit Data Pelanggan' : 'Tambah Pelanggan Baru') + '</h3>' +
+        '<form onsubmit="submitCustomerForm(event, \'' + (c ? c.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="cstName" class="form-control" value="' + escapeHtml(c ? c.name : (prefill.name || '')) + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Nomor WhatsApp</label><input type="text" id="cstPhone" class="form-control" placeholder="0812..." value="' + escapeHtml(c ? c.phone : (prefill.phone || '')) + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Barber Favorit</label><select id="cstFavBarber" class="form-control">' + brbOpts + '</select></div>' +
+          pointsInputHtml +
+          '<div class="form-group"><label class="form-label">Catatan Potongan Rambut (Hair Notes)</label><textarea id="cstNotes" class="form-control" rows="3" placeholder="Contoh: Mid fade guard 1.5, bagian atas gunting tipis...">' + escapeHtml(c ? c.hair_notes : '') + '</textarea></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Pelanggan</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function openLoyaltySettingsModal() {
+      var settings = APP_STATE.data.settings || {};
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">Pengaturan Poin Loyalitas Pelanggan</h3>' +
+        '<form onsubmit="submitLoyaltySettings(event)">' +
+          '<div class="form-group"><label class="form-label">Kelipatan Nominal Transaksi (Rp)</label><input type="number" min="1000" id="loyaltyAmount" class="form-control" value="' + (settings.loyalty_points_per_amount || 10000) + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Jumlah Poin Didapat per Kelipatan</label><input type="number" min="1" id="loyaltyPoints" class="form-control" value="' + (settings.loyalty_points_earned || 10) + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Nilai Tukar 1 Poin ke Rupiah (Rp)</label><input type="number" min="1" id="loyaltyRedemptionRate" class="form-control" value="' + (settings.loyalty_redemption_rate || 1000) + '" required></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Pengaturan</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitLoyaltySettings(event) {
+      event.preventDefault();
+      var payload = {
+        loyalty_points_per_amount: document.getElementById('loyaltyAmount').value,
+        loyalty_points_earned: document.getElementById('loyaltyPoints').value,
+        loyalty_redemption_rate: document.getElementById('loyaltyRedemptionRate').value
+      };
+      closeModal();
+      showLoading('Menyimpan pengaturan poin...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveShopSettings(APP_STATE.authToken, payload);
+    }
+
+    function submitCustomerForm(event, custId) {
+      event.preventDefault();
+      var pointsEl = document.getElementById('cstPoints');
+      var payload = {
+        id: custId || '',
+        name: document.getElementById('cstName').value,
+        phone: document.getElementById('cstPhone').value,
+        favorite_barber_id: document.getElementById('cstFavBarber').value,
+        hair_notes: document.getElementById('cstNotes').value,
+        loyalty_points: pointsEl ? Number(pointsEl.value || 0) : undefined
+      };
+      closeModal();
+      showLoading('Menyimpan pelanggan...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          if (r.id && APP_STATE.activePage === 'pos') {
+            APP_STATE.pos.selectedCustomerId = r.id;
+            APP_STATE.pos.custQuery = '';
+            APP_STATE.pos.custPhone = '';
+          }
+          showToast('success', r.message);
+          refreshAllData(false);
+        })
+        .withFailureHandler(handleServerError)
+        .saveCustomer(APP_STATE.authToken, payload);
+    }
+
+    function confirmDeleteCustomer(id) {
+      Swal.fire({ title: 'Hapus Pelanggan?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .deleteCustomer(APP_STATE.authToken, id);
+        }
+      });
+    }
+
+    /* =========================================================================
+       6. MODUL DATA BARBER & STAFF (GAJI POKOK, PROTEKSI GAJI & AKUN LOGIN)
+       ========================================================================= */
+    function renderBarbersPage() {
+      var meUser = APP_STATE.currentUser || {};
+      var ownerHasRow = APP_STATE.data.barbers.some(function(b) { return b.user_id === meUser.id; });
+      var ownerInvite = (meUser.role === 'owner' && !ownerHasRow)
+        ? '<div class="reward-strip" style="margin-bottom:16px;"><div class="ic"><i data-lucide="scissors"></i></div>' +
+            '<div class="tx"><b>Owner juga melayani pelanggan?</b><span>Daftarkan diri Anda sebagai barber agar bisa dipilih di Kasir, menerima booking, dan tercatat komisinya. Akun Owner tetap sama.</span></div>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openBarberModal(\'\', true)">Daftarkan Saya</button></div>'
+        : '';
+      var cards = APP_STATE.data.barbers.map(function(b) {
+        var linkedUser = APP_STATE.data.users.find(function(u) { return u.id === b.user_id; });
+        var staffEmail = linkedUser ? linkedUser.email : 'Belum terhubung';
+        var commLabel = b.commission_type === 'percent' ? (b.commission_value + '% / layanan') : (formatRupiah(b.commission_value) + ' / layanan');
+        var bonusLabel = b.bonus_type === 'percent'
+          ? (b.bonus_amount + '% dari omzet (Target: ' + formatRupiah(b.bonus_target) + ')')
+          : (formatRupiah(b.bonus_amount) + ' (Target: ' + formatRupiah(b.bonus_target) + ')');
+        var statusBadge = b.status === 'available' ? 'badge-green' : (b.status === 'busy' ? 'badge-amber' : 'badge-gray');
+
+        return '<div class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px;">' +
+            '<div>' +
+              '<h4 style="font-size:1.05rem;font-weight:800;">' + escapeHtml(b.name) + (linkedUser && linkedUser.role === 'owner' ? ' <span class="badge badge-blue" style="vertical-align:middle;">Owner</span>' : '') + '</h4>' +
+              '<div style="font-size:0.78rem;color:var(--text-muted);">Login: ' + escapeHtml(staffEmail) + '</div>' +
+              '<div style="font-size:0.78rem;color:var(--text-muted);">Cabang: ' + escapeHtml(b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div>' +
+            '</div>' +
+            '<span class="badge ' + statusBadge + '">' + escapeHtml(statusLabel(b.status)) + '</span>' +
+          '</div>' +
+          '<div style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-size:0.82rem;margin-bottom:12px;">' +
+            '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Gaji Pokok / bln:</span><strong>' + formatRupiah(b.base_salary || 0) + '</strong></div>' +
+            '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Proteksi Gaji Min.:</span><strong style="color:var(--primary);">' + formatRupiah(b.salary_protection || 0) + '</strong></div>' +
+            '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Komisi Jasa:</span><strong>' + escapeHtml(commLabel) + '</strong></div>' +
+            '<div style="display:flex;justify-content:space-between;"><span>Bonus Target:</span><strong>' + escapeHtml(bonusLabel) + '</strong></div>' +
+          '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="openBarberModal(\'' + b.id + '\')">Edit Staff</button>' +
+            '<select class="form-control" style="width:auto;min-height:36px;padding:4px 8px;font-size:0.8rem;" onchange="changeBarberStatus(\'' + b.id + '\', this.value)">' +
+              '<option value="available" ' + (b.status === 'available' ? 'selected' : '') + '>Available</option>' +
+              '<option value="busy" ' + (b.status === 'busy' ? 'selected' : '') + '>Busy</option>' +
+              '<option value="off" ' + (b.status === 'off' ? 'selected' : '') + '>Off</option>' +
+            '</select>' +
+            '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteBarber(\'' + b.id + '\')">Hapus</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      var html =
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
+          '<div>' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Manajemen Staff & Kapster</h3>' +
+            '<p style="font-size:0.8rem;color:var(--text-muted);">Kelola akun login staff, gaji pokok bulanan, proteksi gaji minimum komisi, serta target bonus</p>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="openBarberModal()"><i data-lucide="user-plus" style="width:15px;height:15px;"></i> Tambah Staff</button>' +
+        '</div>' +
+        ownerInvite +
+        '<div class="grid-2">' + (cards || '<div class="card">Belum ada data staff.</div>') + '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    function openBarberModal(barberId, ownerSelf) {
+      var b = barberId ? APP_STATE.data.barbers.find(function(x) { return x.id === barberId; }) : null;
+      var linkedUser = (b && b.user_id) ? APP_STATE.data.users.find(function(u) { return u.id === b.user_id; }) : null;
+      var me = APP_STATE.currentUser || {};
+      var isOwnerRow = !!ownerSelf || !!(linkedUser && linkedUser.role === 'owner');
+      if (isOwnerRow && me.role !== 'owner') { showToast('warning', 'Data barber milik Owner hanya dapat diubah oleh Owner.'); return; }
+      var formUserId = b ? (b.user_id || '') : (ownerSelf ? me.id : '');
+      var bonusType = (b && b.bonus_type) ? b.bonus_type : 'fixed';
+      var currentStaffRole = (b && b.staff_role) ? b.staff_role : (linkedUser ? ((linkedUser.role === 'owner' || linkedUser.role === 'manager') ? 'manager' : (linkedUser.role === 'admin' ? 'cashier' : 'barber')) : 'barber');
+
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (isOwnerRow ? (b ? 'Edit Data Barber (Owner)' : 'Daftarkan Owner sebagai Barber') : (b ? 'Edit Data Staff' : 'Tambah Staff Baru')) + '</h3>' +
+        '<form onsubmit="submitBarberForm(event, \'' + (b ? b.id : '') + '\', \'' + formUserId + '\')">' +
+          '<div class="form-group"><label class="form-label">' + (isOwnerRow ? 'Nama Tampil sebagai Barber' : 'Nama Lengkap Staff') + '</label><input type="text" id="brbName" class="form-control" value="' + escapeHtml(b ? b.name : (isOwnerRow ? (me.name || '') : '')) + '" required></div>' +
+          (isOwnerRow
+            ? '<div class="reward-strip" style="margin-bottom:12px;padding:10px 12px;"><div class="ic" style="width:36px;height:36px;"><i data-lucide="shield-check"></i></div><div class="tx"><b>Akun login: Owner</b><span>Owner tetap memegang akses penuh. Data ini hanya agar Owner bisa dipilih sebagai barber, menerima booking, dan tercatat komisinya.</span></div></div>' +
+              '<input type="hidden" id="brbStaffRole" value="barber"><input type="hidden" id="brbEmail" value=""><input type="hidden" id="brbPass" value="">'
+            : '') +
+          (isOwnerRow ? '' : 
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Jabatan / Role Staff</label>' +
+              '<select id="brbStaffRole" class="form-control">' +
+                '<option value="barber" ' + (currentStaffRole === 'barber' ? 'selected' : '') + '>Barber (Kapster)</option>' +
+                '<option value="cashier" ' + (currentStaffRole === 'cashier' ? 'selected' : '') + '>Kasir</option>' +
+                '<option value="manager" ' + (currentStaffRole === 'manager' ? 'selected' : '') + '>Manager</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Email Staff (Login Aplikasi)</label><input type="email" id="brbEmail" class="form-control" value="' + escapeHtml(linkedUser ? linkedUser.email : '') + '" placeholder="staff@barbersync.id" ' + (!b ? 'required' : '') + '></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">' + (b ? 'Password Baru (Opsional)' : 'Password Login') + '</label><input type="password" id="brbPass" class="form-control" placeholder="' + (b ? 'Kosongkan jika tetap' : 'Min. 6 karakter') + '" ' + (!b ? 'required' : '') + '></div>') +
+          (APP_STATE.currentUser.role === 'owner'
+            ? '<div class="form-group"><label class="form-label">Cabang Utama</label><select id="brbBranch" class="form-control">' + branchOptionsHtml(b ? (b.branch_id || '') : '', true, 'Semua cabang (tidak dibatasi)') + '</select>' +
+              '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' + (isOwnerRow ? 'Cabang tempat Owner biasa melayani pelanggan. Akses Owner tetap mencakup semua cabang.' : 'Dipakai untuk gaji & bon, dan sebagai cabang awal di Jadwal Kerja. Cabang tugas tiap hari (shift, Kasir, booking) mengikuti Jadwal Kerja. Hanya Owner yang dapat mengubahnya.') + '</div></div>'
+            : '<div class="form-group"><label class="form-label">Cabang Utama</label><div class="form-control" style="background:#F5F7FB;">' + escapeHtml(b && b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div><div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Untuk gaji & bon. Cabang tugas harian mengikuti Jadwal Kerja. Hanya dapat diubah oleh Owner.</div></div>') +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Gaji Pokok per Bulan (Rp)</label><input type="number" min="0" id="brbBaseSalary" class="form-control" value="' + (b ? Number(b.base_salary || 0) : (isOwnerRow ? 0 : 2000000)) + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Proteksi Gaji Bulanan (Rp)</label><input type="number" min="0" id="brbSalaryProtection" class="form-control" value="' + (b ? Number(b.salary_protection || 0) : (isOwnerRow ? 0 : 1500000)) + '" title="Jaminan komisi minimum apabila total komisi di bawah nominal ini"></div>' +
+          '</div>' +
+          '<p style="font-size:0.75rem;color:var(--text-muted);margin:-8px 0 12px;">*Proteksi Gaji Bulanan: jika total komisi sebulan di bawah nominal ini, barber menerima tambahan sampai nominal proteksi. Proteksi hanya berlaku di bulan yang dicentang Owner sebagai masuk kerja penuh (min. 8 jam/hari sesuai jadwal, libur maks. 4x sebulan) di menu Gaji & Komisi. Komisi layanan ikut terpotong diskon & tukar poin, minimal Rp10.000 per layanan.</p>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Tipe Komisi Jasa</label>' +
+              '<select id="brbCommType" class="form-control">' +
+                '<option value="percent" ' + (!b || b.commission_type === 'percent' ? 'selected' : '') + '>Persentase (%)</option>' +
+                '<option value="fixed" ' + (b && b.commission_type === 'fixed' ? 'selected' : '') + '>Nominal Tetap (Rp)</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Nilai Komisi</label><input type="number" min="0" id="brbCommVal" class="form-control" value="' + (b ? Number(b.commission_value || 0) : 40) + '" required></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Target Omzet Bonus (Rp)</label><input type="number" min="0" id="brbBonusTarget" class="form-control" value="' + (b ? Number(b.bonus_target || 0) : (isOwnerRow ? 0 : 3000000)) + '"></div>' +
+            '<div class="form-group"><label class="form-label">Tipe Bonus Target</label>' +
+              '<select id="brbBonusType" class="form-control">' +
+                '<option value="fixed" ' + (bonusType === 'fixed' ? 'selected' : '') + '>Nominal Tetap (Rp)</option>' +
+                '<option value="percent" ' + (bonusType === 'percent' ? 'selected' : '') + '>Persentase dari Total Omzet (%)</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nilai Bonus Target</label><input type="number" min="0" id="brbBonusAmt" class="form-control" value="' + (b ? Number(b.bonus_amount || 0) : (isOwnerRow ? 0 : 250000)) + '"></div>' +
+            '<div class="form-group"><label class="form-label">Status</label>' +
+              '<select id="brbStatus" class="form-control">' +
+                '<option value="available" ' + (!b || b.status === 'available' ? 'selected' : '') + '>Available</option>' +
+                '<option value="busy" ' + (b && b.status === 'busy' ? 'selected' : '') + '>Busy</option>' +
+                '<option value="off" ' + (b && b.status === 'off' ? 'selected' : '') + '>Off</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Staff</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitBarberForm(event, barberId, userId) {
+      event.preventDefault();
+      var payload = {
+        id: barberId || '',
+        user_id: userId || '',
+        name: document.getElementById('brbName').value,
+        staff_role: document.getElementById('brbStaffRole').value,
+        branch_id: (document.getElementById('brbBranch') || {}).value || '',
+        email: document.getElementById('brbEmail').value,
+        password: document.getElementById('brbPass').value,
+        base_salary: Number(document.getElementById('brbBaseSalary').value || 0),
+        salary_protection: Number(document.getElementById('brbSalaryProtection').value || 0),
+        commission_type: document.getElementById('brbCommType').value,
+        commission_value: Number(document.getElementById('brbCommVal').value || 0),
+        bonus_target: Number(document.getElementById('brbBonusTarget').value || 0),
+        bonus_type: document.getElementById('brbBonusType').value,
+        bonus_amount: Number(document.getElementById('brbBonusAmt').value || 0),
+        status: document.getElementById('brbStatus').value
+      };
+      closeModal();
+      showLoading('Menyimpan data staff...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveBarber(APP_STATE.authToken, payload);
+    }
+
+    function changeBarberStatus(id, status) {
+      showLoading('Mengubah status...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .updateBarberStatus(APP_STATE.authToken, id, status);
+    }
+
+    function confirmDeleteBarber(id) {
+      Swal.fire({ title: 'Hapus Data Staff?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .deleteBarber(APP_STATE.authToken, id);
+        }
+      });
+    }
+
+    /* =========================================================================
+       7. MODUL LAYANAN (SERVICES - KHUSUS OWNER)
+       ========================================================================= */
+    function renderServicesPage() {
+      var rows = APP_STATE.data.services.map(function(s) {
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(s.name) + '</strong></td>' +
+          '<td><span class="badge badge-gray">' + escapeHtml(s.category) + '</span></td>' +
+          '<td>' + s.duration_minutes + ' menit' + (s.booking_duration_minutes != null && s.booking_duration_minutes !== '' ? '<div style="font-size:0.75rem;color:var(--primary);font-weight:700;">Booking: ' + s.booking_duration_minutes + ' menit</div>' : '') + '</td>' +
+          '<td><strong>' + formatRupiah(s.price) + '</strong>' + (s.booking_price != null && s.booking_price !== '' ? '<div style="font-size:0.75rem;color:var(--primary);font-weight:700;">Booking: ' + formatRupiah(s.booking_price) + '</div>' : '') + '</td>' +
+          '<td><span class="badge ' + (s.is_active ? 'badge-green' : 'badge-red') + '">' + (s.is_active ? 'Aktif' : 'Nonaktif') + '</span></td>' +
+          '<td>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openServiceModal(\'' + s.id + '\')">Edit</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteService(\'' + s.id + '\')">Hapus</button>' +
+            '</div>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      var html =
+        '<div class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Daftar Katalog Layanan Barbershop</h3>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openServiceModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Tambah Layanan</button>' +
+          '</div>' +
+          '<div class="table-responsive">' +
+            '<table class="data-table">' +
+              '<thead><tr><th>Nama Layanan</th><th>Kategori</th><th>Estimasi Durasi</th><th>Harga</th><th>Status</th><th>Aksi</th></tr></thead>' +
+              '<tbody>' + (rows || '<tr><td colspan="6" style="text-align:center;padding:24px;">Belum ada layanan.</td></tr>') + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    function openServiceModal(srvId) {
+      var s = srvId ? APP_STATE.data.services.find(function(x) { return x.id === srvId; }) : null;
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (s ? 'Edit Layanan' : 'Tambah Layanan Baru') + '</h3>' +
+        '<form onsubmit="submitServiceForm(event, \'' + (s ? s.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Nama Layanan</label><input type="text" id="srvName" class="form-control" value="' + escapeHtml(s ? s.name : '') + '" required></div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Kategori</label><input type="text" id="srvCat" class="form-control" value="' + escapeHtml(s ? s.category : 'Haircut') + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Durasi (Menit)</label><input type="number" min="5" id="srvDur" class="form-control" value="' + (s ? s.duration_minutes : 45) + '" required></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Harga (Rp)</label><input type="number" min="0" id="srvPrice" class="form-control" value="' + (s ? s.price : 65000) + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Status</label>' +
+              '<select id="srvActive" class="form-control">' +
+                '<option value="true" ' + (!s || s.is_active ? 'selected' : '') + '>Aktif</option>' +
+                '<option value="false" ' + (s && !s.is_active ? 'selected' : '') + '>Nonaktif</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Durasi Khusus Booking (menit) - opsional</label>' +
+            '<input type="number" min="5" max="600" id="srvBookDur" class="form-control" placeholder="Kosongkan jika sama dengan durasi biasa" value="' + (s && s.booking_duration_minutes != null ? s.booking_duration_minutes : '') + '">' +
+            '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Jadwal barber akan terblokir selama durasi ini saat ada booking.</div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Harga Khusus Booking (Rp) - opsional</label>' +
+            '<input type="number" min="0" id="srvBookPrice" class="form-control" placeholder="Kosongkan jika sama dengan harga biasa" value="' + (s && s.booking_price != null ? s.booking_price : '') + '">' +
+            '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Dipakai untuk booking (online maupun manual). Harga terkunci saat booking dibuat.</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Layanan</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitServiceForm(event, srvId) {
+      event.preventDefault();
+      var payload = {
+        id: srvId || '',
+        name: document.getElementById('srvName').value,
+        category: document.getElementById('srvCat').value,
+        duration_minutes: Number(document.getElementById('srvDur').value),
+        price: Number(document.getElementById('srvPrice').value),
+        booking_price: document.getElementById('srvBookPrice').value === '' ? null : Number(document.getElementById('srvBookPrice').value),
+        booking_duration_minutes: document.getElementById('srvBookDur').value === '' ? null : Number(document.getElementById('srvBookDur').value),
+        is_active: document.getElementById('srvActive').value === 'true'
+      };
+      closeModal();
+      showLoading('Menyimpan layanan...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveService(APP_STATE.authToken, payload);
+    }
+
+    function confirmDeleteService(id) {
+      Swal.fire({ title: 'Hapus Layanan?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .deleteService(APP_STATE.authToken, id);
+        }
+      });
+    }
+
+    /* =========================================================================
+       8. MODUL PRODUK & STOK (PRODUCTS - KHUSUS OWNER)
+       ========================================================================= */
+    function renderProductsPage() {
+      var rows = APP_STATE.data.products.map(function(p) {
+        var isUnlimited = Number(p.stock) >= 999999;
+        var isLow = !isUnlimited && Number(p.stock) <= Number(p.min_stock);
+        var stockDisplay = isUnlimited ? '<span class="badge badge-green">Tak Terbatas</span>' : '<span class="badge ' + (isLow ? 'badge-red' : 'badge-green') + '">' + p.stock + ' pcs' + (isLow ? ' (Menipis)' : '') + '</span>';
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(p.name) + '</strong></td>' +
+          '<td>' + escapeHtml(p.category) + '</td>' +
+          '<td>' + formatRupiah(p.cost_price) + '</td>' +
+          '<td><strong>' + formatRupiah(p.sell_price) + '</strong></td>' +
+          '<td>' + stockDisplay + '</td>' +
+          '<td>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+              (!isUnlimited ? '<button type="button" class="btn btn-soft btn-sm" onclick="promptAdjustStock(\'' + p.id + '\', \'' + escapeHtml(p.name) + '\')">+ Stok</button>' : '') +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openProductModal(\'' + p.id + '\')">Edit</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteProduct(\'' + p.id + '\')">Hapus</button>' +
+            '</div>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      var html =
+        '<div class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Inventaris Produk Ritel Barbershop</h3>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openProductModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Tambah Produk</button>' +
+          '</div>' +
+          '<div class="table-responsive">' +
+            '<table class="data-table">' +
+              '<thead><tr><th>Produk</th><th>Kategori</th><th>Harga Modal</th><th>Harga Jual</th><th>Stok</th><th>Aksi</th></tr></thead>' +
+              '<tbody>' + (rows || '<tr><td colspan="6" style="text-align:center;padding:24px;">Belum ada produk.</td></tr>') + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    function openProductModal(prodId) {
+      var p = prodId ? APP_STATE.data.products.find(function(x) { return x.id === prodId; }) : null;
+      var isUnlimited = p ? Number(p.stock) >= 999999 : false;
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (p ? 'Edit Produk' : 'Tambah Produk Baru') + '</h3>' +
+        '<form onsubmit="submitProductForm(event, \'' + (p ? p.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Nama Produk</label><input type="text" id="prdName" class="form-control" value="' + escapeHtml(p ? p.name : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Kategori</label><input type="text" id="prdCat" class="form-control" value="' + escapeHtml(p ? p.category : 'Styling') + '" required></div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Harga Modal (Rp)</label><input type="number" min="0" id="prdCost" class="form-control" value="' + (p ? p.cost_price : 40000) + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Harga Jual (Rp)</label><input type="number" min="0" id="prdSell" class="form-control" value="' + (p ? p.sell_price : 85000) + '" required></div>' +
+          '</div>' +
+          '<div class="form-group">' +
+            '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;margin-bottom:8px;">' +
+              '<input type="checkbox" id="prdUnlimited" ' + (isUnlimited ? 'checked' : '') + ' onchange="document.getElementById(\'stockWrapper\').style.display = this.checked ? \'none\' : \'block\'"> Stok Tak Terbatas (Unlimited)' +
+            '</label>' +
+          '</div>' +
+          '<div id="stockWrapper" style="display:' + (isUnlimited ? 'none' : 'block') + ';">' +
+            '<div class="grid-2">' +
+              '<div class="form-group"><label class="form-label">Stok Saat Ini</label><input type="number" min="0" id="prdStock" class="form-control" value="' + (isUnlimited ? 10 : (p ? p.stock : 10)) + '"></div>' +
+              '<div class="form-group"><label class="form-label">Batas Stok Minimum</label><input type="number" min="0" id="prdMin" class="form-control" value="' + (p ? p.min_stock : 5) + '"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Produk</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitProductForm(event, prodId) {
+      event.preventDefault();
+      var isUnlimited = document.getElementById('prdUnlimited').checked;
+      var payload = {
+        id: prodId || '',
+        name: document.getElementById('prdName').value,
+        sku: '',
+        category: document.getElementById('prdCat').value,
+        cost_price: Number(document.getElementById('prdCost').value),
+        sell_price: Number(document.getElementById('prdSell').value),
+        is_unlimited: isUnlimited,
+        stock: isUnlimited ? 999999 : Number(document.getElementById('prdStock').value),
+        min_stock: isUnlimited ? 0 : Number(document.getElementById('prdMin').value),
+        is_active: true
+      };
+      closeModal();
+      showLoading('Menyimpan produk...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveProduct(APP_STATE.authToken, payload);
+    }
+
+    function promptAdjustStock(prodId, prodName) {
+      Swal.fire({
+        title: 'Tambah / Sesuaikan Stok',
+        text: prodName + ' (Gunakan angka positif untuk restock, negatif untuk pengurangan)',
+        input: 'number',
+        inputValue: 5,
+        showCancelButton: true,
+        confirmButtonColor: '#1D4FCB',
+        confirmButtonText: 'Simpan Stok'
+      }).then(function(res) {
+        if (res.isConfirmed && Number(res.value) !== 0) {
+          showLoading('Memperbarui stok...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .adjustProductStock(APP_STATE.authToken, prodId, Number(res.value), 'Restock manual');
+        }
+      });
+    }
+
+    function confirmDeleteProduct(id) {
+      Swal.fire({ title: 'Hapus Produk?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .deleteProduct(APP_STATE.authToken, id);
+        }
+      });
+    }
+
+    /* =========================================================================
+       9. MODUL KOMISI, PROTEKSI GAJI & BONUS (OWNER & BARBER)
+       ========================================================================= */
+    function payrollTabsHtml() {
+      var v = APP_STATE.payrollView || 'month';
+      return '<div class="pr-tabs">' +
+        '<button type="button" class="' + (v === 'month' ? 'on' : '') + '" onclick="setPayrollView(\'month\')">Gaji Bulanan</button>' +
+        '<button type="button" class="' + (v === 'range' ? 'on' : '') + '" onclick="setPayrollView(\'range\')">Rekap per Tanggal</button>' +
+      '</div>';
+    }
+    function setPayrollView(v) { APP_STATE.payrollView = v; renderActivePage(); }
+
+    function renderCommissionsPage() {
+      var me = APP_STATE.currentUser || {};
+      var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+      if (!APP_STATE.payrollMonth) APP_STATE.payrollMonth = cur;
+      var month = APP_STATE.payrollMonth;
+      if (APP_STATE.payrollView === 'range') { renderCommissionRecap(); return; }
+
+      var html = payrollTabsHtml() +
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<div class="pr-head">' +
+            '<div><div class="pr-eyebrow">Periode gaji</div><div class="pr-month">' + escapeHtml(payrollMonthLabel(month)) + '</div></div>' +
+            '<div class="pr-nav">' +
+              '<button type="button" class="square-btn" style="width:42px;height:42px;" onclick="shiftPayrollMonth(-1)" aria-label="Bulan sebelumnya"><i data-lucide="chevron-left" style="width:18px;height:18px;"></i></button>' +
+              '<input type="month" class="form-control" style="width:auto;min-height:42px;" value="' + month + '" max="' + cur + '" onchange="setPayrollMonth(this.value)">' +
+              '<button type="button" class="square-btn" style="width:42px;height:42px;' + (month >= cur ? 'opacity:.4;' : '') + '" onclick="shiftPayrollMonth(1)" ' + (month >= cur ? 'disabled' : '') + ' aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
+            '</div>' +
+          '</div>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + tambahan proteksi gaji + bonus target. Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan, produk tanpa komisi). Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
+        '</div>' +
+        '<div id="payrollBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Menghitung gaji ' + escapeHtml(payrollMonthLabel(month)) + '...</div></div>';
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+
+      if (APP_STATE.payrollCache && APP_STATE.payrollCache.month === month) drawPayroll(APP_STATE.payrollCache.rows);
+      google.script.run
+        .withSuccessHandler(function(rows) {
+          APP_STATE.payrollCache = { month: month, rows: rows || [] };
+          if (APP_STATE.activePage === 'commissions' && APP_STATE.payrollMonth === month) drawPayroll(rows || []);
+        })
+        .withFailureHandler(function(err) {
+          var box = document.getElementById('payrollBody');
+          if (box) box.innerHTML = '<div class="card" style="color:var(--danger);">Gagal menghitung gaji: ' + escapeHtml((err && err.message) || String(err)) + '</div>';
+        })
+        .getPayroll(APP_STATE.authToken, month);
+    }
+
+    /* ---------- Rekap komisi per rentang tanggal (hanya tampilan; gaji tetap per bulan) ---------- */
+    function recapAddDays(d, n) {
+      var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n);
+      return x.toISOString().slice(0, 10);
+    }
+    function setRecapPreset(p) {
+      var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+      var r = { preset: p, from: today, to: today };
+      if (p === 'week') r.from = recapAddDays(today, -6);
+      else if (p === 'month') r.from = today.slice(0, 8) + '01';
+      else if (p === 'prevweek') {
+        var dow = new Date(today + 'T00:00:00Z').getUTCDay();          // 0 = Minggu
+        var monday = recapAddDays(today, -((dow + 6) % 7));
+        r.from = recapAddDays(monday, -7); r.to = recapAddDays(monday, -1);
+      }
+      APP_STATE.payrollRange = r;
+      renderActivePage();
+    }
+    function setRecapDate(which, val) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(val || '')) return;
+      var r = APP_STATE.payrollRange; r.preset = 'custom'; r[which] = val;
+      if (r.from > r.to) { if (which === 'from') r.to = val; else r.from = val; }
+      renderActivePage();
+    }
+    function commissionRecapData(from, to) {
+      var d = APP_STATE.data, me = APP_STATE.currentUser || {};
+      var role = me.role, own = getMyStaffRow();
+      var scopeBranch = role === 'owner' ? (APP_STATE.branchFilter || '') : (role === 'manager' && payrollCanPay() ? getHomeBranchId() : '');
+      var onlyMe = role !== 'owner' && !payrollCanPay();
+      var okBranch = function(br) { return !scopeBranch || (br || '') === scopeBranch; };
+      var okStaff = function(id) { return id && (!onlyMe || (own && id === own.id)); };
+      var inR = function(v) { v = String(v || '').slice(0, 10); return v >= from && v <= to; };
+      var st = {};
+      var get = function(id) {
+        if (!st[id]) st[id] = { id: id, count: 0, omzet: 0, comm: 0, tip: 0, days: {}, br: {} };
+        return st[id];
+      };
+      var brOf = function(s, br) { br = br || ''; if (!s.br[br]) s.br[br] = { count: 0, comm: 0, omzet: 0, tip: 0 }; return s.br[br]; };
+      var trx = {};
+      (d.transactions || []).forEach(function(t) {
+        if (t.status === 'paid' && inR(t.created_at) && okBranch(t.branch_id)) trx[t.id] = t;
+      });
+      (d.transactionItems || []).forEach(function(i) {
+        var t = trx[i.transaction_id];
+        if (!t || !okStaff(i.barber_id)) return;
+        var s = get(i.barber_id), b = brOf(s, t.branch_id), c = Number(i.commission_amount || 0);
+        s.comm += c; b.comm += c;
+        if (i.item_type === 'service') {
+          var q = Number(i.qty || 1), o = Number(i.subtotal || 0);
+          s.count += q; s.omzet += o; b.count += q; b.omzet += o;
+        }
+      });
+      Object.keys(trx).forEach(function(id) {
+        var t = trx[id];
+        var tips = Array.isArray(t.tips) && t.tips.length ? t.tips
+          : (Number(t.tip_amount || 0) > 0 && t.tip_barber_id ? [{ barber_id: t.tip_barber_id, amount: t.tip_amount }] : []);
+        tips.forEach(function(tp) {
+          if (!okStaff(tp.barber_id)) return;
+          var s = get(tp.barber_id), a = Number(tp.amount || 0);
+          s.tip += a; brOf(s, t.branch_id).tip += a;
+        });
+      });
+      (d.barberShifts || []).forEach(function(sh) {
+        if (!inR(sh.shift_date) || !okBranch(sh.branch_id) || !okStaff(sh.barber_id)) return;
+        get(sh.barber_id).days[sh.shift_date] = 1;
+      });
+      return Object.keys(st).map(function(k) { var s = st[k]; s.dayCount = Object.keys(s.days).length; return s; })
+        .sort(function(a, b) { return b.comm - a.comm || String(getBarberName(a.id)).localeCompare(String(getBarberName(b.id))); });
+    }
+    function renderCommissionRecap() {
+      var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+      if (!APP_STATE.payrollRange) APP_STATE.payrollRange = { preset: 'week', from: recapAddDays(today, -6), to: today };
+      var r = APP_STATE.payrollRange, from = r.from, to = r.to;
+      var shiftMin = recapAddDays(today, -62);
+      var rows = commissionRecapData(from, to);
+      var tot = rows.reduce(function(a, s) { a.count += s.count; a.omzet += s.omzet; a.comm += s.comm; a.tip += s.tip; return a; }, { count: 0, omzet: 0, comm: 0, tip: 0 });
+      var pbtn = function(id, label) {
+        return '<button type="button" class="btn ' + (r.preset === id ? 'btn-primary' : 'btn-secondary') + ' btn-sm" onclick="setRecapPreset(\'' + id + '\')">' + label + '</button>';
+      };
+      var multi = getActiveBranches().length > 1;
+      var cards = rows.map(function(s) {
+        var brKeys = Object.keys(s.br);
+        var brLine = multi && brKeys.length > 1 ? '<div class="rk-br">' + brKeys.map(function(k) {
+          var b = s.br[k];
+          return '<div><span><i data-lucide="map-pin" style="width:11px;height:11px;vertical-align:-1px;"></i> ' + escapeHtml(getBranchName(k)) + ' &middot; ' + b.count + ' layanan</span><span>komisi <b>' + formatRupiah(b.comm) + '</b>' + (b.tip ? ' + tip <b>' + formatRupiah(b.tip) + '</b>' : '') + '</span></div>';
+        }).join('') + '</div>' : '';
+        return '<div class="card" style="padding:14px 16px;">' +
+          '<div class="rk-row"><div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
+            '<div class="rk-av">' + escapeHtml(String(getBarberName(s.id)).charAt(0).toUpperCase()) + '</div>' +
+            '<div style="min-width:0;"><div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(getBarberName(s.id)) + '</div>' +
+            '<div style="font-size:0.74rem;color:var(--text-muted);">' + (from < shiftMin ? 'hari kerja: data 2 bulan terakhir' : s.dayCount + ' hari kerja') + '</div></div></div>' +
+            '<div style="text-align:right;flex:0 0 auto;"><div style="font-size:0.68rem;color:var(--text-muted);">Komisi + tip</div><div style="font-weight:800;color:var(--primary);">' + formatRupiah(s.comm + s.tip) + '</div></div>' +
+          '</div>' +
+          '<div class="rk-stats">' +
+            '<div><span>Layanan</span><b>' + s.count + '</b></div>' +
+            '<div><span>Omzet jasa</span><b>' + formatRupiah(s.omzet) + '</b></div>' +
+            '<div><span>Komisi</span><b>' + formatRupiah(s.comm) + '</b></div>' +
+            '<div><span>Tip</span><b>' + formatRupiah(s.tip) + '</b></div>' +
+          '</div>' + brLine +
+        '</div>';
+      }).join('');
+      var html = payrollTabsHtml() +
+        '<div class="card" style="margin-bottom:14px;">' +
+          '<div class="pr-eyebrow">Rekap komisi</div>' +
+          '<div class="pr-month">' + escapeHtml(formatRecapDate(from)) + (from !== to ? ' &ndash; ' + escapeHtml(formatRecapDate(to)) : '') + '</div>' +
+          '<div class="rk-presets">' +
+            pbtn('today', 'Hari Ini') + pbtn('week', '7 Hari') + pbtn('prevweek', 'Minggu Lalu') + pbtn('month', 'Bulan Ini') +
+          '</div>' +
+          '<div class="rk-range">' +
+            '<div><label>Dari</label><input type="date" class="form-control" value="' + from + '" max="' + today + '" onchange="setRecapDate(\'from\', this.value)"></div>' +
+            '<div><label>Sampai</label><input type="date" class="form-control" value="' + to + '" max="' + today + '" onchange="setRecapDate(\'to\', this.value)"></div>' +
+          '</div>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Tentang rekap ini</summary><div class="pr-note">Rekap ini hanya untuk melihat komisi, omzet jasa, tip, dan hari kerja pada rentang tanggal yang dipilih. Gaji pokok, proteksi, bonus, potongan bon, dan pembayaran gaji tetap dihitung per bulan di tab Gaji Bulanan. Transaksi void tidak dihitung.</div></details>' +
+        '</div>' +
+        '<div class="rk-hero">' +
+          '<div class="lb">Total komisi + tip' + (rows.length ? ' &middot; ' + rows.length + ' staf' : '') + '</div>' +
+          '<div class="vl">' + formatRupiah(tot.comm + tot.tip) + '</div>' +
+          '<div class="grid">' +
+            '<div><span>Komisi</span><b>' + formatRupiah(tot.comm) + '</b></div>' +
+            '<div><span>Tip</span><b>' + formatRupiah(tot.tip) + '</b></div>' +
+            '<div><span>Layanan</span><b>' + tot.count + '</b></div>' +
+            '<div><span>Omzet jasa</span><b>' + formatRupiah(tot.omzet) + '</b></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rk-staff">' + (cards || '<div class="card" style="text-align:center;color:var(--text-muted);padding:28px;">Belum ada layanan pada rentang tanggal ini.</div>') + '</div>';
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    function formatRecapDate(d) {
+      var p = String(d || '').split('-');
+      return p.length === 3 ? Number(p[2]) + ' ' + ID_MONTHS_FULL[Number(p[1]) - 1].slice(0, 3) + ' ' + p[0] : d;
+    }
+
+    var ID_MONTHS_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    function payrollMonthLabel(m) {
+      var p = String(m || '').split('-');
+      return p.length === 2 ? ID_MONTHS_FULL[Number(p[1]) - 1] + ' ' + p[0] : m;
+    }
+    function setPayrollMonth(m) {
+      var cur = (APP_STATE.data.serverDate || '').slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(m || '')) return;
+      if (cur && m > cur) m = cur;
+      APP_STATE.payrollMonth = m;
+      renderActivePage();
+    }
+    function shiftPayrollMonth(d) {
+      var p = APP_STATE.payrollMonth.split('-');
+      var y = Number(p[0]), mo = Number(p[1]) + d;
+      if (mo < 1) { mo = 12; y--; } else if (mo > 12) { mo = 1; y++; }
+      setPayrollMonth(y + '-' + (mo < 10 ? '0' : '') + mo);
+    }
+    function payrollCanPay() {
+      var r = (APP_STATE.currentUser || {}).role;
+      return r === 'owner' || (r === 'manager' && hasModule('commissions'));
+    }
+
+    function drawPayroll(rows) {
+      var box = document.getElementById('payrollBody');
+      if (!box) return;
+      var me = APP_STATE.currentUser || {};
+      // server sudah memilih baris sesuai peran (manajer: cabangnya; barber: semua cabang miliknya)
+      var f = me.role === 'owner' ? (APP_STATE.branchFilter || '') : '';
+      var list = rows.filter(function(r) { return !f || !r.branch_id || r.branch_id === f; });
+      var canPay = payrollCanPay();
+      var month = APP_STATE.payrollMonth;
+
+      var sumTotal = 0, sumPaid = 0, sumRemain = 0;
+      list.forEach(function(r) { sumTotal += Number(r.net_total != null ? r.net_total : r.total); sumPaid += Number(r.paid); sumRemain += Number(r.remaining); });
+
+      var groupIds = [];
+      list.forEach(function(r) { var k = r.branch_id || ''; if (groupIds.indexOf(k) === -1) groupIds.push(k); });
+      var grouped = me.role === 'owner' && groupIds.length > 1;
+      var cardHtml = function(r) {
+        var remain = Number(r.remaining), total = Number(r.total);
+        var status = Number(r.overpaid) > 0 ? '<span class="badge badge-red">Lebih bayar</span>'
+          : Number(r.net_total != null ? r.net_total : total) <= 0 ? '<span class="badge badge-gray">' + (Number(r.advance) > 0 ? 'Habis untuk bon' : 'Tidak ada gaji') + '</span>'
+          : (remain <= 0 ? '<span class="badge badge-green">Lunas</span>'
+          : (Number(r.paid) + Number(r.recorded_unpaid) > 0 ? '<span class="badge badge-amber">Sebagian</span>' : '<span class="badge badge-amber">Belum dibayar</span>'));
+        var commRule = r.commission_type === 'percent' ? Number(r.commission_value || 0) + '%' : formatRupiah(r.commission_value) + '/layanan';
+        var bonusRule = Number(r.bonus_amount_setting) > 0
+          ? (r.bonus_type === 'percent' ? Number(r.bonus_amount_setting) + '% omzet' : formatRupiah(r.bonus_amount_setting)) +
+            (Number(r.bonus_target) > 0 ? ' jika omzet ≥ ' + formatRupiah(r.bonus_target) : '') +
+            (Number(r.branch_count || 1) > 1 ? ', porsi cabang ini' : '')
+          : 'Tidak ada bonus';
+        return '<div class="card pr-card">' +
+          '<div class="pr-top">' +
+            '<span class="cs-av" style="width:42px;height:42px;">' + escapeHtml(String(r.name || '?').charAt(0).toUpperCase()) + '</span>' +
+            '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(r.name) + '</div>' +
+              '<div class="pr-sub">' + (grouped ? '' : escapeHtml(r.branch_id ? getBranchName(r.branch_id) : 'Semua cabang') + ' &middot; ') + r.service_count + ' layanan &middot; omzet ' + formatRupiah(r.service_revenue) + '</div></div>' +
+            status +
+          '</div>' +
+          payrollShiftHtml(r) +
+          payrollSplitHtml(r) +
+          '<div class="pr-lines">' +
+            '<div><span>Gaji pokok</span><b>' + formatRupiah(r.base_salary) + '</b></div>' +
+            '<div><span>Komisi layanan <small>(' + commRule + ')</small></span><b>' + formatRupiah(r.commission) + '</b></div>' +
+            (Number(r.salary_protection) > 0 ? payrollProtectionHtml(r) : '') +
+            '<div><span>Bonus <small>(' + escapeHtml(bonusRule) + ')</small></span><b>' + formatRupiah(r.bonus) + '</b></div>' +
+            '<div class="pr-total"><span>Total hak</span><b>' + formatRupiah(total) + '</b></div>' +
+            (Number(r.advance) > 0 ? '<div class="pr-adv"><span>Potongan bon <small>(' + r.advance_count + ' bon)</small></span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' +
+              '<div class="pr-total"><span>Gaji bersih</span><b>' + formatRupiah(r.net_total) + '</b></div>' : '') +
+            (Number(r.advance_excess) > 0 ? '<div class="pr-over"><span>Bon melebihi gaji</span><b>' + formatRupiah(r.advance_excess) + '</b></div>' : '') +
+            '<div><span>Sudah dicatat dibayar</span><b>' + formatRupiah(r.paid) + '</b></div>' +
+            (Number(r.recorded_unpaid) > 0 ? '<div><span>Dicatat, belum dibayar</span><b>' + formatRupiah(r.recorded_unpaid) + '</b></div>' : '') +
+            '<div class="pr-remain"><span>Sisa</span><b>' + formatRupiah(remain) + '</b></div>' +
+            (Number(r.overpaid) > 0 ? '<div class="pr-over"><span>Kelebihan bayar</span><b>' + formatRupiah(r.overpaid) + '</b></div>' : '') +
+          '</div>' +
+          '<div class="pr-actions">' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="openPayslip(\'' + payrollKey(r) + '\')"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Slip Gaji</button>' +
+            (canPay && remain > 0 ? '<button type="button" class="btn btn-primary btn-sm" onclick="openPayoutModal(\'' + payrollKey(r) + '\')"><i data-lucide="wallet" style="width:14px;height:14px;"></i> Catat Pembayaran</button>' : '') +
+          '</div>' +
+        '</div>';
+      };
+      // Owner tanpa filter cabang: kelompokkan per cabang dengan subtotal
+      var cards;
+      if (grouped) {
+        groupIds.sort(function(a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || getBranchName(a).localeCompare(getBranchName(b)); });
+        cards = groupIds.map(function(k) {
+          var g = list.filter(function(r) { return (r.branch_id || '') === k; });
+          var t = 0, pd = 0, rm = 0;
+          g.forEach(function(r) { t += Number(r.net_total != null ? r.net_total : r.total); pd += Number(r.paid); rm += Number(r.remaining); });
+          return '<div class="pr-group">' +
+            '<div class="pr-group-head"><div class="nm"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> ' + escapeHtml(k ? getBranchName(k) : 'Tanpa cabang') +
+              ' <span>' + g.length + ' staf</span></div>' +
+              '<div class="sum"><span>Total <b>' + formatRupiah(t) + '</b></span><span>Dibayar <b>' + formatRupiah(pd) + '</b></span><span>Sisa <b' + (rm > 0 ? ' class="due"' : '') + '>' + formatRupiah(rm) + '</b></span></div>' +
+            '</div>' +
+            '<div class="pr-grid">' + g.map(cardHtml).join('') + '</div>' +
+          '</div>';
+        }).join('');
+      } else {
+        cards = list.map(cardHtml).join('');
+        if (cards) cards = '<div class="pr-grid">' + cards + '</div>';
+      }
+
+      var payoutBranch = function(p) {
+        if (p.branch_id) return p.branch_id;
+        var bb = (APP_STATE.data.barbers || []).find(function(x) { return x.id === p.barber_id; });
+        return (bb && bb.branch_id) || '';
+      };
+      var multiBranch = getActiveBranches().length > 1;
+      var payouts = (APP_STATE.data.commissionPayouts || []).filter(function(p) {
+        if (p.period_month !== month) return false;
+        return list.some(function(r) { return r.barber_id === p.barber_id && (r.branch_id || '') === payoutBranch(p); });
+      }).slice().sort(function(a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
+      var payoutRows = payouts.map(function(p) {
+        var parts = [];
+        if (Number(p.base_salary) > 0) parts.push('Pokok ' + formatRupiah(p.base_salary));
+        if (Number(p.total_commission) > 0) parts.push('Komisi ' + formatRupiah(p.total_commission));
+        if (Number(p.bonus_amount) > 0) parts.push('Bonus ' + formatRupiah(p.bonus_amount));
+        return '<div class="trx-row">' +
+          '<div class="trx-ic"><i data-lucide="banknote"></i></div>' +
+          '<div class="trx-main"><div class="trx-top"><b>' + escapeHtml(getBarberName(p.barber_id)) + '</b>' +
+            '<span class="badge ' + (p.status === 'paid' ? 'badge-green' : 'badge-amber') + '">' + (p.status === 'paid' ? 'Dibayar' : 'Belum dibayar') + '</span></div>' +
+            '<div class="trx-sub">' + escapeHtml(parts.join(' · ') || '-') + (multiBranch ? ' · ' + escapeHtml(getBranchName(payoutBranch(p))) : '') + '</div>' +
+            (p.notes ? '<div class="trx-items">' + escapeHtml(p.notes) + '</div>' : '') +
+            '<div class="trx-when">' + escapeHtml(String(p.paid_at || p.created_at || '').slice(0, 16).replace('T', ' ')) + '</div></div>' +
+          '<div class="trx-side"><div class="trx-total">' + formatRupiah(p.total_paid) + '</div><div class="trx-act">' +
+            (p.status !== 'paid' && canPay ? '<button type="button" class="btn btn-soft btn-sm" style="width:auto;padding:0 10px;" onclick="markPayoutAsPaid(\'' + p.id + '\')">Lunas</button>' : '') +
+            (me.role === 'owner' ? '<button type="button" class="btn btn-danger btn-sm" title="Hapus catatan" onclick="deletePayout(\'' + p.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' : '') +
+          '</div></div>' +
+        '</div>';
+      }).join('');
+
+      var legacy = (APP_STATE.data.commissionPayouts || []).filter(function(p) { return !p.period_month; }).length;
+
+      box.innerHTML =
+        '<div class="kpi-grid trx-kpi">' +
+          '<div class="card kpi-card dark"><div class="kpi-label">Total gaji ' + escapeHtml(payrollMonthLabel(month)) + '</div><div class="kpi-val">' + formatRupiah(sumTotal) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Sudah dibayar</div><div class="kpi-val">' + formatRupiah(sumPaid) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Sisa</div><div class="kpi-val">' + formatRupiah(sumRemain) + '</div></div>' +
+        '</div>' +
+        (cards ? cards : '<div class="card" style="text-align:center;color:var(--text-muted);padding:28px;">Tidak ada data gaji untuk ditampilkan.</div>') +
+        '<div class="card" style="margin-top:16px;padding:14px 16px;">' +
+          '<h3 style="font-size:1rem;font-weight:800;margin-bottom:6px;">Riwayat Pembayaran ' + escapeHtml(payrollMonthLabel(month)) + '</h3>' +
+          (payoutRows || '<div style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada pembayaran tercatat untuk bulan ini.</div>') +
+          (legacy ? '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:8px;">Ada ' + legacy + ' catatan pencairan lama (sebelum sistem bulanan) yang tidak terhubung ke bulan tertentu.</div>' : '') +
+        '</div>';
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function payrollProtectionHtml(r) {
+      var isOwner = (APP_STATE.currentUser || {}).role === 'owner';
+      var on = !!r.protection_eligible;
+      var label = 'Proteksi gaji <small>(min. komisi ' + formatRupiah(r.salary_protection) + ')</small>';
+      var state = on
+        ? '<span class="pr-prot on">Masuk penuh ✓</span>'
+        : '<span class="pr-prot">' + (r.protection_confirmed ? 'Tidak berlaku' : 'Belum dicentang') + '</span>';
+      var html = '<div class="pr-prot-row"><span>' + label + '<br>' + state + '</span><b>' + formatRupiah(r.protection) + '</b></div>';
+      if (isOwner) {
+        html += '<label class="pr-check"><input type="checkbox" ' + (on ? 'checked' : '') + ' onchange="togglePayrollProtection(\'' + r.barber_id + '\', this.checked)">' +
+          '<span>Masuk kerja penuh bulan ini (min. 8 jam/hari sesuai jadwal, libur maks. 4x) &rarr; proteksi berlaku' + (Number(r.branch_count || 1) > 1 ? ' (untuk semua cabang)' : '') + '</span></label>';
+      }
+      return html;
+    }
+
+    function togglePayrollProtection(barberId, on) {
+      var r = payrollBarberRows(barberId).reduce(function(a, x) {
+        ['paid', 'recorded_unpaid', 'total', 'protection'].forEach(function(k) { a[k] += Number(x[k] || 0); });
+        return a;
+      }, { paid: 0, recorded_unpaid: 0, total: 0, protection: 0 });
+      var go = function() {
+        showLoading('Menyimpan...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); APP_STATE.payrollCache = null; renderActivePage(); })
+          .withFailureHandler(function(e) { handleServerError(e); renderActivePage(); })
+          .setPayrollProtection(APP_STATE.authToken, { barber_id: barberId, period_month: APP_STATE.payrollMonth, eligible: !!on });
+      };
+      if (!on && Number(r.paid || 0) + Number(r.recorded_unpaid || 0) > Number(r.total || 0) - Number(r.protection || 0) && typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Matikan proteksi?', text: 'Pembayaran yang sudah dicatat bulan ini lebih besar dari gaji tanpa proteksi, sehingga akan tercatat kelebihan bayar.', icon: 'warning', showCancelButton: true, confirmButtonText: 'Ya, matikan', cancelButtonText: 'Batal' })
+          .then(function(x) { if (x && x.isConfirmed) go(); else renderActivePage(); });
+        return;
+      }
+      go();
+    }
+
+    // satu baris gaji = satu staf di satu cabang; kunci "barber_id|branch_id"
+    function payrollKey(r) { return r.barber_id + '|' + (r.branch_id || ''); }
+    function payrollRow(key) {
+      var c = APP_STATE.payrollCache;
+      if (!c) return null;
+      var rows = c.rows || [];
+      return String(key).indexOf('|') !== -1
+        ? rows.find(function(r) { return payrollKey(r) === key; })
+        : rows.find(function(r) { return r.barber_id === key; });
+    }
+    function payrollBarberRows(barberId) {
+      var c = APP_STATE.payrollCache;
+      return c ? (c.rows || []).filter(function(r) { return r.barber_id === barberId; }) : [];
+    }
+    function payrollSplitHtml(r) {
+      if (Number(r.branch_count || 1) <= 1) return '';
+      var parts = ['Bertugas di ' + r.branch_count + ' cabang bulan ini; gaji dihitung terpisah per cabang.'];
+      if (Number(r.base_salary_full) > 0) parts.push('Gaji pokok: ' + Number(r.shift_days || 0) + ' dari ' + Number(r.shift_days_all || 0) + ' hari shift (penuh ' + formatRupiah(r.base_salary_full) + ').');
+      if (Number(r.protection_full) > 0 || Number(r.bonus_full) > 0) {
+        parts.push('Proteksi & bonus: porsi omzet cabang ini ' + formatRupiah(r.service_revenue) + ' dari ' + formatRupiah(r.service_revenue_all) + '.');
+      }
+      return '<div class="pr-split"><i data-lucide="git-branch" style="width:14px;height:14px;flex-shrink:0;margin-top:1px;"></i><span>' + escapeHtml(parts.join(' ')) + '</span></div>';
+    }
+
+    function openPayoutModal(key) {
+      var r = payrollRow(key);
+      if (!r) { showToast('warning', 'Data gaji belum dimuat. Coba lagi.'); return; }
+      var remain = Number(r.remaining);
+      var base = Math.min(Number(r.remaining_base), remain);
+      var comm = Math.min(Number(r.remaining_commission), remain - base);
+      var bonus = Math.min(Number(r.remaining_bonus), remain - base - comm);
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Catat Pembayaran Gaji</h3>' +
+        '<div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(r.name) + (Number(r.branch_count || 1) > 1 ? ' &middot; ' + escapeHtml(getBranchName(r.branch_id)) : '') + ' &middot; ' + escapeHtml(payrollMonthLabel(r.month)) + ' &middot; sisa ' + formatRupiah(remain) + '</div>' +
+        '<form onsubmit="submitPayoutForm(event, \'' + payrollKey(r) + '\', \'' + r.month + '\')">' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Gaji pokok (Rp)</label><input type="number" min="0" id="payBase" class="form-control" value="' + Math.max(base, 0) + '" oninput="updatePayoutTotal()"></div>' +
+            '<div class="form-group"><label class="form-label">Komisi + proteksi (Rp)</label><input type="number" min="0" id="payComm" class="form-control" value="' + Math.max(comm, 0) + '" oninput="updatePayoutTotal()"></div>' +
+          '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Bonus (Rp)</label><input type="number" min="0" id="payBonus" class="form-control" value="' + Math.max(bonus, 0) + '" oninput="updatePayoutTotal()"></div>' +
+            '<div class="form-group"><label class="form-label">Status</label><select id="payStatus" class="form-control"><option value="paid">Sudah dibayar</option><option value="unpaid">Dicatat, belum dibayar</option></select></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="payNotes" class="form-control" maxlength="200" placeholder="Contoh: transfer BCA, kasbon dipotong, dll."></div>' +
+          '<div class="reward-strip" style="margin-bottom:14px;padding:12px 14px;"><div class="tx"><b>Total dicatat</b><span id="payTotalHint">maks. ' + formatRupiah(remain) + '</span></div><b id="payTotal" style="font-size:1.1rem;color:var(--primary);">' + formatRupiah(base + comm + bonus) + '</b></div>' +
+          '<input type="hidden" id="payMax" value="' + remain + '">' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function updatePayoutTotal() {
+      var v = function(id) { return Math.max(0, Number((document.getElementById(id) || {}).value || 0)); };
+      var t = v('payBase') + v('payComm') + v('payBonus');
+      var max = Number(document.getElementById('payMax').value || 0);
+      var el = document.getElementById('payTotal');
+      if (el) { el.textContent = formatRupiah(t); el.style.color = t > max ? 'var(--danger)' : 'var(--primary)'; }
+      var h = document.getElementById('payTotalHint');
+      if (h) h.textContent = t > max ? 'Melebihi sisa ' + formatRupiah(max) : 'maks. ' + formatRupiah(max);
+    }
+
+    function submitPayoutForm(event, key, month) {
+      event.preventDefault();
+      var r = payrollRow(key) || {};
+      var payload = {
+        barber_id: r.barber_id || String(key).split('|')[0],
+        period_month: month,
+        branch_id: r.branch_id || '',
+        base_salary: Number(document.getElementById('payBase').value || 0),
+        total_commission: Number(document.getElementById('payComm').value || 0),
+        bonus_amount: Number(document.getElementById('payBonus').value || 0),
+        status: document.getElementById('payStatus').value,
+        notes: document.getElementById('payNotes').value
+      };
+      var total = payload.base_salary + payload.total_commission + payload.bonus_amount;
+      if (total <= 0) { showToast('warning', 'Total pembayaran harus lebih dari 0.'); return; }
+      if (total > Number(r.remaining || 0) + 0.5) { showToast('warning', 'Total melebihi sisa gaji ' + formatRupiah(r.remaining) + '.'); return; }
+      closeModal();
+      showLoading('Menyimpan pembayaran gaji...');
+      google.script.run
+        .withSuccessHandler(function(res) { showToast('success', res.message); APP_STATE.payrollCache = null; refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .createCommissionPayout(APP_STATE.authToken, payload);
+    }
+
+    function deletePayout(id) {
+      var go = function() {
+        showLoading('Menghapus catatan...');
+        google.script.run
+          .withSuccessHandler(function(res) { showToast('success', res.message); APP_STATE.payrollCache = null; refreshAllData(false); })
+          .withFailureHandler(handleServerError)
+          .deleteCommissionPayout(APP_STATE.authToken, id);
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Hapus catatan pembayaran?', text: 'Sisa gaji bulan ini akan bertambah kembali sebesar nominal catatan ini.', icon: 'warning', showCancelButton: true, confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal' })
+          .then(function(x) { if (x && x.isConfirmed) go(); });
+      } else if (confirm('Hapus catatan pembayaran ini?')) go();
+    }
+
+    function payslipText(r) {
+      var shop = (APP_STATE.data.settings || {}).shop_name || 'BarberSync';
+      var L = function(a, b) { return a + ': ' + formatRupiah(b); };
+      var t = ['*SLIP GAJI - ' + shop + '*', 'Periode: ' + payrollMonthLabel(r.month), 'Nama: ' + r.name,
+        'Cabang: ' + (r.branch_id ? getBranchName(r.branch_id) : 'Semua cabang') + (Number(r.branch_count || 1) > 1 ? ' (gaji cabang ini saja)' : ''), '',
+        'Layanan: ' + r.service_count + ' (omzet ' + formatRupiah(r.service_revenue) + ')',
+        L('Gaji pokok', r.base_salary), L('Komisi layanan', r.commission)];
+      if (Number(r.protection) > 0) t.push(L('Tambahan proteksi gaji', r.protection));
+      t.push(L('Bonus', r.bonus), '------------------', L('*Total hak*', r.total));
+      if (Number(r.advance) > 0) t.push('Potongan bon: -' + formatRupiah(r.advance), L('*Gaji bersih*', r.net_total));
+      t.push(L('Sudah dibayar', r.paid));
+      if (Number(r.recorded_unpaid) > 0) t.push(L('Dicatat belum dibayar', r.recorded_unpaid));
+      t.push(L('*Sisa*', r.remaining));
+      if (Number(r.overpaid) > 0) t.push(L('Kelebihan bayar', r.overpaid));
+      if (Number(r.salary_protection) > 0) t.push('Proteksi gaji: ' + (r.protection_eligible ? 'berlaku' : 'tidak berlaku bulan ini'));
+      if (Number(r.branch_count || 1) > 1) t.push('Gaji pokok ' + Number(r.shift_days || 0) + ' dari ' + Number(r.shift_days_all || 0) + ' hari shift; proteksi & bonus sesuai porsi omzet cabang ini.');
+      return t.join('\n');
+    }
+
+    function openPayslip(key) {
+      var r = payrollRow(key);
+      if (!r) { showToast('warning', 'Data gaji belum dimuat. Coba lagi.'); return; }
+      var shop = (APP_STATE.data.settings || {}).shop_name || 'BarberSync';
+      var line = function(a, b, strong) { return '<div class="pr-line' + (strong ? ' strong' : '') + '"><span>' + a + '</span><b>' + formatRupiah(b) + '</b></div>'; };
+      var html =
+        '<div id="payslipBox">' +
+          '<div style="text-align:center;margin-bottom:12px;"><div style="font-weight:800;font-size:1.05rem;">' + escapeHtml(shop) + '</div>' +
+          '<div style="font-size:0.8rem;color:var(--text-muted);">Slip Gaji &middot; ' + escapeHtml(payrollMonthLabel(r.month)) + '</div></div>' +
+          '<div class="pr-line"><span>Nama</span><b>' + escapeHtml(r.name) + '</b></div>' +
+          '<div class="pr-line"><span>Cabang</span><b>' + escapeHtml(r.branch_id ? getBranchName(r.branch_id) : 'Semua cabang') + '</b></div>' +
+          '<div class="pr-line"><span>Layanan dikerjakan</span><b>' + r.service_count + ' (omzet ' + formatRupiah(r.service_revenue) + ')</b></div>' +
+          '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">' +
+          line('Gaji pokok', r.base_salary) + line('Komisi layanan', r.commission) +
+          (Number(r.protection) > 0 ? line('Tambahan proteksi gaji', r.protection) : '') +
+          line('Bonus', r.bonus) +
+          '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">' +
+          line('Total hak', r.total, true) +
+          (Number(r.advance) > 0 ? '<div class="pr-line"><span>Potongan bon (' + r.advance_count + ')</span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' + line('Gaji bersih', r.net_total, true) : '') +
+          line('Sudah dibayar', r.paid) +
+          (Number(r.recorded_unpaid) > 0 ? line('Dicatat, belum dibayar', r.recorded_unpaid) : '') +
+          line('Sisa', r.remaining, true) +
+          (Number(r.overpaid) > 0 ? line('Kelebihan bayar', r.overpaid, true) : '') +
+          (Number(r.salary_protection) > 0 ? '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:8px;">Proteksi gaji ' + formatRupiah(r.salary_protection) + ': ' + (r.protection_eligible ? 'berlaku (masuk kerja penuh)' : 'tidak berlaku bulan ini') + '</div>' : '') +
+          (Number(r.branch_count || 1) > 1 ? '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Slip ini hanya untuk cabang ' + escapeHtml(getBranchName(r.branch_id)) + '. Gaji pokok ' + Number(r.shift_days || 0) + ' dari ' + Number(r.shift_days_all || 0) + ' hari shift (penuh ' + formatRupiah(r.base_salary_full) + '); proteksi & bonus sesuai porsi omzet cabang ini.</div>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-secondary" onclick="closeModal()">Tutup</button>' +
+          '<a class="btn btn-soft" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(payslipText(r)) + '">Kirim WhatsApp</a>' +
+          '<button type="button" class="btn btn-primary" onclick="printPayslip()">Cetak</button>' +
+        '</div>';
+      openModal(html);
+    }
+
+    function printPayslip() {
+      var box = document.getElementById('payslipBox');
+      if (!box) return;
+      var w = window.open('', '_blank');
+      if (!w) { showToast('warning', 'Pop-up diblokir browser. Izinkan pop-up untuk mencetak.'); return; }
+      w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Slip Gaji</title><style>' +
+        'body{font-family:Arial,sans-serif;max-width:420px;margin:24px auto;color:#111;font-size:14px}' +
+        '.pr-line{display:flex;justify-content:space-between;gap:12px;padding:5px 0}.pr-line.strong{font-weight:700;font-size:15px}' +
+        'hr{border:none;border-top:1px dashed #999}</style></head><body>' + box.innerHTML +
+        '<script>window.onload=function(){window.print();}<\/script></body></html>');
+      w.document.close();
+    }
+
+    function markPayoutAsPaid(id) {
+      showLoading('Memperbarui status...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); APP_STATE.payrollCache = null; refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .markPayoutPaid(APP_STATE.authToken, id);
+    }
+
+    /* =========================================================================
+       10. MODUL PENGELUARAN (EXPENSES - KHUSUS OWNER)
+       ========================================================================= */
+    /* =========================================================================
+       BON (KASBON) KARYAWAN
+       ========================================================================= */
+    function advanceCanManage() {
+      var r = (APP_STATE.currentUser || {}).role;
+      return r === 'owner' || (r === 'manager' && hasModule('advances'));
+    }
+    function loadAdvances(cb) {
+      google.script.run
+        .withSuccessHandler(function(rows) { APP_STATE.advances = rows || []; APP_STATE.advLoadedAt = Date.now(); paintAdvanceBadge(); if (cb) cb(); })
+        .withFailureHandler(function(err) {
+          var box = document.getElementById('advBody');
+          if (box) box.innerHTML = '<div class="card" style="color:var(--danger);">Gagal memuat data bon: ' + escapeHtml((err && err.message) || String(err)) + '</div>';
+        })
+        .listEmployeeAdvances(APP_STATE.authToken);
+    }
+    function reloadAdvances() {
+      APP_STATE.payrollCache = null;
+      loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); });
+    }
+    // pengajuan yang bisa diproses akun ini (manajer tidak memproses pengajuannya sendiri)
+    function advanceCanReview(a) {
+      if (!advanceCanManage() || a.status !== 'pending') return false;
+      var me = getMyStaffRow();
+      return (APP_STATE.currentUser || {}).role === 'owner' || !me || me.id !== a.barber_id;
+    }
+    function paintAdvanceBadge() {
+      var el = document.querySelector('[data-badge="advances"]');
+      if (!el) return;
+      var n = (APP_STATE.advances || []).filter(advanceCanReview).length;
+      el.textContent = n ? String(n) : '';
+      el.title = n ? n + ' pengajuan bon menunggu persetujuan' : '';
+    }
+    function maybeRefreshAdvances() {
+      if (!advanceCanManage() || !APP_STATE.authToken) return;
+      if (APP_STATE.advLoading || (APP_STATE.advLoadedAt && Date.now() - APP_STATE.advLoadedAt < 60000)) return;
+      APP_STATE.advLoading = true;
+      loadAdvances(function() { APP_STATE.advLoading = false; });
+      setTimeout(function() { APP_STATE.advLoading = false; }, 15000);
+    }
+    function renderAdvancesPage() {
+      var canManage = advanceCanManage();
+      var mine = getMyStaffRow();
+      document.getElementById('mainContent').innerHTML =
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<div class="bk-head" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
+            '<div><h3 style="font-size:1.05rem;font-weight:800;">' + (canManage ? 'Bon Karyawan' : 'Bon Saya') + '</h3>' +
+            '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">' +
+              (canManage
+                ? 'Karyawan mengajukan bon, lalu Owner/Manajer menyetujui atau menolak. Bon yang disetujui otomatis memotong gaji pada bulan potong yang dipilih (lihat Gaji &amp; Komisi). Bon yang dikembalikan tunai ditandai <b>Lunas</b>.'
+                : 'Ajukan bon (kasbon) ke Owner/Manajer. Setelah disetujui, bon akan memotong gaji Anda pada bulan potong yang dipilih.') +
+            '</div></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              (mine ? '<button type="button" class="btn ' + (canManage ? 'btn-secondary' : 'btn-primary') + ' btn-sm" onclick="openAdvanceRequestModal()"><i data-lucide="send" style="width:15px;height:15px;"></i> Ajukan Bon</button>' : '') +
+              (canManage ? '<button type="button" class="btn btn-primary btn-sm" onclick="openAdvanceModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Catat Bon</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div id="advBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Memuat data bon...</div></div>';
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (APP_STATE.advances) drawAdvances();
+      loadAdvances(function() { if (APP_STATE.activePage === 'advances') drawAdvances(); });
+    }
+    function setAdvanceFilter(f) { APP_STATE.advanceFilter = f; drawAdvances(); }
+    var ADV_STATUS = {
+      pending: ['badge-amber', 'Menunggu persetujuan'], active: ['badge-blue', 'Aktif'], repaid: ['badge-green', 'Lunas tunai'],
+      rejected: ['badge-red', 'Ditolak'], cancelled: ['badge-gray', 'Dibatalkan']
+    };
+    function advanceRowHtml(a, canManage) {
+      var me = APP_STATE.currentUser || {};
+      var mine = getMyStaffRow();
+      var st = ADV_STATUS[a.status] || ['badge-gray', a.status];
+      var closed = a.status === 'rejected' || a.status === 'cancelled';
+      var acts = '';
+      if (advanceCanReview(a)) {
+        acts += '<button type="button" class="btn btn-primary btn-sm" style="width:auto;padding:0 10px;" onclick="openAdvanceReviewModal(\'' + a.id + '\')">Setujui</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="rejectAdvance(\'' + a.id + '\')">Tolak</button>';
+      } else if (a.status === 'pending' && mine && mine.id === a.barber_id) {
+        acts += '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="cancelAdvanceRequest(\'' + a.id + '\')">Batalkan</button>';
+      }
+      if (canManage && a.status === 'active') {
+        acts += '<button type="button" class="btn btn-soft btn-sm" style="width:auto;padding:0 10px;" title="Dikembalikan tunai, tidak memotong gaji" onclick="toggleAdvanceRepaid(\'' + a.id + '\', true)">Lunas</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" title="Ubah" onclick="openAdvanceModal(\'' + a.id + '\')"><i data-lucide="pencil" style="width:14px;height:14px;"></i></button>';
+      }
+      if (canManage && a.status === 'repaid') {
+        acts += '<button type="button" class="btn btn-secondary btn-sm" style="width:auto;padding:0 10px;" onclick="toggleAdvanceRepaid(\'' + a.id + '\', false)">Aktifkan</button>';
+      }
+      if (me.role === 'owner' && a.status !== 'pending') acts += '<button type="button" class="btn btn-danger btn-sm" title="Hapus" onclick="deleteAdvance(\'' + a.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>';
+
+      var when = a.status === 'repaid' ? 'Dikembalikan ' + escapeHtml(String(a.repaid_at || '').slice(0, 10))
+        : closed ? (a.status === 'rejected' ? 'Ditolak ' : 'Dibatalkan ') + escapeHtml(String(a.reviewed_at || '').slice(0, 10))
+        : 'Potong gaji ' + escapeHtml(payrollMonthLabel(a.deduct_month));
+      var review = '';
+      if (a.status === 'pending' && !advanceCanReview(a) && canManage && mine && mine.id === a.barber_id && me.role !== 'owner') review = '<div class="adv-review">Pengajuan Anda sendiri disetujui oleh Owner.</div>';
+      if (a.status === 'rejected' && a.review_note) review = '<div class="adv-review">Alasan ditolak: <b>' + escapeHtml(a.review_note) + '</b></div>';
+      else if (a.review_note && a.status !== 'cancelled') review = '<div class="adv-review">Catatan persetujuan: <b>' + escapeHtml(a.review_note) + '</b></div>';
+      if (a.requested_amount != null && Number(a.requested_amount) !== Number(a.amount)) review += '<div class="adv-review">Diajukan ' + formatRupiah(a.requested_amount) + ', disetujui ' + formatRupiah(a.amount) + '</div>';
+
+      return '<div class="trx-row adv-row ' + (closed ? 'closed' : a.status) + '">' +
+        '<div class="trx-ic"><i data-lucide="' + (a.status === 'repaid' ? 'check' : a.status === 'pending' ? 'hourglass' : closed ? 'x' : 'hand-coins') + '"></i></div>' +
+        '<div class="trx-main"><div class="trx-top"><b>' + escapeHtml(a.barber_name || getBarberName(a.barber_id)) + '</b>' +
+          '<span class="badge ' + st[0] + '">' + st[1] + '</span></div>' +
+          '<div class="trx-sub"><span class="adv-month"><i data-lucide="calendar" style="width:12px;height:12px;"></i>' + when + '</span></div>' +
+          (a.notes ? '<div class="trx-items">' + escapeHtml(a.notes) + '</div>' : '') +
+          review +
+          '<div class="trx-when">' + (a.source === 'request' ? 'Diajukan ' : 'Bon tanggal ') + escapeHtml(a.source === 'request' ? String(a.created_at || a.advance_date).slice(0, 16).replace('T', ' ') : a.advance_date) +
+            (getActiveBranches().length > 1 && a.branch_id ? ' &middot; ' + escapeHtml(getBranchName(a.branch_id)) : '') + '</div></div>' +
+        '<div class="trx-side"><div class="trx-total">' + formatRupiah(a.amount) + '</div>' + (acts ? '<div class="trx-act">' + acts + '</div>' : '') + '</div>' +
+      '</div>';
+    }
+    function drawAdvances() {
+      var box = document.getElementById('advBody');
+      if (!box) return;
+      var canManage = advanceCanManage();
+      var f = homeBranchFilter();
+      var all = (APP_STATE.advances || []).filter(function(a) {
+        if (!f) return true;
+        var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === a.barber_id; });
+        return (a.branch_id || (b && b.branch_id) || '') === f || !(a.branch_id || (b && b.branch_id));
+      });
+      var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+      var by = function(st) { return all.filter(function(a) { return a.status === st; }); };
+      var pending = by('pending'), active = by('active'), repaid = by('repaid');
+      var closed = all.filter(function(a) { return a.status === 'rejected' || a.status === 'cancelled'; });
+      var sum = function(arr) { return arr.reduce(function(t, a) { return t + Number(a.amount || 0); }, 0); };
+      var thisMonth = active.filter(function(a) { return a.deduct_month === cur; });
+      var filter = APP_STATE.advanceFilter || (pending.length ? 'pending' : 'active');
+      var list = filter === 'all' ? all : filter === 'closed' ? closed : by(filter);
+
+      var per = {};
+      active.forEach(function(a) {
+        var k = a.barber_id;
+        if (!per[k]) per[k] = { name: a.barber_name || getBarberName(k), total: 0, n: 0 };
+        per[k].total += Number(a.amount || 0); per[k].n++;
+      });
+      var perHtml = Object.keys(per).sort(function(x, y) { return per[y].total - per[x].total; }).map(function(k) {
+        var p = per[k];
+        return '<div class="pr-line"><span>' + escapeHtml(p.name) + ' <small style="color:var(--text-muted);">(' + p.n + ' bon)</small></span><b>' + formatRupiah(p.total) + '</b></div>';
+      }).join('');
+
+      var tab = function(id, label, n) {
+        return '<button type="button" class="bk-tab' + (filter === id ? ' active' : '') + '" onclick="setAdvanceFilter(\'' + id + '\')">' + label + ' <span>' + n + '</span></button>';
+      };
+      var toReview = pending.filter(advanceCanReview);
+      var rows = list.map(function(a) { return advanceRowHtml(a, canManage); }).join('');
+      var empty = { pending: 'Tidak ada pengajuan yang menunggu.', active: 'Tidak ada bon aktif.', repaid: 'Belum ada bon yang lunas tunai.', closed: 'Tidak ada pengajuan yang ditolak/dibatalkan.', all: 'Belum ada catatan bon.' }[filter];
+
+      box.innerHTML =
+        '<div class="kpi-grid trx-kpi">' +
+          '<div class="card kpi-card dark"><div class="kpi-label">' + (canManage ? 'Total bon aktif' : 'Bon aktif saya') + '</div><div class="kpi-val">' + formatRupiah(sum(active)) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Dipotong gaji ' + escapeHtml(payrollMonthLabel(cur)) + '</div><div class="kpi-val">' + formatRupiah(sum(thisMonth)) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Menunggu persetujuan</div><div class="kpi-val">' + pending.length + ' <small style="font-size:0.75rem;font-weight:600;color:var(--text-muted);">(' + formatRupiah(sum(pending)) + ')</small></div></div>' +
+        '</div>' +
+        (toReview.length && filter !== 'pending' ? '<div class="card adv-pending-card" style="margin-bottom:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+          '<div><b>' + toReview.length + ' pengajuan bon</b> menunggu persetujuan Anda.</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" style="width:auto;" onclick="setAdvanceFilter(\'pending\')">Lihat pengajuan</button></div>' : '') +
+        (canManage && perHtml ? '<div class="card" style="margin-bottom:16px;padding:14px 16px;"><h3 style="font-size:0.95rem;font-weight:800;margin-bottom:6px;">Bon aktif per karyawan</h3>' + perHtml + '</div>' : '') +
+        '<div class="card" style="padding:14px 16px;">' +
+          '<div class="adv-filter"><div class="bk-tabs">' +
+            tab('pending', 'Menunggu', pending.length) + tab('active', 'Aktif', active.length) + tab('repaid', 'Lunas', repaid.length) +
+            tab('closed', 'Ditolak/Batal', closed.length) + tab('all', 'Semua', all.length) +
+          '</div></div>' +
+          (rows || '<div style="text-align:center;color:var(--text-muted);padding:24px;">' + empty + '</div>') +
+        '</div>';
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    function advMonthOptions(selected, from) {
+      var p = from.split('-'), y = Number(p[0]), m = Number(p[1]), out = '';
+      for (var i = 0; i < 4; i++) {
+        var v = y + '-' + (m < 10 ? '0' : '') + m;
+        out += '<option value="' + v + '"' + (v === selected ? ' selected' : '') + '>' + payrollMonthLabel(v) + '</option>';
+        m++; if (m > 12) { m = 1; y++; }
+      }
+      return out;
+    }
+    function openAdvanceRequestModal() {
+      var mine = getMyStaffRow();
+      if (!mine) { showToast('warning', 'Akun Anda belum terhubung ke data karyawan.'); return; }
+      var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Ajukan Bon</h3>' +
+        '<div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(mine.name) + ' &middot; pengajuan akan diperiksa Owner/Manajer. Jika disetujui, bon memotong gaji pada bulan yang dipilih.</div>' +
+        '<form onsubmit="submitAdvanceRequest(event)">' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nominal (Rp)</label><input type="number" min="1" step="1" id="arAmt" class="form-control" required></div>' +
+            '<div class="form-group"><label class="form-label">Potong dari gaji</label><select id="arMonth" class="form-control">' + advMonthOptions(cur, cur) + '</select></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Alasan / keperluan</label><input type="text" id="arNotes" class="form-control" maxlength="200" required placeholder="Contoh: biaya sekolah anak"></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Kirim Pengajuan</button>' +
+          '</div>' +
+        '</form>');
+    }
+    function submitAdvanceRequest(event) {
+      event.preventDefault();
+      var payload = {
+        amount: Number(document.getElementById('arAmt').value || 0),
+        deduct_month: document.getElementById('arMonth').value,
+        notes: document.getElementById('arNotes').value.trim()
+      };
+      if (!(payload.amount > 0)) { showToast('warning', 'Nominal bon harus lebih dari 0.'); return; }
+      if (!payload.notes) { showToast('warning', 'Alasan pengajuan wajib diisi.'); return; }
+      closeModal();
+      showLoading('Mengirim pengajuan...');
+      google.script.run
+        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); APP_STATE.advanceFilter = 'pending'; reloadAdvances(); })
+        .withFailureHandler(handleServerError)
+        .requestEmployeeAdvance(APP_STATE.authToken, payload);
+    }
+    function cancelAdvanceRequest(id) {
+      var go = function() {
+        showLoading('Membatalkan...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+          .withFailureHandler(handleServerError)
+          .cancelEmployeeAdvanceRequest(APP_STATE.authToken, id);
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Batalkan pengajuan bon?', icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, batalkan', cancelButtonText: 'Tidak' })
+          .then(function(x) { if (x && x.isConfirmed) go(); });
+      } else if (confirm('Batalkan pengajuan bon ini?')) go();
+    }
+    function openAdvanceReviewModal(id) {
+      var a = (APP_STATE.advances || []).find(function(x) { return x.id === id; });
+      if (!a) return;
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Setujui Pengajuan Bon</h3>' +
+        '<div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:10px;">' + escapeHtml(a.barber_name || getBarberName(a.barber_id)) + ' mengajukan ' + formatRupiah(a.amount) + '.</div>' +
+        (a.notes ? '<div class="reward-strip" style="margin-bottom:14px;padding:10px 14px;"><div class="tx"><b>Alasan</b><span>' + escapeHtml(a.notes) + '</span></div></div>' : '') +
+        '<form onsubmit="submitAdvanceReview(event, \'' + a.id + '\')">' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nominal disetujui (Rp)</label><input type="number" min="1" step="1" id="avAmt" class="form-control" value="' + Number(a.amount) + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Potong dari gaji</label><select id="avMonth" class="form-control">' + advMonthOptions(a.deduct_month, String(a.advance_date).slice(0, 7)) + '</select></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="avNote" class="form-control" maxlength="200" placeholder="Contoh: diambil dari laci kasir"></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Setujui Bon</button>' +
+          '</div>' +
+        '</form>');
+    }
+    function submitAdvanceReview(event, id) {
+      event.preventDefault();
+      var payload = { id: id, approve: true, amount: Number(document.getElementById('avAmt').value || 0),
+                      deduct_month: document.getElementById('avMonth').value, note: document.getElementById('avNote').value.trim() };
+      if (!(payload.amount > 0)) { showToast('warning', 'Nominal bon harus lebih dari 0.'); return; }
+      closeModal();
+      showLoading('Menyetujui bon...');
+      google.script.run
+        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+        .withFailureHandler(handleServerError)
+        .reviewEmployeeAdvance(APP_STATE.authToken, payload);
+    }
+    function rejectAdvance(id) {
+      var go = function(reason) {
+        showLoading('Menolak pengajuan...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+          .withFailureHandler(handleServerError)
+          .reviewEmployeeAdvance(APP_STATE.authToken, { id: id, approve: false, note: reason });
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Tolak pengajuan bon?', input: 'text', inputLabel: 'Alasan penolakan (akan dilihat karyawan)', inputAttributes: { maxlength: 200 },
+                    showCancelButton: true, confirmButtonText: 'Tolak', cancelButtonText: 'Batal', confirmButtonColor: '#C2412F',
+                    inputValidator: function(v) { return (v || '').trim() ? undefined : 'Alasan wajib diisi'; } })
+          .then(function(x) { if (x && x.isConfirmed) go(String(x.value).trim()); });
+      } else {
+        var r = prompt('Alasan penolakan:');
+        if (r && r.trim()) go(r.trim());
+      }
+    }
+    function openAdvanceModal(id) {
+      var a = id ? (APP_STATE.advances || []).find(function(x) { return x.id === id; }) : null;
+      var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+      var mine = getHomeBranchId();
+      var f = homeBranchFilter();
+      var staff = (APP_STATE.data.barbers || []).filter(function(b) {
+        if (a && b.id === a.barber_id) return true;
+        if (b.status === 'off') return false;
+        if (mine) return b.branch_id === mine;
+        return !f || !b.branch_id || b.branch_id === f;
+      }).sort(function(x, y) { return String(x.name).localeCompare(String(y.name)); });
+      var opts = '<option value="">-- Pilih karyawan --</option>' + staff.map(function(b) {
+        return '<option value="' + b.id + '"' + (a && a.barber_id === b.id ? ' selected' : '') + '>' + escapeHtml(b.name) +
+          (getActiveBranches().length > 1 && b.branch_id ? ' (' + escapeHtml(getBranchName(b.branch_id)) + ')' : '') + '</option>';
+      }).join('');
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">' + (a ? 'Ubah Bon' : 'Catat Bon Karyawan') + '</h3>' +
+        '<div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Nominal bon akan memotong gaji karyawan pada bulan potong yang dipilih.</div>' +
+        '<form onsubmit="submitAdvanceForm(event, \'' + (a ? a.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Karyawan</label><select id="advStaff" class="form-control" required onchange="syncAdvanceBranch()">' + opts + '</select></div>' +
+          advanceBranchFieldHtml(a, mine) +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nominal (Rp)</label><input type="number" min="1" step="1" id="advAmt" class="form-control" value="' + (a ? Number(a.amount) : '') + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Tanggal bon</label><input type="date" id="advDate" class="form-control" max="' + today + '" value="' + (a ? a.advance_date : today) + '" onchange="syncAdvanceMonth()" required></div>' +
+          '</div>' +
+          '<div class="form-group"><label class="form-label">Potong dari gaji bulan</label><input type="month" id="advMonth" class="form-control" min="' + (a ? a.advance_date : today).slice(0, 7) + '" value="' + (a ? a.deduct_month : today.slice(0, 7)) + '" required>' +
+            '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Pilih bulan berikutnya jika gaji bulan ini sudah dibayarkan atau bon ingin dicicil.</div></div>' +
+          '<div class="form-group"><label class="form-label">Keterangan (opsional)</label><input type="text" id="advNotes" class="form-control" maxlength="200" value="' + escapeHtml(a ? a.notes : '') + '" placeholder="Contoh: keperluan keluarga, diambil dari laci kasir"></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Bon</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+    /* Pilihan cabang bon: bon dipotong dari gaji di cabang ini. Owner bebas memilih; manager terkunci di cabangnya. */
+    function advanceBranchFieldHtml(a, mine) {
+      var brs = getActiveBranches();
+      if (brs.length < 2) return '';
+      var me = APP_STATE.currentUser || {};
+      var locked = me.role !== 'owner' && !!mine;
+      var staff = a ? (APP_STATE.data.barbers || []).find(function(b) { return b.id === a.barber_id; }) : null;
+      var cur = locked ? mine : ((a && a.branch_id) || (staff && staff.branch_id) || '');
+      if (a && a.branch_id && !brs.some(function(b) { return b.id === a.branch_id; })) brs = brs.concat([{ id: a.branch_id, name: getBranchName(a.branch_id) }]);
+      var opts = (cur ? '' : '<option value="">-- Pilih cabang --</option>') + brs.map(function(b) {
+        return '<option value="' + b.id + '"' + (b.id === cur ? ' selected' : '') + '>' + escapeHtml(b.name) + '</option>';
+      }).join('');
+      return '<div class="form-group"><label class="form-label">Cabang bon</label>' +
+        '<select id="advBranch" class="form-control"' + (locked ? ' disabled' : '') + ' data-touched="' + (a ? '1' : '') + '" onchange="this.dataset.touched=\'1\'">' + opts + '</select>' +
+        '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' +
+          (locked ? 'Bon dicatat di cabang Anda.' : 'Bon dipotong dari gaji karyawan di cabang ini. Bawaan: cabang utama karyawan.') +
+        '</div></div>';
+    }
+    function syncAdvanceBranch() {
+      var sel = document.getElementById('advBranch');
+      if (!sel || sel.disabled || sel.dataset.touched === '1') return;
+      var id = (document.getElementById('advStaff') || {}).value;
+      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === id; });
+      if (b && b.branch_id && sel.querySelector('option[value="' + b.branch_id + '"]')) sel.value = b.branch_id;
+    }
+    function syncAdvanceMonth() {
+      var d = (document.getElementById('advDate') || {}).value || '';
+      var m = document.getElementById('advMonth');
+      if (!m || !/^\d{4}-\d{2}/.test(d)) return;
+      m.min = d.slice(0, 7);
+      if (!m.value || m.value < m.min) m.value = m.min;
+    }
+    function submitAdvanceForm(event, id) {
+      event.preventDefault();
+      var payload = {
+        id: id || '',
+        barber_id: document.getElementById('advStaff').value,
+        amount: Number(document.getElementById('advAmt').value || 0),
+        advance_date: document.getElementById('advDate').value,
+        deduct_month: document.getElementById('advMonth').value,
+        notes: document.getElementById('advNotes').value,
+        branch_id: (document.getElementById('advBranch') || {}).value || ''
+      };
+      if (!payload.barber_id) { showToast('warning', 'Pilih karyawan terlebih dahulu.'); return; }
+      if (document.getElementById('advBranch') && !payload.branch_id) { showToast('warning', 'Pilih cabang bon terlebih dahulu.'); return; }
+      if (!(payload.amount > 0)) { showToast('warning', 'Nominal bon harus lebih dari 0.'); return; }
+      closeModal();
+      showLoading('Menyimpan bon...');
+      google.script.run
+        .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+        .withFailureHandler(handleServerError)
+        .saveEmployeeAdvance(APP_STATE.authToken, payload);
+    }
+    function toggleAdvanceRepaid(id, repaid) {
+      var go = function() {
+        showLoading('Menyimpan...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+          .withFailureHandler(handleServerError)
+          .setEmployeeAdvanceRepaid(APP_STATE.authToken, id, repaid);
+      };
+      if (repaid && typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Tandai bon lunas?', text: 'Pastikan karyawan sudah mengembalikan uang bon secara tunai. Bon ini tidak akan memotong gaji.', icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, lunas', cancelButtonText: 'Batal' })
+          .then(function(x) { if (x && x.isConfirmed) go(); });
+      } else go();
+    }
+    function deleteAdvance(id) {
+      var go = function() {
+        showLoading('Menghapus bon...');
+        google.script.run
+          .withSuccessHandler(function(res) { hideLoading(); showToast('success', res.message); reloadAdvances(); })
+          .withFailureHandler(handleServerError)
+          .deleteEmployeeAdvance(APP_STATE.authToken, id);
+      };
+      if (typeof Swal !== 'undefined' && Swal.fire) {
+        Swal.fire({ title: 'Hapus catatan bon?', text: 'Gunakan hapus hanya untuk catatan yang salah input. Bon yang sudah dikembalikan sebaiknya ditandai Lunas.', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F', confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal' })
+          .then(function(x) { if (x && x.isConfirmed) go(); });
+      } else if (confirm('Hapus catatan bon ini?')) go();
+    }
+
+    function renderExpensesPage() {
+      var rows = APP_STATE.data.expenses.filter(inBranch).reverse().map(function(e) {
+        return '<tr>' +
+          '<td>' + escapeHtml(e.expense_date) + '</td>' +
+          '<td>' + escapeHtml(getBranchName(e.branch_id)) + '</td>' +
+          '<td><span class="badge badge-gray">' + escapeHtml(e.category) + '</span></td>' +
+          '<td>' + escapeHtml(e.description) + '</td>' +
+          '<td><strong style="color:var(--danger);">' + formatRupiah(e.amount) + '</strong></td>' +
+          '<td>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openExpenseModal(\'' + e.id + '\')">Edit</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteExpense(\'' + e.id + '\')">Hapus</button>' +
+            '</div>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      var html =
+        '<div class="card">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Catatan Pengeluaran Operasional</h3>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openExpenseModal()"><i data-lucide="plus" style="width:15px;height:15px;"></i> Catat Pengeluaran</button>' +
+          '</div>' +
+          '<div class="table-responsive">' +
+            '<table class="data-table">' +
+              '<thead><tr><th>Tanggal</th><th>Cabang</th><th>Kategori</th><th>Keterangan</th><th>Nominal</th><th>Aksi</th></tr></thead>' +
+              '<tbody>' + (rows || '<tr><td colspan="6" style="text-align:center;padding:24px;">Belum ada catatan pengeluaran.</td></tr>') + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    function openExpenseModal(expId) {
+      var e = expId ? APP_STATE.data.expenses.find(function(x) { return x.id === expId; }) : null;
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (e ? 'Edit Pengeluaran' : 'Catat Pengeluaran Baru') + '</h3>' +
+        '<form onsubmit="submitExpenseForm(event, \'' + (e ? e.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Kategori</label>' +
+            '<select id="expCat" class="form-control">' +
+              '<option value="Alat & Perlengkapan Cukur" ' + (e && e.category === 'Alat & Perlengkapan Cukur' ? 'selected' : '') + '>Alat & Perlengkapan Cukur</option>' +
+              '<option value="Sewa & Utilitas" ' + (e && e.category === 'Sewa & Utilitas' ? 'selected' : '') + '>Sewa & Utilitas (Listrik/Air/Wi-Fi)</option>' +
+              '<option value="Belanja Stok Produk" ' + (e && e.category === 'Belanja Stok Produk' ? 'selected' : '') + '>Belanja Stok Produk</option>' +
+              '<option value="Operasional Harian" ' + (e && e.category === 'Operasional Harian' ? 'selected' : '') + '>Operasional Harian & Kebersihan</option>' +
+            '</select>' +
+          '</div>' +
+          branchSelectField('expBranch', e ? (e.branch_id || '') : (APP_STATE.branchFilter || ''), 'Cabang') +
+          '<div class="form-group"><label class="form-label">Keterangan</label><input type="text" id="expDesc" class="form-control" value="' + escapeHtml(e ? e.description : '') + '" required></div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Nominal (Rp)</label><input type="number" min="1" id="expAmt" class="form-control" value="' + (e ? e.amount : '') + '" required></div>' +
+            '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="expDate" class="form-control" value="' + (e ? e.expense_date : APP_STATE.data.serverDate) + '" required></div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Pengeluaran</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitExpenseForm(event, expId) {
+      event.preventDefault();
+      var payload = {
+        id: expId || '',
+        branch_id: (document.getElementById('expBranch') || {}).value || '',
+        category: document.getElementById('expCat').value,
+        description: document.getElementById('expDesc').value,
+        amount: Number(document.getElementById('expAmt').value),
+        expense_date: document.getElementById('expDate').value
+      };
+      closeModal();
+      showLoading('Menyimpan pengeluaran...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveExpense(APP_STATE.authToken, payload);
+    }
+
+    function confirmDeleteExpense(id) {
+      Swal.fire({ title: 'Hapus Pengeluaran?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .deleteExpense(APP_STATE.authToken, id);
+        }
+      });
+    }
+
+    /* =========================================================================
+       11. MODUL LAPORAN KEUANGAN & EXPORT CSV/PDF (KHUSUS OWNER)
+       ========================================================================= */
+    function renderReportsPage() {
+      var rf = APP_STATE.reportFilter;
+      var serverDate = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
+
+      var startDate = rf.startDate || serverDate;
+      var endDate = rf.endDate || serverDate;
+      if (rf.period === 'today') {
+        startDate = serverDate;
+        endDate = serverDate;
+      } else if (rf.period === 'week') {
+        var d7 = new Date(serverDate);
+        d7.setDate(d7.getDate() - 6);
+        startDate = d7.toISOString().slice(0, 10);
+        endDate = serverDate;
+      } else if (rf.period === 'month') {
+        startDate = serverDate.slice(0, 7) + '-01';
+        endDate = serverDate;
+      }
+
+      var paidTrx = APP_STATE.data.transactions.filter(function(t) {
+        var dt = String(t.created_at).slice(0, 10);
+        return t.status === 'paid' && dt >= startDate && dt <= endDate && inBranch(t);
+      });
+      var trxIds = paidTrx.map(function(t) { return t.id; });
+      var items = APP_STATE.data.transactionItems.filter(function(it) {
+        return trxIds.indexOf(it.transaction_id) !== -1;
+      });
+
+      var totalOmzet = paidTrx.reduce(function(s, t) { return s + Number(t.total || 0); }, 0);
+      var serviceOmzet = items.filter(function(i) { return i.item_type === 'service'; }).reduce(function(s, i) { return s + Number(i.subtotal || 0); }, 0);
+      var productOmzet = items.filter(function(i) { return i.item_type === 'product'; }).reduce(function(s, i) { return s + Number(i.subtotal || 0); }, 0);
+      var totalComm = items.reduce(function(s, i) { return s + Number(i.commission_amount || 0); }, 0);
+      var totalExp = APP_STATE.data.expenses
+        .filter(function(e) { return e.expense_date >= startDate && e.expense_date <= endDate && inBranch(e); })
+        .reduce(function(s, e) { return s + Number(e.amount || 0); }, 0);
+      var netProfit = totalOmzet - totalComm - totalExp;
+
+      var methodSum = function(list) {
+        var m = {};
+        list.forEach(function(t) {
+          var k = t.payment_method || 'Lainnya';
+          if (!m[k]) m[k] = { count: 0, total: 0, tip: 0 };
+          m[k].count++; m[k].total += Number(t.total || 0); m[k].tip += Number(t.tip_amount || 0);
+        });
+        return m;
+      };
+      var payByMethod = methodSum(paidTrx);
+
+      var __bf = activeBranchFilter();
+      var branchSummary = getActiveBranches().concat([{ id: '', name: 'Pusat / Umum' }]).map(function(br) {
+        var bt = APP_STATE.data.transactions.filter(function(t) {
+          var dt = String(t.created_at).slice(0, 10);
+          return t.status === 'paid' && dt >= startDate && dt <= endDate && (t.branch_id || '') === br.id;
+        });
+        var ids = bt.map(function(t) { return t.id; });
+        var comm = APP_STATE.data.transactionItems.filter(function(i) { return ids.indexOf(i.transaction_id) !== -1; })
+          .reduce(function(a, i) { return a + Number(i.commission_amount || 0); }, 0);
+        var om = bt.reduce(function(a, t) { return a + Number(t.total || 0); }, 0);
+        var ex = APP_STATE.data.expenses.filter(function(e) { return e.expense_date >= startDate && e.expense_date <= endDate && (e.branch_id || '') === br.id; })
+          .reduce(function(a, e) { return a + Number(e.amount || 0); }, 0);
+        var bm = methodSum(bt);
+        return { id: br.id, name: br.name, count: bt.length, omzet: om, comm: comm, exp: ex, net: om - comm - ex,
+                 cash: (bm.Tunai || {}).total || 0, qris: (bm.QRIS || {}).total || 0 };
+      }).filter(function(r) { return (r.id !== '' || r.count || r.exp) && (!__bf || r.id === __bf); });
+      var branchSummaryRows = branchSummary.map(function(r) {
+        return '<tr><td><strong>' + escapeHtml(r.name) + '</strong></td><td>' + r.count + '</td><td>' + formatRupiah(r.omzet) + '</td><td>' + formatRupiah(r.cash) + '</td><td>' + formatRupiah(r.qris) + '</td><td>' + formatRupiah(r.comm) + '</td><td>' + formatRupiah(r.exp) + '</td><td><strong>' + formatRupiah(r.net) + '</strong></td></tr>';
+      }).join('');
+
+      var barberStats = APP_STATE.data.barbers.filter(function(b) {
+        return !__bf || b.branch_id === __bf || items.some(function(i) { return i.barber_id === b.id; });
+      }).map(function(b) {
+        var bItems = items.filter(function(i) { return i.item_type === 'service' && i.barber_id === b.id; });
+        var omzet = bItems.reduce(function(s, i) { return s + Number(i.subtotal || 0); }, 0);
+        var comm = bItems.reduce(function(s, i) { return s + Number(i.commission_amount || 0); }, 0);
+        return { name: b.name, count: bItems.length, omzet: omzet, comm: comm };
+      });
+
+      var barberRows = barberStats.map(function(st) {
+        return '<tr><td><strong>' + escapeHtml(st.name) + '</strong></td><td>' + st.count + ' layanan</td><td>' + formatRupiah(st.omzet) + '</td><td>' + formatRupiah(st.comm) + '</td></tr>';
+      }).join('');
+
+      var filterHtml =
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+              '<button type="button" class="btn ' + (rf.period === 'today' ? 'btn-primary' : 'btn-secondary') + ' btn-sm" onclick="setReportPeriod(\'today\')">Hari Ini</button>' +
+              '<button type="button" class="btn ' + (rf.period === 'week' ? 'btn-primary' : 'btn-secondary') + ' btn-sm" onclick="setReportPeriod(\'week\')">7 Hari</button>' +
+              '<button type="button" class="btn ' + (rf.period === 'month' ? 'btn-primary' : 'btn-secondary') + ' btn-sm" onclick="setReportPeriod(\'month\')">Bulan Ini</button>' +
+              '<input type="date" class="form-control" style="width:auto;min-height:36px;" value="' + startDate + '" onchange="setReportCustomDate(\'start\', this.value)">' +
+              '<input type="date" class="form-control" style="width:auto;min-height:36px;" value="' + endDate + '" onchange="setReportCustomDate(\'end\', this.value)">' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<button type="button" class="btn btn-soft btn-sm" onclick="exportReportCsv()"><i data-lucide="download" style="width:14px;height:14px;"></i> Export CSV</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="window.print()"><i data-lucide="printer" style="width:14px;height:14px;"></i> Cetak / PDF</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      // Barber: laporan pribadi (omzet jasa & komisi sendiri), tanpa laba bersih / rekap cabang
+      if (APP_STATE.currentUser && APP_STATE.currentUser.role === 'barber') {
+        document.getElementById('pageTitle').textContent = 'Laporan Saya';
+        document.getElementById('pageSubtitle').textContent = 'Omzet jasa & komisi dari layanan Anda sendiri';
+        var tt = document.getElementById('topbarTitle'); if (tt) tt.textContent = 'Laporan Saya';
+        document.getElementById('mainContent').innerHTML = filterHtml + myReportHtml(paidTrx, items, startDate, endDate);
+        return;
+      }
+
+      var html = filterHtml +
+        '<div class="kpi-grid">' +
+          '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">TOTAL OMZET (' + startDate + ' s/d ' + endDate + ')</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;">' + formatRupiah(totalOmzet) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Jasa: ' + formatRupiah(serviceOmzet) + ' • Produk: ' + formatRupiah(productOmzet) + '</div></div>' +
+          '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">TOTAL KOMISI BARBER</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;color:#9A6420;">' + formatRupiah(totalComm) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Dari ' + paidTrx.length + ' transaksi paid</div></div>' +
+          '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">TOTAL PENGELUARAN</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;color:var(--danger);">' + formatRupiah(totalExp) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Biaya operasional tercatat</div></div>' +
+          '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LABA BERSIH (NET PROFIT)</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;color:var(--primary);">' + formatRupiah(netProfit) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Omzet - Komisi - Pengeluaran</div></div>' +
+        '</div>' +
+
+        paymentMethodHtml(payByMethod, totalOmzet) +
+
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<h3 style="font-size:1rem;font-weight:800;margin-bottom:12px;">Rekap per Cabang</h3>' +
+          '<div class="table-responsive"><table class="data-table">' +
+            '<thead><tr><th>Cabang</th><th>Transaksi</th><th>Omzet</th><th>Tunai</th><th>QRIS</th><th>Komisi</th><th>Pengeluaran</th><th>Laba Bersih</th></tr></thead>' +
+            '<tbody>' + (branchSummaryRows || '<tr><td colspan="8" style="text-align:center;">Belum ada data.</td></tr>') + '</tbody>' +
+          '</table></div>' +
+        '</div>' +
+
+        '<div class="grid-2">' +
+          '<div class="card">' +
+            '<h3 style="font-size:1rem;font-weight:800;margin-bottom:12px;">Grafik Performa Omzet per Barber</h3>' +
+            '<div style="height:240px;position:relative;"><canvas id="reportBarberChart"></canvas></div>' +
+          '</div>' +
+          '<div class="card">' +
+            '<h3 style="font-size:1rem;font-weight:800;margin-bottom:12px;">Rincian Kinerja Barber</h3>' +
+            '<div class="table-responsive">' +
+              '<table class="data-table">' +
+                '<thead><tr><th>Barber</th><th>Jumlah Layanan</th><th>Omzet Jasa</th><th>Komisi</th></tr></thead>' +
+                '<tbody>' + (barberRows || '<tr><td colspan="4" style="text-align:center;">Belum ada data.</td></tr>') + '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+
+      var ctx = document.getElementById('reportBarberChart');
+      if (ctx && typeof Chart !== 'undefined') {
+        APP_STATE.charts.repBrb = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: barberStats.map(function(s) { return s.name; }),
+            datasets: [{
+              label: 'Omzet Jasa (Rp)',
+              data: barberStats.map(function(s) { return s.omzet; }),
+              backgroundColor: '#2563EB',
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true } }
+          }
+        });
+      }
+    }
+
+    /* Rekap metode pembayaran: Tunai & QRIS selalu tampil, metode lain hanya bila ada transaksinya */
+    function paymentMethodHtml(by, totalOmzet) {
+      var order = ['Tunai', 'QRIS'];
+      Object.keys(by).forEach(function(k) { if (order.indexOf(k) === -1) order.push(k); });
+      var icons = { Tunai: 'banknote', QRIS: 'qr-code' };
+      var pct = function(v) { return totalOmzet > 0 ? Math.round(v / totalOmzet * 100) : 0; };
+      var card = function(k) {
+        var m = by[k] || { count: 0, total: 0, tip: 0 };
+        var main = k === 'Tunai' || k === 'QRIS';
+        return '<div class="card pay-card' + (main ? ' pay-main' : '') + '">' +
+          '<div class="pay-top"><span class="pay-ic"><i data-lucide="' + (icons[k] || 'credit-card') + '"></i></span>' +
+            '<span class="pay-nm">' + escapeHtml(k) + '</span><span class="pay-pct">' + pct(m.total) + '%</span></div>' +
+          '<div class="pay-val">' + formatRupiah(m.total) + '</div>' +
+          '<div class="pay-sub">' + m.count + ' transaksi' + (m.tip > 0 ? ' &middot; tip ' + formatRupiah(m.tip) : '') + '</div>' +
+          '<div class="pay-bar"><i style="width:' + pct(m.total) + '%"></i></div>' +
+        '</div>';
+      };
+      return '<div style="margin-bottom:16px;">' +
+        '<h3 style="font-size:1rem;font-weight:800;margin:0 2px 10px;">Metode Pembayaran</h3>' +
+        '<div class="pay-grid">' + order.map(card).join('') + '</div>' +
+        '<div style="font-size:0.74rem;color:var(--text-muted);margin:8px 2px 0;">Nilai per metode dari total transaksi (sama dengan omzet); tip dicatat terpisah.</div>' +
+      '</div>';
+    }
+
+    function myReportHtml(paidTrx, items, startDate, endDate) {
+      var trxById = {};
+      paidTrx.forEach(function(t) { trxById[t.id] = t; });
+      var svc = items.filter(function(i) { return i.item_type === 'service'; });
+      var sum = function(arr, k) { return arr.reduce(function(s, i) { return s + Number(i[k] || 0); }, 0); };
+      var omzet = sum(svc, 'subtotal'), comm = sum(items, 'commission_amount');
+      var count = svc.reduce(function(s, i) { return s + Number(i.qty || 1); }, 0);
+      var trxCount = Object.keys(svc.reduce(function(o, i) { o[i.transaction_id] = 1; return o; }, {})).length;
+
+      function group(keyFn) {
+        var g = {};
+        items.forEach(function(i) {
+          var k = keyFn(i); if (!g[k]) g[k] = { omzet: 0, comm: 0, count: 0 };
+          if (i.item_type === 'service') { g[k].omzet += Number(i.subtotal || 0); g[k].count += Number(i.qty || 1); }
+          g[k].comm += Number(i.commission_amount || 0);
+        });
+        return g;
+      }
+      var byBranch = group(function(i) { var t = trxById[i.transaction_id]; return (t && t.branch_id) || ''; });
+      var byDay = group(function(i) { var t = trxById[i.transaction_id]; return t ? String(t.created_at).slice(0, 10) : ''; });
+      var rowsOf = function(g, labelFn, sortDesc) {
+        var keys = Object.keys(g).sort(); if (sortDesc) keys.reverse();
+        return keys.map(function(k) {
+          return '<tr><td><strong>' + escapeHtml(labelFn(k)) + '</strong></td><td>' + g[k].count + ' layanan</td><td>' + formatRupiah(g[k].omzet) + '</td><td><strong>' + formatRupiah(g[k].comm) + '</strong></td></tr>';
+        }).join('') || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Belum ada layanan pada periode ini.</td></tr>';
+      };
+      var table = function(title, first, rows) {
+        return '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1rem;font-weight:800;margin-bottom:12px;">' + title + '</h3>' +
+          '<div class="table-responsive"><table class="data-table"><thead><tr><th>' + first + '</th><th>Layanan</th><th>Omzet Jasa</th><th>Komisi</th></tr></thead>' +
+          '<tbody>' + rows + '</tbody></table></div></div>';
+      };
+      var kpi = function(label, val, sub, color) {
+        return '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">' + label + '</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;' + (color ? 'color:' + color + ';' : '') + '">' + val + '</div><div style="font-size:0.75rem;color:var(--text-muted);">' + sub + '</div></div>';
+      };
+      var multiBranch = Object.keys(byBranch).length > 1;
+      return '<div class="kpi-grid">' +
+          kpi('OMZET JASA SAYA (' + startDate + ' s/d ' + endDate + ')', formatRupiah(omzet), 'Dari layanan yang Anda kerjakan') +
+          kpi('KOMISI SAYA', formatRupiah(comm), 'Akumulasi komisi pada periode ini', '#9A6420') +
+          kpi('JUMLAH LAYANAN', count + ' layanan', 'Dari ' + trxCount + ' transaksi') +
+          kpi('RATA-RATA KOMISI', formatRupiah(count ? Math.round(comm / count) : 0), 'Per layanan') +
+        '</div>' +
+        (multiBranch ? table('Rincian per Cabang', 'Cabang', rowsOf(byBranch, function(k) { return k ? getBranchName(k) : 'Pusat / Umum'; })) : '') +
+        table('Rincian per Hari', 'Tanggal', rowsOf(byDay, function(k) { return k; }, true)) +
+        '<div style="font-size:0.78rem;color:var(--text-muted);">Gaji pokok, bonus, dan potongan bon ada di menu Gaji &amp; Komisi.</div>';
+    }
+
+    function setReportPeriod(p) {
+      APP_STATE.reportFilter.period = p;
+      renderReportsPage();
+    }
+
+    function setReportCustomDate(which, val) {
+      APP_STATE.reportFilter.period = 'custom';
+      if (which === 'start') APP_STATE.reportFilter.startDate = val;
+      else APP_STATE.reportFilter.endDate = val;
+      renderReportsPage();
+    }
+
+    function exportReportCsv() {
+      var rows = [['Invoice', 'Tanggal', 'Cabang', 'Pelanggan', 'Subtotal', 'Diskon', 'Total', 'Metode', 'Status']];
+      APP_STATE.data.transactions.filter(inBranch).forEach(function(t) {
+        rows.push([
+          t.invoice_no,
+          String(t.created_at).slice(0, 10),
+          '"' + getBranchName(t.branch_id).replace(/"/g, '""') + '"',
+          '"' + getCustomerName(t.customer_id).replace(/"/g, '""') + '"',
+          t.subtotal,
+          t.discount_total,
+          t.total,
+          t.payment_method,
+          t.status
+        ]);
+      });
+      var csvContent = 'data:text/csv;charset=utf-8,' + rows.map(function(e) { return e.join(','); }).join('\n');
+      var encodedUri = encodeURI(csvContent);
+      var link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', 'Laporan_BarberSync_Pro.csv');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    /* =========================================================================
+       12. MODUL PENGATURAN & MANAJEMEN AKUN (KHUSUS OWNER)
+       ========================================================================= */
+    function renderSettingsPage() {
+      var s = APP_STATE.data.settings || {};
+      var userRows = APP_STATE.data.users.map(function(u) {
+        var roleDisplay = u.role === 'admin' ? 'Kasir (Outlet)' : u.role;
+        return '<tr>' +
+          '<td><strong>' + escapeHtml(u.name) + '</strong></td>' +
+          '<td>' + escapeHtml(u.email) + '</td>' +
+          '<td><span class="badge badge-green" style="text-transform:uppercase;">' + escapeHtml(roleDisplay) + '</span></td>' +
+          '<td><span class="badge ' + (u.status === 'active' ? 'badge-blue' : 'badge-red') + '">' + escapeHtml(statusLabel(u.status)) + '</span></td>' +
+          '<td>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openUserModal(\'' + u.id + '\')">Edit</button>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteUser(\'' + u.id + '\')">Hapus</button>' +
+            '</div>' +
+          '</td>' +
+        '</tr>';
+      }).join('');
+
+      var html =
+        '<div class="grid-2" style="margin-bottom:16px;">' +
+          '<div class="card">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:14px;">Identitas Barbershop & Format Struk</h3>' +
+            '<form onsubmit="submitShopSettings(event)">' +
+              '<div class="form-group"><label class="form-label">Nama Barbershop</label><input type="text" id="setShopName" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_name || '') + '" required></div>' +
+              '<div class="form-group"><label class="form-label">Alamat Lengkap</label><input type="text" id="setShopAddr" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_address || '') + '"></div>' +
+              '<div class="form-group"><label class="form-label">Nomor WhatsApp Toko</label><input type="text" id="setShopPhone" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_phone || '') + '"></div>' +
+              '<div class="form-group"><label class="form-label">URL Logo Kustom (Opsional)</label><input type="text" id="setLogoUrl" class="form-control" placeholder="Kosongkan untuk logo bawaan BarberSync Pro" value="' + escapeHtml(s.logo_url || '') + '"></div>' +
+              '<div class="set-sub">Format Struk</div>' +
+              '<div class="grid-2">' +
+                '<div class="form-group"><label class="form-label">Lebar kertas</label><select id="setPaper" class="form-control" onchange="drawReceiptPreview()">' +
+                  '<option value="80"' + (s.receipt_paper !== '58' ? ' selected' : '') + '>80 mm (standar)</option>' +
+                  '<option value="58"' + (s.receipt_paper === '58' ? ' selected' : '') + '>58 mm (printer mini)</option></select></div>' +
+                '<div class="form-group"><label class="form-label">Tampilkan</label>' +
+                  '<label class="set-check"><input type="checkbox" id="setShowLogo" onchange="drawReceiptPreview()"' + (s.receipt_show_logo !== '0' ? ' checked' : '') + '> Logo</label>' +
+                  '<label class="set-check"><input type="checkbox" id="setShowCashier" onchange="drawReceiptPreview()"' + (s.receipt_show_cashier !== '0' ? ' checked' : '') + '> Nama kasir</label></div>' +
+              '</div>' +
+              '<div class="form-group"><label class="form-label">Teks Header Struk (opsional)</label><textarea id="setHeader" class="form-control" rows="2" maxlength="200" placeholder="Contoh: IG @hmbarbershop &middot; Buka 09.00-21.00" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_header || '') + '</textarea></div>' +
+              '<div class="form-group"><label class="form-label">Teks Footer Struk</label><textarea id="setFooter" class="form-control" rows="2" maxlength="300" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_footer || '') + '</textarea></div>' +
+              '<div style="font-size:0.76rem;color:var(--text-muted);margin:-4px 0 12px;">Alamat &amp; telepon di struk otomatis memakai data cabang transaksi (menu Multi Cabang). Jika cabang belum diisi, memakai alamat &amp; nomor toko di atas.</div>' +
+              '<button type="submit" class="btn btn-primary">Simpan Pengaturan</button>' +
+            '</form>' +
+          '</div>' +
+          '<div class="card">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">Pratinjau Struk</h3>' +
+            '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Contoh dari transaksi terakhir; berubah langsung saat pengaturan diedit (belum tersimpan sampai menekan Simpan).</div>' +
+            '<div class="rc-preview" id="rcPreview"></div>' +
+          '</div>' +
+
+          '<div class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Manajemen Akun Pengguna</h3>' +
+              '<button type="button" class="btn btn-primary btn-sm" onclick="openUserModal()"><i data-lucide="user-plus" style="width:15px;height:15px;"></i> Tambah Akun</button>' +
+            '</div>' +
+            '<div class="table-responsive">' +
+              '<table class="data-table">' +
+                '<thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead>' +
+                '<tbody>' + (userRows || '<tr><td colspan="5">Tidak ada data akun.</td></tr>') + '</tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card" style="border-color: #F2CFC6; background: #FBEDEA;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">' +
+            '<div>' +
+              '<h3 style="font-size:1.05rem;font-weight:800;color: var(--danger);margin-bottom:4px;">Hapus Data Contoh</h3>' +
+              '<p style="font-size:0.85rem;color: #7A2A1E;">Hapus seluruh data sampel (staff, pelanggan, produk, layanan, transaksi, pengeluaran) untuk memulai pencatatan toko baru yang bersih.</p>' +
+            '</div>' +
+            '<button type="button" class="btn btn-danger" onclick="confirmClearSampleData()"><i data-lucide="trash-2" style="width:16px;height:16px;"></i> Hapus Data Contoh</button>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+      drawReceiptPreview();
+    }
+
+    function confirmClearSampleData() {
+      Swal.fire({
+        title: 'Hapus Semua Data Contoh?',
+        text: 'Tindakan ini akan menghapus seluruh data contoh (transaksi, staff, produk, pelanggan, dll) dan tidak dapat dikembalikan. Lanjutkan?',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#C2412F',
+        confirmButtonText: 'Ya, Hapus Semua Data'
+      }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus data contoh...');
+          google.script.run
+            .withSuccessHandler(function(r) {
+              showToast('success', r.message);
+              refreshAllData(true);
+            })
+            .withFailureHandler(handleServerError)
+            .clearSampleData(APP_STATE.authToken);
+        }
+      });
+    }
+
+    function onPermUserChange(sel) {
+      APP_STATE.permUserId = sel.value;
+      renderPermissionsPage();
+    }
+
+    function togglePermUserCustom(on) {
+      var box = document.getElementById('permUserBox');
+      box.style.opacity = on ? '1' : '0.5';
+      box.style.pointerEvents = on ? 'auto' : 'none';
+    }
+
+    function savePermUser() {
+      var uid = APP_STATE.permUserId;
+      var custom = document.getElementById('permUserCustom').checked;
+      var onDone = function(r) { hideLoading(); showToast('success', r.message); refreshAllData(false); };
+      showLoading('Menyimpan hak akses...');
+      if (!custom) {
+        google.script.run.withSuccessHandler(onDone).withFailureHandler(handleServerError).resetUserPermissions(APP_STATE.authToken, uid);
+        return;
+      }
+      var mods = Array.prototype.slice.call(document.querySelectorAll('.perm-user-chk:checked')).map(function(c) { return c.value; });
+      google.script.run.withSuccessHandler(onDone).withFailureHandler(handleServerError).saveUserPermissions(APP_STATE.authToken, { user_id: uid, modules: mods });
+    }
+
+    function renderPermissionsPage() {
+      var customPerms = APP_STATE.data.permissions || [];
+      var getModulesForRole = function(role) {
+        var p = customPerms.find(function(x) { return x.role === role; });
+        if (p) return String(p.allowed_modules || '');
+        if (role === 'owner') return 'all';
+        if (role === 'manager') return 'dashboard,pos,booking,queue,customers,commissions,reports,permissions';
+        if (role === 'admin') return 'dashboard,pos,booking,queue';
+        if (role === 'barber') return 'dashboard,pos,booking,queue,commissions';
+        return '';
+      };
+
+      var roles = [
+        { id: 'manager', label: 'Manager' },
+        { id: 'admin', label: 'Kasir / Admin' },
+        { id: 'barber', label: 'Barber' }
+      ];
+
+      var modOptions = [
+        { id: 'dashboard', label: 'Dashboard' },
+        { id: 'pos', label: 'Kasir (POS)' },
+        { id: 'booking', label: 'Booking' },
+        { id: 'queue', label: 'Antrean' },
+        { id: 'customers', label: 'Pelanggan' },
+        { id: 'barbers', label: 'Data Barber' },
+        { id: 'services', label: 'Layanan' },
+        { id: 'products', label: 'Produk' },
+        { id: 'commissions', label: 'Komisi dan Bonus' },
+        { id: 'advances', label: 'Bon Karyawan (kasbon)' },
+        { id: 'expenses', label: 'Pengeluaran' },
+        { id: 'reports', label: 'Laporan' },
+        { id: 'schedule', label: 'Jadwal Kerja (jam kerja & libur)' },
+        { id: 'booking_slots', label: 'Slot Booking (kuota per tanggal)' }
+      ];
+
+      var rowsHtml = roles.map(function(r) {
+        var currentMods = getModulesForRole(r.id);
+        var isAll = currentMods === 'all';
+        var arr = isAll ? [] : currentMods.split(',');
+
+        var checkBoxes = modOptions.map(function(m) {
+          var checked = isAll || arr.indexOf(m.id) !== -1;
+          return '<label class="perm-chip">' +
+            '<input type="checkbox" class="perm-chk-' + r.id + '" value="' + m.id + '" ' + (checked ? 'checked' : '') + '> ' +
+            escapeHtml(m.label) +
+          '</label>';
+        }).join('');
+
+        return '<div class="card" style="margin-bottom:14px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+            '<h4 style="font-size:1rem;font-weight:800;text-transform:uppercase;">Peran: ' + escapeHtml(r.label) + '</h4>' +
+            '<label class="perm-all"><input type="checkbox" id="permAll_' + r.id + '" ' + (isAll ? 'checked' : '') + ' onchange="toggleAllPerms(\'' + r.id + '\', this.checked)"> Pilih semua</label>' +
+          '</div>' +
+          '<div id="permContainer_' + r.id + '" style="' + (isAll ? 'opacity:0.5;pointer-events:none;' : '') + '">' + checkBoxes + '</div>' +
+        '</div>';
+      }).join('');
+
+
+      var staffUsers = (APP_STATE.data.users || []).filter(function(u) { return u.role !== 'owner'; });
+      if (!APP_STATE.permUserId || !staffUsers.some(function(u) { return u.id === APP_STATE.permUserId; })) {
+        APP_STATE.permUserId = staffUsers[0] ? staffUsers[0].id : '';
+      }
+      var roleNames = { manager: 'Manager', admin: 'Kasir / Admin', barber: 'Barber' };
+      var userCardHtml;
+      if (!staffUsers.length) {
+        userCardHtml = '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Hak Akses Per Barber / Staf</h3>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);">Belum ada akun staf. Tambahkan staf di menu Data Barber terlebih dahulu.</p></div>';
+      } else {
+        var selUser = staffUsers.find(function(u) { return u.id === APP_STATE.permUserId; });
+        var ownRow = (APP_STATE.data.userPermissions || []).find(function(x) { return x.user_id === selUser.id; });
+        var baseMods = ownRow ? String(ownRow.allowed_modules || '') : getModulesForRole(selUser.role);
+        var userIsAll = baseMods === 'all';
+        var userArr = userIsAll ? [] : baseMods.split(',');
+        var userChecks = modOptions.map(function(m) {
+          var checked = userIsAll || userArr.indexOf(m.id) !== -1;
+          return '<label class="perm-chip">' +
+            '<input type="checkbox" class="perm-user-chk" value="' + m.id + '" ' + (checked ? 'checked' : '') + '> ' + escapeHtml(m.label) + '</label>';
+        }).join('');
+        var userOptions = staffUsers.map(function(u) {
+          return '<option value="' + u.id + '"' + (u.id === selUser.id ? ' selected' : '') + '>' + escapeHtml(u.name) + ' - ' + escapeHtml(roleNames[u.role] || u.role) + '</option>';
+        }).join('');
+        userCardHtml = '<div class="card" style="margin-bottom:16px;">' +
+          '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Hak Akses Per Barber / Staf</h3>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">Atur hak akses khusus untuk satu orang, termasuk menu Jadwal Kerja dan Slot Booking. Jika tidak diaktifkan, orang tersebut mengikuti hak akses perannya.</p>' +
+          '<div class="form-group"><label class="form-label">Pilih staf</label><select class="form-control" onchange="onPermUserChange(this)">' + userOptions + '</select></div>' +
+          '<label style="display:flex;align-items:center;gap:8px;font-weight:700;color:var(--primary);margin-bottom:10px;cursor:pointer;">' +
+            '<input type="checkbox" id="permUserCustom" ' + (ownRow ? 'checked' : '') + ' onchange="togglePermUserCustom(this.checked)"> Gunakan hak akses khusus untuk ' + escapeHtml(selUser.name) + '</label>' +
+          '<div id="permUserBox" style="' + (ownRow ? '' : 'opacity:0.5;pointer-events:none;') + '">' + userChecks + '</div>' +
+          '<div style="font-size:0.78rem;color:var(--text-muted);margin:8px 0 12px;">Status saat ini: ' + (ownRow ? 'hak akses khusus aktif' : 'mengikuti hak akses peran ' + escapeHtml(roleNames[selUser.role] || selUser.role)) + '.</div>' +
+          '<button type="button" class="btn btn-primary btn-block" onclick="savePermUser()">Simpan Hak Akses ' + escapeHtml(selUser.name) + '</button>' +
+        '</div>';
+      }
+
+      var activityRows = (APP_STATE.data.activityLogs || []).map(function(act) {
+        return '<tr>' +
+          '<td>' + escapeHtml(String(act.created_at).replace('T', ' ').slice(0, 19)) + '</td>' +
+          '<td>' + escapeHtml(getUserName(act.user_id)) + '</td>' +
+          '<td><span class="badge badge-blue">' + escapeHtml(act.action) + '</span></td>' +
+          '<td style="font-size:0.8rem;color:var(--text-muted);">' + escapeHtml(act.details) + '</td>' +
+        '</tr>';
+      }).join('');
+
+      var html =
+        '<div class="grid-2" style="align-items:start;">' +
+          '<div>' +
+            '<div class="card" style="margin-bottom:16px;">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Pengaturan Hak Akses Modul</h3>' +
+              '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:16px;">Pilih modul mana saja yang dapat diakses oleh setiap peran (role) staf di aplikasi.</p>' +
+              rowsHtml +
+              '<button type="button" class="btn btn-primary btn-block" onclick="savePermissionsConfig()">Simpan Hak Akses</button>' +
+            '</div>' + userCardHtml +
+          '</div>' +
+          '<div>' +
+            '<div class="card">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:12px;">Log Aktivitas Sistem</h3>' +
+              '<div class="table-responsive" style="max-height:500px;overflow-y:auto;">' +
+                '<table class="data-table">' +
+                  '<thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Keterangan</th></tr></thead>' +
+                  '<tbody>' + (activityRows || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Belum ada aktivitas tercatat.</td></tr>') + '</tbody>' +
+                '</table>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('mainContent').innerHTML = html;
+    }
+
+    function toggleAllPerms(roleId, checked) {
+      var container = document.getElementById('permContainer_' + roleId);
+      if (!container) return;
+      if (checked) {
+        container.style.opacity = '0.5';
+        container.style.pointerEvents = 'none';
+      } else {
+        container.style.opacity = '1';
+        container.style.pointerEvents = 'auto';
+      }
+    }
+
+    function savePermissionsConfig() {
+      var roles = ['manager', 'admin', 'barber'];
+      var payload = { owner: 'all' };
+
+      roles.forEach(function(r) {
+        var allBox = document.getElementById('permAll_' + r);
+        if (allBox && allBox.checked) {
+          payload[r] = 'all';
+        } else {
+          var chks = document.querySelectorAll('.perm-chk-' + r + ':checked');
+          var selected = [];
+          for (var i = 0; i < chks.length; i++) {
+            selected.push(chks[i].value);
+          }
+          payload[r] = selected.join(',');
+        }
+      });
+
+      showLoading('Menyimpan hak akses...');
+      google.script.run
+        .withSuccessHandler(function(res) {
+          showToast('success', res.message);
+          refreshAllData(false);
+        })
+        .withFailureHandler(handleServerError)
+        .savePermissions(APP_STATE.authToken, payload);
+    }
+
+    function openUserModal(userId) {
+      var u = userId ? APP_STATE.data.users.find(function(x) { return x.id === userId; }) : null;
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (u ? 'Edit Akun Pengguna' : 'Tambah Akun Pengguna') + '</h3>' +
+        '<form onsubmit="submitUserForm(event, \'' + (u ? u.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" ' + (!u ? 'required' : '') + '></div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Role Akses</label>' +
+              '<select id="usrRole" class="form-control">' +
+                '<option value="owner" ' + (u && u.role === 'owner' ? 'selected' : '') + '>Owner</option>' +
+                '<option value="manager" ' + (u && u.role === 'manager' ? 'selected' : '') + '>Manager</option>' +
+                '<option value="admin" ' + (u && u.role === 'admin' ? 'selected' : '') + '>Kasir (Admin)</option>' +
+                '<option value="barber" ' + (u && u.role === 'barber' ? 'selected' : '') + '>Barber</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Status</label>' +
+              '<select id="usrStatus" class="form-control">' +
+                '<option value="active" ' + (!u || u.status === 'active' ? 'selected' : '') + '>Active</option>' +
+                '<option value="inactive" ' + (u && u.status === 'inactive' ? 'selected' : '') + '>Inactive</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Akun</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitUserForm(event, userId) {
+      event.preventDefault();
+      var payload = {
+        id: userId || '',
+        name: document.getElementById('usrName').value,
+        email: document.getElementById('usrEmail').value,
+        password: document.getElementById('usrPass').value,
+        role: document.getElementById('usrRole').value,
+        status: document.getElementById('usrStatus').value
+      };
+      closeModal();
+      showLoading('Menyimpan akun...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveUserAccount(APP_STATE.authToken, payload);
+    }
+
+    function confirmDeleteUser(id) {
+      Swal.fire({ title: 'Hapus Akun Pengguna?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus akun...');
+          google.script.run
+            .withSuccessHandler(function(r) {
+              showToast('success', r.message);
+              refreshAllData(false);
+            })
+            .withFailureHandler(handleServerError)
+            .deleteUserAccount(APP_STATE.authToken, id);
+        }
+      });
+    }
+
+    function readShopSettingsForm() {
+      var v = function(id) { var el = document.getElementById(id); return el ? el.value : ''; };
+      var c = function(id) { var el = document.getElementById(id); return el && el.checked ? '1' : '0'; };
+      return {
+        shop_name: v('setShopName'),
+        shop_address: v('setShopAddr'),
+        shop_phone: v('setShopPhone'),
+        logo_url: v('setLogoUrl').trim(),
+        receipt_header: v('setHeader').trim(),
+        receipt_footer: v('setFooter'),
+        receipt_paper: v('setPaper') === '58' ? '58' : '80',
+        receipt_show_logo: c('setShowLogo'),
+        receipt_show_cashier: c('setShowCashier')
+      };
+    }
+    function drawReceiptPreview() {
+      var box = document.getElementById('rcPreview');
+      if (!box) return;
+      var f = readShopSettingsForm();
+      var D = APP_STATE.data;
+      var trx = (D.transactions || []).filter(function(t) { return t.status === 'paid'; }).slice(-1)[0];
+      var items = trx ? (D.transactionItems || []).filter(function(i) { return i.transaction_id === trx.id; }) : [];
+      if (!trx || !items.length) {
+        var srv = (D.services || [])[0] || { name: 'Haircut', price: 50000 };
+        var brb = (D.barbers || []).find(function(b) { return b.staff_role !== 'cashier'; });
+        trx = { invoice_no: 'INV-CONTOH-0001', customer_id: '', cashier_id: (APP_STATE.currentUser || {}).id, created_at: (D.serverDate || '') + ' 10:30',
+                subtotal: srv.price, discount_total: 0, total: srv.price, payment_method: 'Tunai', cash_received: 100000, change_amount: 100000 - srv.price, status: 'paid' };
+        items = [{ item_name: srv.name, qty: 1, unit_price: srv.price, subtotal: srv.price, barber_id: brb ? brb.id : '' }];
+      }
+      var saved = D.settings;
+      D.settings = Object.assign({}, saved || {}, f);
+      try {
+        box.innerHTML = buildReceiptHtml(trx, items, { paper: f.receipt_paper, showLogo: f.receipt_show_logo === '1', showCashier: f.receipt_show_cashier === '1', header: f.receipt_header, footer: f.receipt_footer });
+      } finally { D.settings = saved; }
+    }
+    function submitShopSettings(event) {
+      event.preventDefault();
+      var payload = readShopSettingsForm();
+      showLoading('Menyimpan pengaturan...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveShopSettings(APP_STATE.authToken, payload);
+    }
+
+    function openUserModal(userId) {
+      var u = userId ? APP_STATE.data.users.find(function(x) { return x.id === userId; }) : null;
+      var html =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (u ? 'Edit Akun Pengguna' : 'Tambah Akun Pengguna') + '</h3>' +
+        '<form onsubmit="submitUserForm(event, \'' + (u ? u.id : '') + '\')">' +
+          '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" ' + (!u ? 'required' : '') + '></div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Role Akses</label>' +
+              '<select id="usrRole" class="form-control">' +
+                '<option value="owner" ' + (u && u.role === 'owner' ? 'selected' : '') + '>Owner</option>' +
+                '<option value="admin" ' + (u && u.role === 'admin' ? 'selected' : '') + '>Kasir (1 Perangkat Outlet)</option>' +
+                '<option value="barber" ' + (u && u.role === 'barber' ? 'selected' : '') + '>Barber</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Status</label>' +
+              '<select id="usrStatus" class="form-control">' +
+                '<option value="active" ' + (!u || u.status === 'active' ? 'selected' : '') + '>Active</option>' +
+                '<option value="inactive" ' + (u && u.status === 'inactive' ? 'selected' : '') + '>Inactive</option>' +
+              '</select>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Akun</button>' +
+          '</div>' +
+        '</form>';
+      openModal(html);
+    }
+
+    function submitUserForm(event, userId) {
+      event.preventDefault();
+      var payload = {
+        id: userId || '',
+        name: document.getElementById('usrName').value,
+        email: document.getElementById('usrEmail').value,
+        password: document.getElementById('usrPass').value,
+        role: document.getElementById('usrRole').value,
+        status: document.getElementById('usrStatus').value
+      };
+      closeModal();
+      showLoading('Menyimpan akun...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveUserAccount(APP_STATE.currentUser, payload);
+    }
+
+    function confirmDeleteUser(id) {
+      Swal.fire({ title: 'Hapus Akun Pengguna?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+        if (res.isConfirmed) {
+          showLoading('Menghapus akun...');
+          google.script.run
+            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withFailureHandler(handleServerError)
+            .deleteUserAccount(APP_STATE.currentUser, id);
+        }
+      });
+    }
+
+    // Cek token yang tersimpan di localStorage saat halaman dimuat agar tetap masuk otomatis
+    document.addEventListener('DOMContentLoaded', function() {
+      if (typeof applyBrandLogos === 'function') applyBrandLogos();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      // Pemulihan sesi otomatis sudah dilakukan oleh blok "Auto-restore session" di atas.
+    });
