@@ -1213,6 +1213,18 @@
     .pr-month { font-size: 1.25rem; font-weight: 700; }
     .pr-nav { display: flex; align-items: center; gap: 8px; }
     .pr-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 10px; line-height: 1.5; }
+    .pay-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .pay-card { padding: 14px 16px; }
+    .pay-top { display: flex; align-items: center; gap: 8px; }
+    .pay-ic { width: 30px; height: 30px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-soft, #EEF2F7); color: var(--text-muted); }
+    .pay-ic svg { width: 16px; height: 16px; }
+    .pay-main .pay-ic { background: var(--primary-soft, #EAF0FF); color: var(--primary); }
+    .pay-nm { font-weight: 800; flex: 1; }
+    .pay-pct { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); }
+    .pay-val { font-size: 1.3rem; font-weight: 800; margin-top: 8px; }
+    .pay-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+    .pay-bar { height: 5px; border-radius: 99px; background: var(--bg-soft, #EEF2F7); margin-top: 10px; overflow: hidden; }
+    .pay-bar i { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
     .pr-tabs { display: flex; gap: 6px; background: var(--bg-soft, #EEF2F7); padding: 4px; border-radius: 999px; margin-bottom: 14px; }
     .pr-tabs button { flex: 1; border: 0; background: transparent; padding: 9px 12px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; color: var(--text-muted); cursor: pointer; font-family: inherit; }
     .pr-tabs button.on { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(15,23,42,.08); }
@@ -7408,6 +7420,17 @@
         .reduce(function(s, e) { return s + Number(e.amount || 0); }, 0);
       var netProfit = totalOmzet - totalComm - totalExp;
 
+      var methodSum = function(list) {
+        var m = {};
+        list.forEach(function(t) {
+          var k = t.payment_method || 'Lainnya';
+          if (!m[k]) m[k] = { count: 0, total: 0, tip: 0 };
+          m[k].count++; m[k].total += Number(t.total || 0); m[k].tip += Number(t.tip_amount || 0);
+        });
+        return m;
+      };
+      var payByMethod = methodSum(paidTrx);
+
       var __bf = activeBranchFilter();
       var branchSummary = getActiveBranches().concat([{ id: '', name: 'Pusat / Umum' }]).map(function(br) {
         var bt = APP_STATE.data.transactions.filter(function(t) {
@@ -7420,10 +7443,12 @@
         var om = bt.reduce(function(a, t) { return a + Number(t.total || 0); }, 0);
         var ex = APP_STATE.data.expenses.filter(function(e) { return e.expense_date >= startDate && e.expense_date <= endDate && (e.branch_id || '') === br.id; })
           .reduce(function(a, e) { return a + Number(e.amount || 0); }, 0);
-        return { id: br.id, name: br.name, count: bt.length, omzet: om, comm: comm, exp: ex, net: om - comm - ex };
+        var bm = methodSum(bt);
+        return { id: br.id, name: br.name, count: bt.length, omzet: om, comm: comm, exp: ex, net: om - comm - ex,
+                 cash: (bm.Tunai || {}).total || 0, qris: (bm.QRIS || {}).total || 0 };
       }).filter(function(r) { return (r.id !== '' || r.count || r.exp) && (!__bf || r.id === __bf); });
       var branchSummaryRows = branchSummary.map(function(r) {
-        return '<tr><td><strong>' + escapeHtml(r.name) + '</strong></td><td>' + r.count + '</td><td>' + formatRupiah(r.omzet) + '</td><td>' + formatRupiah(r.comm) + '</td><td>' + formatRupiah(r.exp) + '</td><td><strong>' + formatRupiah(r.net) + '</strong></td></tr>';
+        return '<tr><td><strong>' + escapeHtml(r.name) + '</strong></td><td>' + r.count + '</td><td>' + formatRupiah(r.omzet) + '</td><td>' + formatRupiah(r.cash) + '</td><td>' + formatRupiah(r.qris) + '</td><td>' + formatRupiah(r.comm) + '</td><td>' + formatRupiah(r.exp) + '</td><td><strong>' + formatRupiah(r.net) + '</strong></td></tr>';
       }).join('');
 
       var barberStats = APP_STATE.data.barbers.filter(function(b) {
@@ -7473,11 +7498,13 @@
           '<div class="card"><div style="font-size:0.78rem;font-weight:700;color:var(--text-muted);">LABA BERSIH (NET PROFIT)</div><div style="font-size:1.35rem;font-weight:800;margin-top:6px;color:var(--primary);">' + formatRupiah(netProfit) + '</div><div style="font-size:0.75rem;color:var(--text-muted);">Omzet - Komisi - Pengeluaran</div></div>' +
         '</div>' +
 
+        paymentMethodHtml(payByMethod, totalOmzet) +
+
         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1rem;font-weight:800;margin-bottom:12px;">Rekap per Cabang</h3>' +
           '<div class="table-responsive"><table class="data-table">' +
-            '<thead><tr><th>Cabang</th><th>Transaksi</th><th>Omzet</th><th>Komisi</th><th>Pengeluaran</th><th>Laba Bersih</th></tr></thead>' +
-            '<tbody>' + (branchSummaryRows || '<tr><td colspan="6" style="text-align:center;">Belum ada data.</td></tr>') + '</tbody>' +
+            '<thead><tr><th>Cabang</th><th>Transaksi</th><th>Omzet</th><th>Tunai</th><th>QRIS</th><th>Komisi</th><th>Pengeluaran</th><th>Laba Bersih</th></tr></thead>' +
+            '<tbody>' + (branchSummaryRows || '<tr><td colspan="8" style="text-align:center;">Belum ada data.</td></tr>') + '</tbody>' +
           '</table></div>' +
         '</div>' +
 
@@ -7520,6 +7547,30 @@
           }
         });
       }
+    }
+
+    /* Rekap metode pembayaran: Tunai & QRIS selalu tampil, metode lain hanya bila ada transaksinya */
+    function paymentMethodHtml(by, totalOmzet) {
+      var order = ['Tunai', 'QRIS'];
+      Object.keys(by).forEach(function(k) { if (order.indexOf(k) === -1) order.push(k); });
+      var icons = { Tunai: 'banknote', QRIS: 'qr-code' };
+      var pct = function(v) { return totalOmzet > 0 ? Math.round(v / totalOmzet * 100) : 0; };
+      var card = function(k) {
+        var m = by[k] || { count: 0, total: 0, tip: 0 };
+        var main = k === 'Tunai' || k === 'QRIS';
+        return '<div class="card pay-card' + (main ? ' pay-main' : '') + '">' +
+          '<div class="pay-top"><span class="pay-ic"><i data-lucide="' + (icons[k] || 'credit-card') + '"></i></span>' +
+            '<span class="pay-nm">' + escapeHtml(k) + '</span><span class="pay-pct">' + pct(m.total) + '%</span></div>' +
+          '<div class="pay-val">' + formatRupiah(m.total) + '</div>' +
+          '<div class="pay-sub">' + m.count + ' transaksi' + (m.tip > 0 ? ' &middot; tip ' + formatRupiah(m.tip) : '') + '</div>' +
+          '<div class="pay-bar"><i style="width:' + pct(m.total) + '%"></i></div>' +
+        '</div>';
+      };
+      return '<div style="margin-bottom:16px;">' +
+        '<h3 style="font-size:1rem;font-weight:800;margin:0 2px 10px;">Metode Pembayaran</h3>' +
+        '<div class="pay-grid">' + order.map(card).join('') + '</div>' +
+        '<div style="font-size:0.74rem;color:var(--text-muted);margin:8px 2px 0;">Nilai per metode dari total transaksi (sama dengan omzet); tip dicatat terpisah.</div>' +
+      '</div>';
     }
 
     function myReportHtml(paidTrx, items, startDate, endDate) {
