@@ -3,7 +3,7 @@
    TYPE: Fredoka untuk judul & angka besar, Plus Jakarta Sans untuk teks.
    SHAPE: kartu 20px, tombol pil, bayangan lembut kemerahan, ilustrasi bakpao di ubin pastel. */
 :root{
-  color-scheme:light dark;
+  color-scheme:light; /* selalu terang, walau HP memakai mode gelap */
   --bg:light-dark(#fff6f8,#160f12);
   --card:light-dark(#ffffff,#22181c);
   --ink:light-dark(#2b1b22,#f8eef1);
