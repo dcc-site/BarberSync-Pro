@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { closeStock, createConsignment, recordOpname, recordPurchase, saveIngredient, settleConsignment } from '../actions';
 import type { Ingredient, PayMethod } from '../db';
 import { useData } from '../data';
 import { dayOf, fmtQ, num, rp, tgl, today } from '../util';
-import { can, Empty, MoneyInput, Seg, useApp } from '../ui';
+import { Bun, can, Cta, Empty, Hero, MoneyInput, Seg, Thumb, tint, useApp } from '../ui';
 
 export function Stok() {
   const app = useApp();
@@ -21,23 +21,29 @@ function Bakpao() {
   const d = useData();
   const app = useApp();
   const closed = d.stock_closings.some(c => c.closing_date === today());
+  const vs = d.activeVariants;
+  const total = vs.reduce((a, v) => a + Math.max(0, d.available(v.id)), 0);
+  const reserved = vs.reduce((a, v) => a + d.reserved(v.id), 0);
+  const out = vs.filter(v => d.available(v.id) <= 0).length;
   return (
     <>
-      <div className="card list">
-        {d.activeVariants.map(v => {
+      <Hero label="Bakpao siap jual" value={`${total} pcs`} art={['#b07cc6', '#ffa07a']}
+        meta={[`${vs.length} varian`, ...(reserved ? [`${reserved} dicadangkan`] : []), ...(out ? [`${out} habis`] : [])]} />
+      <div className="sgrid">
+        {vs.map(v => {
           const r = d.reserved(v.id), a = d.available(v.id);
           return (
-            <div className="it" key={v.id}>
-              <span className="sp"><b>{v.name}</b><br /><span className="mut">Fisik {d.stock(v.id)}{r ? ` · dicadangkan ${r}` : ''}</span></span>
-              <span className="num"><b style={{ fontSize: 20 }}>{a}</b><br /><span className="mut">tersedia</span></span>
-              {a <= 0 ? <span className="tag red">Habis</span> : a < 10 ? <span className="tag warn">Sedikit</span> : null}
+            <div className={'stile' + (a <= 0 ? ' out' : '')} key={v.id} style={{ '--c': v.color } as CSSProperties}>
+              <div className="pic"><Bun color={v.color} /><span><b>{Math.max(0, a)}</b>tersedia</span></div>
+              <div className="nm"><span className="sp">{v.name}</span>{a <= 0 ? <span className="tag red">Habis</span> : a < 10 ? <span className="tag warn">Sedikit</span> : null}</div>
+              <div className="sub">Fisik {d.stock(v.id)}{r ? ` · dipesan ${r}` : ''}</div>
             </div>
           );
         })}
-        {!d.activeVariants.length && <Empty>Belum ada varian.</Empty>}
       </div>
-      <button className="btn full" onClick={() => app.sheet(<CloseStock />)}>Tutup stok harian</button>
-      <p className="note" style={{ marginTop: 8 }}>{closed ? 'Stok hari ini sudah ditutup. Bisa ditutup lagi bila ada sisa baru. ' : ''}Catat sisa bakpao di akhir hari: dijual ulang besok atau dibuang.</p>
+      {!vs.length && <div className="card"><Empty>Belum ada varian.</Empty></div>}
+      <Cta onClick={() => app.sheet(<CloseStock />)}>Tutup stok harian</Cta>
+      <p className="note" style={{ marginTop: 10 }}>{closed ? 'Stok hari ini sudah ditutup. Bisa ditutup lagi bila ada sisa baru. ' : ''}Catat sisa bakpao di akhir hari: dijual ulang besok atau dibuang.</p>
     </>
   );
 }
@@ -56,12 +62,13 @@ function CloseStock() {
   return (
     <>
       <h2>Tutup stok harian</h2>
-      <p className="mut">Isi berapa sisa yang dibuang. Sisanya dijual ulang besok.</p>
-      <div className="list">
+      <p className="info">Isi berapa sisa yang dibuang. Sisanya dijual ulang besok.</p>
+      <div className="card list">
         {vs.map(v => (
           <div className="it" key={v.id}>
+            <Thumb small color={v.color} />
             <span className="sp"><b>{v.name}</b><br /><span className="mut">Sisa {d.stock(v.id)}</span></span>
-            <div style={{ width: 110 }}>
+            <div style={{ width: 100 }}>
               <label className="f" htmlFor={'cb-' + v.id} style={{ margin: '0 0 2px', fontSize: 12 }}>Dibuang</label>
               <input className="i" id={'cb-' + v.id} inputMode="numeric" value={b[v.id] ?? ''} placeholder="0" onChange={e => setB({ ...b, [v.id]: e.target.value })} />
             </div>
@@ -69,8 +76,7 @@ function CloseStock() {
         ))}
         {!vs.length && <Empty>Tidak ada sisa.</Empty>}
       </div>
-      <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan</button>
+      <Cta onClick={save}>Simpan</Cta>
     </>
   );
 }
@@ -78,9 +84,16 @@ function CloseStock() {
 function Bahan() {
   const d = useData();
   const app = useApp();
+  const low = d.ingredients.filter(i => d.ingredientStock(i.id) < i.min_stock).length;
+  const value = d.ingredients.reduce((a, i) => a + Math.max(0, d.ingredientStock(i.id)) * i.last_purchase_price, 0);
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className="mini">
+        <div><b>{d.ingredients.length}</b><span>bahan</span></div>
+        <div className={low ? 'warn' : 'ok'}><b>{low}</b><span>menipis</span></div>
+        <div><b>{rp(value).replace('Rp', '').trim()}</b><span>nilai stok (Rp)</span></div>
+      </div>
+      <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn" style={{ flex: 1 }} onClick={() => app.sheet(<Buy />)} disabled={!d.ingredients.length}>Catat pembelian</button>
         <button className="btn sec" style={{ flex: 1 }} onClick={() => app.sheet(<Opname />)} disabled={!d.ingredients.length}>Stok opname</button>
       </div>
@@ -88,12 +101,15 @@ function Bahan() {
         {d.ingredients.map(i => {
           const st = d.ingredientStock(i.id);
           const pct = Math.max(0, Math.min(100, i.min_stock ? (st / (i.min_stock * 2)) * 100 : 100));
-          const low = st < i.min_stock;
+          const lo = st < i.min_stock;
           return (
-            <button className="it" key={i.id} style={{ display: 'block', width: '100%', border: 0, borderBottom: '1px solid var(--line)', background: 'none', textAlign: 'left' }} onClick={() => app.sheet(<IngEdit ing={i} />)}>
-              <div className="row"><b className="sp">{i.name}</b><span className="num">{fmtQ(st)} {i.unit}</span>{low && <span className="tag warn">Menipis</span>}</div>
-              <div className={'bar ' + (low ? 'red' : '')} style={{ margin: '6px 0' }}><i style={{ width: pct + '%' }} /></div>
-              <div className="mut">Min {fmtQ(i.min_stock)} {i.unit} · {i.supplier_id ? d.supplier.get(i.supplier_id)?.name : 'supplier –'} · {rp(i.last_purchase_price)}/{i.unit}</div>
+            <button className="it ing" key={i.id} onClick={() => app.sheet(<IngEdit ing={i} />)}>
+              <span className="av sm" style={{ '--c': tint(i.name) } as CSSProperties}>{i.name.slice(0, 1).toUpperCase()}</span>
+              <span className="sp">
+                <span className="row"><b className="sp">{i.name}</b><span className="num"><b>{fmtQ(st)}</b> {i.unit}</span></span>
+                <span className={'bar thin ' + (lo ? 'red' : '')}><i style={{ width: pct + '%' }} /></span>
+                <span className="mut">{lo ? <span className="tag warn">Menipis</span> : null} Min {fmtQ(i.min_stock)} · {i.supplier_id ? d.supplier.get(i.supplier_id)?.name : 'supplier –'} · {rp(i.last_purchase_price)}/{i.unit}</span>
+              </span>
             </button>
           );
         })}
@@ -148,7 +164,7 @@ function IngEdit({ ing }: { ing?: Ingredient }) {
         <option value="">–</option>{d.suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
       <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan</button>
+      <Cta onClick={save}>Simpan</Cta>
     </>
   );
 }
@@ -186,9 +202,9 @@ function Buy() {
       <datalist id="sups">{d.suppliers.map(s => <option key={s.id} value={s.name} />)}</datalist>
       <label className="f" htmlFor="bm">Dibayar dengan</label>
       <select className="i" id="bm" value={method} onChange={e => setMethod(e.target.value as PayMethod)}><option value="tunai">Tunai dari laci</option><option value="transfer">Transfer</option><option value="qris">QRIS</option></select>
-      <p className="row" style={{ fontSize: 17 }}><span className="sp">Total</span><b className="num">{rp(num(qty) * price)}</b></p>
+      <div className="card summary" style={{ marginTop: 14 }}><div className="r total" style={{ border: 0, margin: 0, padding: 0 }}><span>Total</span><span>{rp(num(qty) * price)}</span></div></div>
       <p className="note">Pembelian juga tercatat sebagai pengeluaran kategori Bahan.</p>
-      <button className="btn full" onClick={save}>Simpan pembelian</button>
+      <Cta onClick={save}>Simpan pembelian · {rp(num(qty) * price)}</Cta>
     </>
   );
 }
@@ -206,8 +222,8 @@ function Opname() {
   return (
     <>
       <h2>Stok opname</h2>
-      <p className="mut">Isi hasil hitung fisik. Selisih tercatat di laporan.</p>
-      <div className="list">
+      <p className="info">Isi hasil hitung fisik. Selisih tercatat di laporan.</p>
+      <div className="card list">
         {d.ingredients.map(i => (
           <div className="it" key={i.id}>
             <span className="sp"><b>{i.name}</b><br /><span className="mut">Sistem {fmtQ(d.ingredientStock(i.id))} {i.unit}</span></span>
@@ -215,8 +231,7 @@ function Opname() {
           </div>
         ))}
       </div>
-      <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan opname</button>
+      <Cta onClick={save}>Simpan opname</Cta>
     </>
   );
 }
@@ -227,14 +242,17 @@ function Titip() {
   const list = [...d.consignments].sort((a, b) => Number(!!a.settled_at) - Number(!!b.settled_at) || b.sent_at.localeCompare(a.sent_at)).slice(0, 50);
   return (
     <>
-      <button className="btn full" onClick={() => app.sheet(<TitipNew />)}>+ Titip ke warung</button>
-      <div style={{ height: 12 }} />
+      <Cta onClick={() => app.sheet(<TitipNew />)}>Titip ke warung</Cta>
+      <div style={{ height: 14 }} />
       {list.map(t => {
         const v = d.variant.get(t.variant_id);
         return (
           <div className="card" key={t.id}>
-            <div className="row"><b className="sp">{t.outlet_name}</b>{t.settled_at ? <span className="tag ok">Selesai</span> : <span className="tag warn">Dititip</span>}</div>
-            <div className="mut">{tgl(dayOf(t.sent_at))} · {t.qty} {v?.name}</div>
+            <div className="row">
+              <Thumb small color={v?.color || '#f0567e'} />
+              <span className="sp"><b>{t.outlet_name}</b><br /><span className="mut">{tgl(dayOf(t.sent_at))} · {t.qty} {v?.name}</span></span>
+              {t.settled_at ? <span className="tag ok">Selesai</span> : <span className="tag warn">Dititip</span>}
+            </div>
             {t.settled_at
               ? <div style={{ marginTop: 6 }}>Laku {t.sold_qty}, kembali {t.returned_qty} · {rp(t.sold_qty * (v?.wholesale_price || 0))}</div>
               : <button className="btn sm sec" style={{ marginTop: 10 }} onClick={() => app.sheet(<TitipDone id={t.id} />)}>Catat hasil titipan</button>}
@@ -268,7 +286,7 @@ function TitipNew() {
       <label className="f" htmlFor="tq">Jumlah</label>
       <input className="i" id="tq" inputMode="numeric" value={q} onChange={e => setQ(e.target.value)} />
       <p className="note" style={{ marginTop: 8 }}>Stok keluar saat dititip. Yang laku dihitung dengan harga grosir.</p>
-      <button className="btn full" onClick={save}>Simpan titipan</button>
+      <Cta onClick={save}>Simpan titipan</Cta>
     </>
   );
 }
@@ -297,7 +315,7 @@ function TitipDone({ id }: { id: string }) {
       <select className="i" id="tm" value={method} onChange={e => setMethod(e.target.value as PayMethod)}><option value="tunai">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option></select>
       <p className="row" style={{ fontSize: 17 }}><span className="sp">Setoran ({rp(v?.wholesale_price || 0)} × {s})</span><b className="num">{rp(s * (v?.wholesale_price || 0))}</b></p>
       <p className="note">Sisa {t.qty - s} kembali ke stok toko.</p>
-      <button className="btn full" onClick={save}>Simpan</button>
+      <Cta onClick={save}>Simpan</Cta>
     </>
   );
 }
