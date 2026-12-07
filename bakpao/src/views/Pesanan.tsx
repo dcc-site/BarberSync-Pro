@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { createOrder, NEXT_STATUS, payOrder, saveCustomer, setOrderStatus } from '../actions';
 import type { Order, PayMethod } from '../db';
 import { useData } from '../data';
 import { addDays, dayOf, jam, localIso, rp, tgl, today, waNumber } from '../util';
-import { Chips, Cta, Empty, MoneyInput, Stepper, Thumb, useApp } from '../ui';
+import { Chips, Cta, Empty, METHOD_LABEL, MoneyInput, Stepper, Thumb, tint, useApp } from '../ui';
 
 export const STATUS: Record<Order['status'], [string, string]> = {
   dipesan: ['Dipesan', ''], diproduksi: ['Diproduksi', 'warn'], siap: ['Siap diambil', 'ok'], diambil: ['Sudah diambil', 'ok'], batal: ['Batal', 'red']
@@ -161,43 +161,84 @@ function NewOrder() {
     if (r.ok) app.close();
   }
 
+  const T = today();
+  const people = [...d.customers].sort((a, b) => a.name.localeCompare(b.name));
+  const count = Object.values(qty).reduce((a, q) => a + q, 0);
+  const sisa = Math.max(0, total - dp);
+  const days: [string, string][] = [[T, 'Hari ini'], [addDays(T, 1), 'Besok'], [addDays(T, 2), 'Lusa']];
+  const pd = new Date(date + 'T00:00:00');
+
   return (
     <>
       <h2>Pesanan baru</h2>
-      <label className="f" htmlFor="oc">Pelanggan</label>
-      <select className="i" id="oc" value={cid} onChange={e => setCid(e.target.value)}>
-        {[...d.customers].sort((a, b) => a.name.localeCompare(b.name)).map(c => <option key={c.id} value={c.id}>{c.name}{c.is_wholesale ? ' (grosir)' : ''}</option>)}
-        <option value="__new">+ Pelanggan baru…</option>
-      </select>
-      {cid === '__new' && (
+
+      <div className="sec"><i>1</i>Untuk siapa?</div>
+      <div className="people">
+        <button type="button" className={cid === '__new' ? 'on' : ''} onClick={() => setCid('__new')}><span className="av sm new">+</span>Baru</button>
+        {people.map(c => (
+          <button type="button" key={c.id} className={cid === c.id ? 'on' : ''} onClick={() => setCid(c.id)} aria-pressed={cid === c.id}>
+            <span className="av sm" style={{ '--c': tint(c.name) } as CSSProperties}>{c.name.slice(0, 1).toUpperCase()}</span>
+            {c.name.split(' ').slice(0, 2).join(' ')}
+          </button>
+        ))}
+      </div>
+      {cid === '__new' ? (
         <div className="row">
           <div style={{ flex: 1 }}><label className="f" htmlFor="ncn">Nama</label><input className="i" id="ncn" value={newCust.name} onChange={e => setNewCust({ ...newCust, name: e.target.value })} /></div>
           <div style={{ flex: 1 }}><label className="f" htmlFor="ncp">Nomor HP</label><input className="i" id="ncp" inputMode="tel" value={newCust.phone} onChange={e => setNewCust({ ...newCust, phone: e.target.value })} /></div>
         </div>
+      ) : cust && (
+        <p className="note" style={{ margin: '2px 0 0' }}>{cust.phone || 'Tanpa nomor HP'}{cust.is_wholesale && <> · <span className="tag">Harga grosir</span></>}</p>
       )}
-      <div className="row">
-        <div style={{ flex: 1 }}><label className="f" htmlFor="od">Tanggal ambil</label><input className="i" type="date" id="od" value={date} min={today()} onChange={e => setDate(e.target.value)} /></div>
-        <div style={{ flex: 1 }}><label className="f" htmlFor="ot">Jam</label><input className="i" type="time" id="ot" value={time} onChange={e => setTime(e.target.value)} /></div>
-      </div>
-      <label className="f">Jumlah per varian</label>
-      <div className="list">
-        {d.activeVariants.map(v => (
-          <div className="it" key={v.id}>
-            <Thumb color={v.color} small />
-            <span className="sp"><b>{v.name}</b><br /><span className="price" style={{ fontSize: 14 }}>{rp(d.priceFor(v, cust))}</span></span>
-            <Stepper label={v.name} value={qty[v.id] || 0} step={5} onChange={n => setQty({ ...qty, [v.id]: n })} />
+
+      <div className="sec"><i>2</i>Kapan diambil?</div>
+      <div className="when">
+        <div className="cal"><small>{pd.toLocaleDateString('id-ID', { month: 'short' })}</small><b>{pd.getDate()}</b><small>{pd.toLocaleDateString('id-ID', { weekday: 'short' })}</small></div>
+        <div className="sp">
+          <Chips value={days.some(([k]) => k === date) ? date : ''} onChange={setDate} options={days} />
+          <div className="row" style={{ flexWrap: 'nowrap' }}>
+            <input className="i" type="date" id="od" aria-label="Tanggal ambil" value={date} min={T} onChange={e => setDate(e.target.value)} />
+            <input className="i" type="time" id="ot" aria-label="Jam ambil" value={time} onChange={e => setTime(e.target.value)} style={{ width: 112, flex: 'none' }} />
           </div>
-        ))}
-      </div>
-      <div className="row" style={{ fontSize: 18, margin: '10px 0' }}><span className="sp">Total</span><b className="num">{rp(total)}</b></div>
-      <div className="row">
-        <div style={{ flex: 1 }}><label className="f" htmlFor="odp">DP (Rp)</label><MoneyInput id="odp" value={dp} onChange={setDp} /></div>
-        <div style={{ flex: 1 }}><label className="f" htmlFor="odm">Metode DP</label>
-          <select className="i" id="odm" value={dpm} onChange={e => setDpm(e.target.value as PayMethod)}><option value="tunai">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option></select>
         </div>
       </div>
-      <div style={{ height: 14 }} />
-      <Cta onClick={save}>Simpan pesanan · {rp(total)}</Cta>
+
+      <div className="sec"><i>3</i>Bakpao apa saja? {count > 0 && <span className="tag">{count} pcs</span>}</div>
+      <div className="card list">
+        {d.activeVariants.map(v => {
+          const q = qty[v.id] || 0;
+          return (
+            <div className={'it' + (q ? ' picked' : '')} key={v.id}>
+              <Thumb color={v.color} small />
+              <span className="sp"><b>{v.name}</b><br /><span className="price" style={{ fontSize: 14 }}>{rp(d.priceFor(v, cust))}</span>{q > 0 && <><br /><span className="mut" style={{ fontSize: 13 }}>Subtotal {rp(q * d.priceFor(v, cust))}</span></>}</span>
+              <Stepper label={v.name} value={q} step={5} onChange={n => setQty({ ...qty, [v.id]: n })} />
+            </div>
+          );
+        })}
+      </div>
+      <p className="note" style={{ marginTop: -4 }}>Tombol +/− menambah 5. Ketuk angka untuk mengetik jumlah lain.</p>
+
+      <div className="sec"><i>4</i>Uang muka (DP)</div>
+      <Chips value={dp === 0 ? '0' : dp === Math.round(total / 2) ? '50' : dp === total ? '100' : ''} onChange={k => setDp(k === '0' ? 0 : k === '50' ? Math.round(total / 2) : total)}
+        options={[['0', 'Tanpa DP'], ['50', 'DP 50%'], ['100', 'Lunas']]} />
+      <label className="f" htmlFor="odp" style={{ marginTop: 0 }}>Jumlah DP (Rp)</label>
+      <MoneyInput id="odp" value={dp} onChange={setDp} />
+      {dp > 0 && (
+        <div className="opt" role="radiogroup" style={{ marginTop: 10 }}>
+          {(['tunai', 'qris', 'transfer'] as PayMethod[]).map(m => (
+            <button key={m} type="button" role="radio" aria-checked={dpm === m} className={dpm === m ? 'on' : ''} onClick={() => setDpm(m)}>{METHOD_LABEL[m]}</button>
+          ))}
+        </div>
+      )}
+
+      <h3>Ringkasan</h3>
+      <div className="card summary">
+        <div className="r"><span>{count} bakpao</span><span className="v num">{rp(total)}</span></div>
+        <div className="r"><span>DP{dp > 0 ? ` (${METHOD_LABEL[dpm]})` : ''}</span><span className="v num">− {rp(dp)}</span></div>
+        <div className="r total"><span>Sisa dibayar saat ambil</span><span className="num">{rp(sisa)}</span></div>
+        <div className="r" style={{ fontSize: 13 }}><span>Diambil</span><span className="v">{tgl(date)}, {time.replace(':', '.')}</span></div>
+      </div>
+      <Cta onClick={save} disabled={!count}>Simpan pesanan · {rp(total)}</Cta>
     </>
   );
 }
