@@ -108,6 +108,43 @@ export const Thumb = ({ color, small }: { color: string; small?: boolean }) => (
 );
 
 /** Lelehan krim di atas layar login/penyiapan. */
+/** Bakpao kecil untuk dirangkai di dalam SVG lain. */
+const BunShape = ({ color }: { color: string }) => (
+  <g>
+    <path d="M9 44c0-15 11.5-27 26-27s26 12 26 27c0 4.5-3.5 7-8 7H17c-4.5 0-8-2.5-8-7z" fill="#fffaf4" />
+    <path d="M9 44c0 4.5 3.5 7 8 7h36c4.5 0 8-2.5 8-7 0 1-1 2.5-3 3.2C52 48 18 48 12 47.2 10 46.5 9 45 9 44z" fill="#f1dcc8" />
+    <g stroke="#ead4bf" strokeWidth="1.6" strokeLinecap="round" fill="none"><path d="M35 19c-1 5 0 9 0 9" /><path d="M27 21c1 4 4 7 6 8" /><path d="M43 21c-1 4-4 7-6 8" /></g>
+    <path d="M17 33c2-6 6-9.5 11-11" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" fill="none" />
+    <circle cx="35" cy="29" r="5.2" fill={color} />
+  </g>
+);
+
+/** Dua bakpao bertumpuk di pojok kanan bawah kartu banner (.hero). */
+export const HeroArt = ({ a = '#ffc94d', b = '#7a9a3a' }: { a?: string; b?: string }) => (
+  <svg className="art" viewBox="0 0 140 120" aria-hidden="true">
+    <g transform="translate(46 34) scale(1.35)"><BunShape color={a} /></g>
+    <g transform="translate(6 52) scale(1.05)"><BunShape color={b} /></g>
+  </svg>
+);
+
+/** Kartu banner bergradien: label kecil, angka besar, pil keterangan, ilustrasi. */
+export function Hero({ label, value, meta, tone, art }: { label: ReactNode; value: ReactNode; meta?: ReactNode[]; tone?: 'peach' | 'berry'; art?: [string, string] }) {
+  return (
+    <div className={'hero ' + (tone || '')}>
+      <i className="dot" style={{ width: 120, height: 120, right: -30, top: -40 }} />
+      <i className="dot" style={{ width: 14, height: 14, right: 120, top: 96 }} />
+      <span>{label}</span>
+      <b>{value}</b>
+      {meta && <div className="meta">{meta.map((m, i) => <em key={i}>{m}</em>)}</div>}
+      <HeroArt a={art?.[0]} b={art?.[1]} />
+    </div>
+  );
+}
+
+const PASTEL = ['#f0567e', '#ffa07a', '#ffc94d', '#7a9a3a', '#6fa8dc', '#b07cc6', '#8b5a3c'];
+/** Warna pastel tetap untuk sebuah nama (avatar bahan, warung). */
+export const tint = (s: string) => PASTEL[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % PASTEL.length];
+
 export const Drip = () => (
   <svg className="drip" viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true">
     <path fill="#fff7ef" d="M0 0h400v46c-10 0-14 8-14 22s-6 22-15 22-14-8-14-22V58c0-8-5-13-12-13s-12 5-12 13v8c0 9-5 15-12 15s-12-6-12-15V54c0-6-4-10-10-10s-10 4-10 10v34c0 10-6 17-14 17s-14-7-14-17V60c0-8-5-14-12-14s-12 6-12 14v4c0 8-5 13-11 13s-11-5-11-13v-8c0-7-5-12-11-12s-11 5-11 12v22c0 9-6 15-13 15s-13-6-13-15V58c0-8-5-13-12-13s-12 5-12 13v6c0 7-5 12-11 12S27 71 27 64v-8c0-6-4-10-10-10S7 50 7 56v6c0 4-3 7-7 7z" />

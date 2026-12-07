@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { recordProduction, savePlan, saveRecipe } from '../actions';
 import { useData } from '../data';
 import { addDays, dayOf, fmtQ, num, rp, tgl, today } from '../util';
-import { Empty, Seg, Stepper, useApp } from '../ui';
+import { Cta, Empty, Hero, Seg, Stepper, Thumb, useApp } from '../ui';
 
 export function Produksi() {
   const [t, setT] = useState<'rencana' | 'hpp' | 'resep'>('rencana');
@@ -27,48 +27,59 @@ function Rencana() {
     .reduce((a, o) => a + d.orderItems(o.id).filter(i => i.variant_id === vid).reduce((x, i) => x + i.qty, 0), 0);
   const any = Object.values(plan).some(q => q > 0);
   const log = d.productions.filter(p => p.production_date === T).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const total = Object.values(plan).reduce((a, q) => a + q, 0);
+  const batches = Object.entries(plan).reduce((a, [vid, q]) => a + (q > 0 ? Math.ceil(q / (d.recipeOf.get(vid)?.batch_yield || 1)) : 0), 0);
+  const made = log.reduce((a, p) => a + p.produced_qty, 0);
 
   return (
     <>
-      <p className="note">Isi jumlah bakpao yang akan dibuat hari ini. Tombol +/− per adonan.</p>
+      <Hero tone="peach" label={<>Rencana produksi · {tgl(T)}</>} value={`${total} bakpao`} art={['#f0567e', '#ffc94d']}
+        meta={[`${batches} adonan`, short.length ? `${short.length} bahan kurang` : 'Bahan cukup', ...(made ? [`${made} sudah jadi`] : [])]} />
+      <h3>Rencana per varian</h3>
+      <p className="note">Tombol +/− menambah satu adonan.</p>
       <div className="card list">
         {d.activeVariants.map(v => {
           const y = d.recipeOf.get(v.id)?.batch_yield || 0;
           const on = ordNeed(v.id);
           return (
             <div className="it" key={v.id}>
-              <span className="sp"><b>{v.name}</b><br /><span className="mut">Stok {d.stock(v.id)}{on ? ` · pesanan ${on}` : ''}{y ? ` · ${y}/adonan` : ' · resep belum ada'}</span></span>
+              <Thumb small color={v.color} />
+              <span className="sp"><b>{v.name}</b><br /><span className="mut">Stok {d.stock(v.id)}{y ? ` · ${y}/adonan` : ' · resep belum ada'}</span>
+                {on > 0 && <><br /><span className="tag">Pesanan {on}</span></>}</span>
               <Stepper label={'Rencana ' + v.name} value={plan[v.id] || 0} step={y || 1}
                 onChange={n => void app.run(() => savePlan(T, v.id, n, app.user.id))} />
             </div>
           );
         })}
       </div>
-      <h3>Kebutuhan bahan</h3>
-      <div className="card list">
+      <h3>Kebutuhan bahan {short.length > 0 && <span className="tag red">{short.length} kurang</span>}</h3>
+      <div className="card">
         {need.size ? [...need].map(([k, n]) => {
           const i = d.ingredient.get(k);
           const st = d.ingredientStock(k);
           const bad = n > st;
           return (
-            <div className="it" key={k}>
-              <span className="sp">{i?.name}</span>
-              <span className={'num ' + (bad ? '' : 'mut')} style={bad ? { color: 'var(--red)', fontWeight: 700 } : undefined}>{fmtQ(n)} / {fmtQ(st)} {i?.unit}</span>
-              {bad && <span className="tag red">Kurang</span>}
+            <div className="need" key={k}>
+              <div className="row"><b className="sp">{i?.name}</b><span className={'num ' + (bad ? 'bad' : 'mut')}>{fmtQ(n)} dari {fmtQ(st)} {i?.unit}</span></div>
+              <div className={'bar ' + (bad ? 'red' : '')}><i style={{ width: Math.min(100, st > 0 ? (n / st) * 100 : 100) + '%' }} /></div>
             </div>
           );
         }) : <Empty>Isi rencana untuk melihat kebutuhan bahan.</Empty>}
       </div>
-      {short.length > 0 && <p className="note" style={{ color: 'var(--red)' }}>{short.length} bahan kurang. Catat pembelian dulu di menu Stok.</p>}
-      <button className="btn full" disabled={!any} onClick={() => app.sheet(<RecordSheet plan={plan} />)}>Catat hasil produksi</button>
+      {short.length > 0 && <p className="info bad">Ada bahan yang kurang. Catat pembelian dulu di menu Stok.</p>}
+      <Cta disabled={!any} onClick={() => app.sheet(<RecordSheet plan={plan} />)}>Catat hasil produksi</Cta>
       <h3>Produksi hari ini</h3>
       <div className="card list">
-        {log.map(p => (
-          <div className="it" key={p.id}>
-            <span className="sp">{d.variant.get(p.variant_id)?.name} <span className="mut">{p.batches} adonan</span></span>
-            <span className="num">{p.produced_qty} jadi{p.failed_qty ? ` · ${p.failed_qty} gagal` : ''}</span>
-          </div>
-        ))}
+        {log.map(p => {
+          const v = d.variant.get(p.variant_id);
+          return (
+            <div className="it" key={p.id}>
+              <Thumb small color={v?.color || '#f0567e'} />
+              <span className="sp"><b>{v?.name}</b><br /><span className="mut">{p.batches} adonan</span></span>
+              <span className="num"><b className="big">{p.produced_qty}</b> <span className="mut">jadi</span>{p.failed_qty ? <><br /><span className="tag red">{p.failed_qty} gagal</span></> : null}</span>
+            </div>
+          );
+        })}
         {!log.length && <Empty>Belum ada produksi tercatat hari ini.</Empty>}
       </div>
     </>
@@ -89,13 +100,13 @@ function RecordSheet({ plan }: { plan: Record<string, number> }) {
   return (
     <>
       <h2>Catat hasil produksi</h2>
-      <p className="mut">Bahan berkurang sesuai resep (dibulatkan ke atas per adonan). Stok bakpao bertambah sesuai jumlah jadi.</p>
-      <div className="list">
+      <p className="info">Bahan berkurang sesuai resep (dibulatkan ke atas per adonan). Stok bakpao bertambah sesuai jumlah jadi.</p>
+      <div>
         {vs.map(v => {
           const y = d.recipeOf.get(v.id)?.batch_yield || 1;
           return (
-            <div className="it" style={{ display: 'block' }} key={v.id}>
-              <b>{v.name}</b> <span className="mut">{Math.ceil(plan[v.id] / y)} adonan · rencana {plan[v.id]}</span>
+            <div className="card" key={v.id}>
+              <div className="row"><Thumb small color={v.color} /><span className="sp"><b>{v.name}</b><br /><span className="mut">{Math.ceil(plan[v.id] / y)} adonan · rencana {plan[v.id]}</span></span></div>
               <div className="row">
                 <div style={{ flex: 1 }}><label className="f" htmlFor={'pj-' + v.id}>Jadi</label><input className="i" id={'pj-' + v.id} inputMode="numeric" value={rows[v.id].jadi} onChange={e => setRows({ ...rows, [v.id]: { ...rows[v.id], jadi: e.target.value } })} /></div>
                 <div style={{ flex: 1 }}><label className="f" htmlFor={'pg-' + v.id}>Gagal / rusak</label><input className="i" id={'pg-' + v.id} inputMode="numeric" value={rows[v.id].gagal} onChange={e => setRows({ ...rows, [v.id]: { ...rows[v.id], gagal: e.target.value } })} /></div>
@@ -104,8 +115,7 @@ function RecordSheet({ plan }: { plan: Record<string, number> }) {
           );
         })}
       </div>
-      <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan hasil</button>
+      <Cta onClick={save}>Simpan hasil</Cta>
     </>
   );
 }
@@ -114,15 +124,18 @@ function Hpp() {
   const d = useData();
   return (
     <>
-      <p className="note">HPP = (biaya bahan per adonan + gas & listrik {rp(d.settings.overhead_per_batch)} per adonan) ÷ hasil per adonan. Harga bahan memakai harga beli terakhir.</p>
+      <p className="info">HPP = (bahan per adonan + gas & listrik {rp(d.settings.overhead_per_batch)}) ÷ hasil per adonan. Harga bahan memakai harga beli terakhir.</p>
       <div className="card list">
         {d.variants.map(v => {
           const h = d.hpp(v.id);
           const m = v.price ? ((v.price - h) / v.price) * 100 : 0;
+          const low = m < 35;
           return (
             <div className="it" key={v.id}>
-              <span className="sp"><b>{v.name}</b><br /><span className="mut">Jual {rp(v.price)} · grosir {rp(v.wholesale_price)}</span></span>
-              <span className="num"><b>{h ? rp(h) : '–'}</b><br />{h > 0 && <span className={'tag ' + (m < 35 ? 'warn' : 'ok')}>Margin {Math.round(m)}%</span>}</span>
+              <Thumb small color={v.color} />
+              <span className="sp"><b>{v.name}</b><br /><span className="mut">Jual {rp(v.price)} · grosir {rp(v.wholesale_price)}</span>
+                {h > 0 && <span className={'bar thin ' + (low ? 'warn' : 'ok')}><i style={{ width: Math.max(0, Math.min(100, m)) + '%' }} /></span>}</span>
+              <span className="num"><span className="mut">HPP</span><br /><b className="big">{h ? rp(h) : '–'}</b><br />{h > 0 && <span className={'tag ' + (low ? 'warn' : 'ok')}>Margin {Math.round(m)}%</span>}</span>
             </div>
           );
         })}
@@ -140,12 +153,16 @@ function ProduksiRiwayat() {
     <>
       <h3>Riwayat produksi 14 hari</h3>
       <div className="card list">
-        {rows.map(p => (
-          <div className="it" key={p.id}>
-            <span className="sp">{d.variant.get(p.variant_id)?.name} <span className="mut">{tgl(p.production_date)} · {p.batches} adonan</span></span>
-            <span className="num">{p.produced_qty} jadi{p.failed_qty ? ` · ${p.failed_qty} gagal` : ''}</span>
-          </div>
-        ))}
+        {rows.map(p => {
+          const v = d.variant.get(p.variant_id);
+          return (
+            <div className="it" key={p.id}>
+              <Thumb small color={v?.color || '#f0567e'} />
+              <span className="sp"><b>{v?.name}</b><br /><span className="mut">{tgl(p.production_date)} · {p.batches} adonan</span></span>
+              <span className="num">{p.produced_qty} jadi{p.failed_qty ? <><br /><span className="tag red">{p.failed_qty} gagal</span></> : null}</span>
+            </div>
+          );
+        })}
         {!rows.length && <Empty>Belum ada.</Empty>}
       </div>
     </>
@@ -161,12 +178,12 @@ function Resep() {
         const r = d.recipeOf.get(v.id);
         const items = r ? d.recipeItems.get(r.id) || [] : [];
         return (
-          <details className="card" key={v.id}>
-            <summary>{v.name} <span className="mut">· {r ? `${r.batch_yield} bakpao per adonan` : 'belum ada resep'}</span></summary>
-            <div className="list" style={{ marginTop: 6 }}>
-              {items.map(it => <div className="it" key={it.id}><span className="sp">{d.ingredient.get(it.ingredient_id)?.name}</span><span className="num">{fmtQ(it.qty_per_batch)} {d.ingredient.get(it.ingredient_id)?.unit}</span></div>)}
+          <details className="card rec" key={v.id}>
+            <summary><Thumb small color={v.color} /><span className="sp"><b>{v.name}</b><br /><span className="mut">{r ? `${r.batch_yield} bakpao per adonan · ${items.length} bahan` : 'Belum ada resep'}</span></span></summary>
+            <div className="rchips">
+              {items.map(it => <span key={it.id}>{d.ingredient.get(it.ingredient_id)?.name} <b>{fmtQ(it.qty_per_batch)} {d.ingredient.get(it.ingredient_id)?.unit}</b></span>)}
             </div>
-            <button className="btn sm sec" style={{ marginTop: 8 }} onClick={() => app.sheet(<RecipeEdit vid={v.id} />)}>Ubah resep</button>
+            <button className="btn sm sec" style={{ marginTop: 12 }} onClick={() => app.sheet(<RecipeEdit vid={v.id} />)}>Ubah resep</button>
           </details>
         );
       })}
@@ -202,7 +219,7 @@ function RecipeEdit({ vid }: { vid: string }) {
         ))}
       </div>
       <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan resep</button>
+      <Cta onClick={save}>Simpan resep</Cta>
     </>
   );
 }

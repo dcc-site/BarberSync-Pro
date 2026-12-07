@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useData } from '../data';
 import { addDays, dayOf, download, fmtQ, jam, pad2, rp, sum, tgl, today } from '../util';
 import { buildXlsx, type Sheet } from '../xlsx';
-import { Chips, Empty, useApp } from '../ui';
+import { Chips, Empty, Hero, Thumb, useApp } from '../ui';
 
 type Period = 'hari' | 'minggu' | 'bulan' | 'custom';
 
@@ -57,21 +57,27 @@ export function Laporan() {
           </div>
         )}
       </div>
-      <p className="note">{d.settings.store_name} · {label}</p>
+      <Hero tone="berry" label={<>Laba bersih · {label}</>} value={rp(s.net)} art={['#6fa8dc', '#ffc94d']}
+        meta={[`${s.count} transaksi`, `Laba kasar ${rp(s.gross)}`]} />
       <div className="kpis">
-        <div className="kpi hero"><span>Laba bersih</span><b>{rp(s.net)}</b></div>
         <div className="kpi"><span>Pemasukan</span><b>{rp(s.revenue)}</b></div>
-        <div className="kpi"><span>Laba kasar</span><b>{rp(s.gross)}</b></div>
-        <div className="kpi"><span>Transaksi</span><b>{s.count}</b></div>
+        <div className="kpi"><span>Bakpao terjual</span><b>{sum([...s.byVariant.values()], q => q)} pcs</b></div>
+        <div className="kpi"><span>Pengeluaran</span><b>{rp(s.expenses)}</b></div>
         <div className="kpi"><span>Rata-rata belanja</span><b>{rp(s.count ? s.omzet / s.count : 0)}</b></div>
       </div>
-      <div className="card list">
-        <div className="it"><span className="sp">Penjualan kasir</span><span className="num">{rp(s.omzet)}</span></div>
-        <div className="it"><span className="sp">Pembayaran pesanan (DP & pelunasan)</span><span className="num">{rp(s.orderIn)}</span></div>
-        <div className="it"><span className="sp">HPP bakpao terjual</span><span className="num">− {rp(s.cogs)}</span></div>
-        <div className="it"><span className="sp">Pengeluaran operasional</span><span className="num">− {rp(s.opex)}</span></div>
-        <div className="it"><span className="sp mut">Belanja bahan (sudah dihitung lewat HPP)</span><span className="num mut">{rp(s.expenses - s.opex)}</span></div>
-        <div className="it"><span className="sp">Tunai / QRIS / Transfer</span><span className="num">{rp(s.cash)} / {rp(s.qris)} / {rp(s.transfer)}</span></div>
+      <h3>Rincian</h3>
+      <div className="card summary">
+        <div className="r"><span>Penjualan kasir</span><span className="v num">{rp(s.omzet)}</span></div>
+        <div className="r"><span>Pembayaran pesanan (DP & pelunasan)</span><span className="v num">{rp(s.orderIn)}</span></div>
+        <div className="r"><span>HPP bakpao terjual</span><span className="v num">− {rp(s.cogs)}</span></div>
+        <div className="r"><span>Pengeluaran operasional</span><span className="v num">− {rp(s.opex)}</span></div>
+        <div className="r total"><span>Laba bersih</span><span className="num">{rp(s.net)}</span></div>
+        <div className="r" style={{ fontSize: 13 }}><span>Belanja bahan (sudah lewat HPP)</span><span className="num">{rp(s.expenses - s.opex)}</span></div>
+      </div>
+      <div className="pays">
+        <div><span>Tunai</span><b>{rp(s.cash)}</b></div>
+        <div><span>QRIS</span><b>{rp(s.qris)}</b></div>
+        <div><span>Transfer</span><b>{rp(s.transfer)}</b></div>
       </div>
       {days.length > 1 && days.length <= 31 && (
         <>
@@ -90,24 +96,29 @@ export function Laporan() {
         </>
       )}
       <h3>Varian terlaris</h3>
-      <div className="card">
+      <div className="card list rank">
         {vs.map(([v, q], i) => (
-          <div style={{ margin: '8px 0' }} key={v.id}>
-            <div className="row"><span className="sp">{v.name}{vs.length > 2 && i >= vs.length - 2 && <> <span className="tag warn">Paling sepi</span></>}</span><span className="num">{q} pcs</span></div>
-            <div className={'bar ' + (i === 0 ? 'red' : '')}><i style={{ width: (q / mx) * 100 + '%' }} /></div>
+          <div className="it" key={v.id}>
+            <span className={'n' + (i < 3 ? ' top' : '')}>{i + 1}</span>
+            <Thumb small color={v.color} />
+            <span className="sp">
+              <span className="row"><b className="sp">{v.name}</b><span className="num"><b>{q}</b> pcs</span></span>
+              <span className="bar thin"><i style={{ width: (q / mx) * 100 + '%' }} /></span>
+              {vs.length > 2 && i >= vs.length - 2 && <span className="tag warn">Paling sepi</span>}
+            </span>
           </div>
         ))}
         {!vs.length && <Empty>Belum ada data.</Empty>}
       </div>
       <h3>Jam ramai</h3>
       <div className="card">
-        <p className="mut" style={{ margin: 0 }}>{s.count ? `Paling ramai sekitar pukul ${pad2(pk)}.00` : 'Belum ada transaksi.'}</p>
+        <p style={{ margin: 0 }}>{s.count ? <>Paling ramai sekitar <b className="price">pukul {pad2(pk)}.00</b></> : <span className="mut">Belum ada transaksi.</span>}</p>
         <div className="hours">{hours.map((v, i) => <div key={i} className={i + 6 === pk ? 'pk' : ''} style={{ height: Math.max(2, (v / hmx) * 100) + '%' }} title={`${pad2(i + 6)}.00 · ${rp(v)}`} />)}</div>
         <div className="hlab"><span>06</span><span>10</span><span>14</span><span>18</span><span>21</span></div>
       </div>
       <h3>Stok bakpao</h3>
       <div className="card list">
-        {d.activeVariants.map(v => <div className="it" key={v.id}><span className="sp">{v.name}</span><span className="num">fisik {d.stock(v.id)} · tersedia {d.available(v.id)}</span></div>)}
+        {d.activeVariants.map(v => <div className="it" key={v.id}><Thumb small color={v.color} /><span className="sp"><b>{v.name}</b><br /><span className="mut">fisik {d.stock(v.id)}</span></span><span className="num"><b className="big">{d.available(v.id)}</b><br /><span className="mut">tersedia</span></span></div>)}
         <div className="it"><span className="sp mut">Dibuang periode ini</span><span className="num">{-sum(discarded, m => m.qty)} pcs</span></div>
         <div className="it"><span className="sp mut">Gagal produksi periode ini</span><span className="num">{sum(failed, x => x.failed_qty)} pcs</span></div>
       </div>
@@ -121,7 +132,7 @@ export function Laporan() {
       </div>
       <TxList from={from} to={to} />
       <div className="row noprint">
-        <button className="btn sec" style={{ flex: 1 }} onClick={exportXlsx}>Ekspor Excel</button>
+        <button className="btn" style={{ flex: 1 }} onClick={exportXlsx}>Ekspor Excel</button>
         <button className="btn sec" style={{ flex: 1 }} onClick={() => window.print()}>Ekspor PDF</button>
       </div>
       <p className="note noprint" style={{ marginTop: 8 }}>Ekspor PDF membuka dialog cetak; pilih "Simpan sebagai PDF".</p>
