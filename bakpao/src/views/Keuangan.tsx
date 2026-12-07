@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { addExpense, saveCashClosing } from '../actions';
 import type { PayMethod } from '../db';
 import { useData } from '../data';
-import { addDays, rp, tgl, today } from '../util';
-import { can, Empty, MoneyInput, useApp } from '../ui';
+import { addDays, rp, sum, tgl, today } from '../util';
+import { can, Check, Chips, Cta, Empty, Hero, METHOD_LABEL, MoneyInput, tint, useApp } from '../ui';
 
 export const EXPENSE_CATEGORIES = ['Bahan', 'Gas', 'Listrik', 'Sewa', 'Gaji', 'Kemasan', 'Lain-lain'];
 
@@ -16,30 +16,45 @@ export function Keuangan() {
   const owner = can(app.user.role, 'pengeluaran');
   const exps = [...d.expenses].sort((a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at)).slice(0, 10);
   const closings = [...d.cash_closings].sort((a, b) => b.closing_date.localeCompare(a.closing_date)).slice(0, 14);
+  const month = T.slice(0, 8) + '01';
+  const mexp = d.expenses.filter(e => e.expense_date >= month && e.expense_date <= T);
+  const byCat = [...new Set(mexp.map(e => e.category))].map(c => [c, sum(mexp.filter(e => e.category === c), e => e.amount)] as const).sort((a, b) => b[1] - a[1]);
+  const mtot = sum(mexp, e => e.amount);
   return (
     <>
-      <div className="kpis">
-        <div className="kpi hero"><span>Masuk tunai hari ini</span><b>{rp(s.cash)}</b></div>
-        <div className="kpi"><span>Non-tunai</span><b>{rp(s.nonCash)}</b></div>
-        <div className="kpi"><span>Pengeluaran</span><b>{rp(s.expenses)}</b></div>
-      </div>
-      {closed && (
-        <div className="card" style={{ background: 'var(--okS)', borderColor: 'transparent' }}>
-          <b>Kas hari ini sudah ditutup.</b><br />
-          <span className="mut">Selisih {closed.difference >= 0 ? '+' : ''}{rp(closed.difference)} oleh {d.user.get(closed.closed_by)?.name || '-'}</span>
+      <Hero label={<>Masuk tunai hari ini · {tgl(T)}</>} value={rp(s.cash)} art={['#7a9a3a', '#ffa07a']}
+        meta={[`Non-tunai ${rp(s.nonCash)}`, `Keluar ${rp(s.expenses)}`]} />
+      {closed ? (
+        <div className="state ok">
+          <span className="ic"><Check /></span>
+          <span className="sp"><b>Kas hari ini sudah ditutup</b><span>Selisih {closed.difference >= 0 ? '+' : ''}{rp(closed.difference)} · oleh {d.user.get(closed.closed_by)?.name || '-'}</span></span>
+        </div>
+      ) : (
+        <div className="state">
+          <span className="ic">!</span>
+          <span className="sp"><b>Kas hari ini belum ditutup</b><span>Hitung uang di laci di akhir hari.</span></span>
         </div>
       )}
-      <button className={'btn full ' + (closed ? 'sec' : '')} onClick={() => app.sheet(<CashClose />)}>{closed ? 'Tutup kas ulang' : 'Tutup kas hari ini'}</button>
+      {closed
+        ? <button className="btn sec full" onClick={() => app.sheet(<CashClose />)}>Tutup kas ulang</button>
+        : <Cta onClick={() => app.sheet(<CashClose />)}>Tutup kas hari ini</Cta>}
       {owner && (
         <>
-          <h3>Pengeluaran</h3>
-          <button className="btn sec full" onClick={() => app.sheet(<ExpNew />)}>+ Catat pengeluaran</button>
-          <div style={{ height: 10 }} />
+          <h3>Pengeluaran bulan ini <span className="tag">{rp(mtot)}</span></h3>
+          {byCat.length > 0 && (
+            <div className="card">
+              <div className="stack">{byCat.map(([c, v]) => <i key={c} style={{ flex: v, background: tint(c) }} title={c} />)}</div>
+              <div className="legend">{byCat.map(([c, v]) => <span key={c}><i style={{ background: tint(c) }} />{c} <b>{rp(v)}</b></span>)}</div>
+            </div>
+          )}
+          <button className="btn full" onClick={() => app.sheet(<ExpNew />)}>+ Catat pengeluaran</button>
+          <div style={{ height: 12 }} />
           <div className="card list">
             {exps.map(e => (
               <div className="it" key={e.id}>
-                <span className="sp"><b>{e.category}</b> <span className="mut">{tgl(e.expense_date)} · {e.method}</span><br /><span className="mut">{e.note}</span></span>
-                <span className="num">{rp(e.amount)}</span>
+                <span className="av sm" style={{ '--c': tint(e.category) } as CSSProperties}>{e.category.slice(0, 1)}</span>
+                <span className="sp"><b>{e.category}</b><br /><span className="mut">{tgl(e.expense_date)} · {METHOD_LABEL[e.method as PayMethod] || e.method}{e.note && e.note !== '-' ? ` · ${e.note}` : ''}</span></span>
+                <span className="num"><b>− {rp(e.amount)}</b></span>
               </div>
             ))}
             {!exps.length && <Empty>Belum ada.</Empty>}
@@ -48,13 +63,16 @@ export function Keuangan() {
       )}
       <h3>Riwayat tutup kas</h3>
       <div className="card list">
-        {closings.map(c => (
-          <div className="it" key={c.id}>
-            <span className="sp">{tgl(c.closing_date)}<br /><span className="mut">seharusnya {rp(c.expected_cash)}</span></span>
-            <span className="num">{rp(c.actual_cash)}</span>
-            <span className={'tag ' + (Math.abs(c.difference) < 1 ? 'ok' : 'red')}>{c.difference >= 0 ? '+' : ''}{rp(c.difference)}</span>
-          </div>
-        ))}
+        {closings.map(c => {
+          const ok = Math.abs(c.difference) < 1;
+          return (
+            <div className="it" key={c.id}>
+              <span className={'dotc ' + (ok ? 'ok' : 'red')} />
+              <span className="sp"><b>{tgl(c.closing_date)}</b><br /><span className="mut">fisik {rp(c.actual_cash)} · seharusnya {rp(c.expected_cash)}</span></span>
+              <span className={'tag ' + (ok ? 'ok' : 'red')}>{ok ? 'Pas' : (c.difference >= 0 ? '+' : '') + rp(c.difference)}</span>
+            </div>
+          );
+        })}
         {!closings.length && <Empty>Belum ada.</Empty>}
       </div>
     </>
@@ -81,18 +99,20 @@ function CashClose() {
       <h2>Tutup kas hari ini</h2>
       <label className="f" htmlFor="ka">Kas awal (modal kembalian)</label>
       <MoneyInput id="ka" value={opening} onChange={setOpening} />
-      <div className="card list" style={{ marginTop: 12 }}>
-        <div className="it"><span className="sp">Penjualan & pembayaran pesanan tunai</span><span className="num">{rp(cashIn)}</span></div>
-        <div className="it"><span className="sp">Pengeluaran tunai</span><span className="num">− {rp(cashExpenses)}</span></div>
-        <div className="it"><b className="sp">Kas seharusnya</b><b className="num">{rp(expected)}</b></div>
+      <div className="card summary" style={{ marginTop: 12 }}>
+        <div className="r"><span>Kas awal</span><span className="v num">{rp(opening)}</span></div>
+        <div className="r"><span>Penjualan & pesanan tunai</span><span className="v num">+ {rp(cashIn)}</span></div>
+        <div className="r"><span>Pengeluaran tunai</span><span className="v num">− {rp(cashExpenses)}</span></div>
+        <div className="r total"><span>Kas seharusnya</span><span className="num">{rp(expected)}</span></div>
       </div>
       <label className="f" htmlFor="kf">Uang fisik di laci</label>
       <MoneyInput id="kf" value={actual} onChange={setActual} placeholder="Hitung uang di laci" />
-      <p className="row" style={{ fontSize: 18 }}>
-        <span className="sp">Selisih</span>
-        <b className="num" style={{ color: !actual ? undefined : Math.abs(diff) < 1 ? 'var(--ok)' : 'var(--red)' }}>{actual ? (diff >= 0 ? '+' : '') + rp(diff) : '–'}</b>
-      </p>
-      <button className="btn full" onClick={save}>Tutup kas</button>
+      <div className={'diff ' + (!actual ? '' : Math.abs(diff) < 1 ? 'ok' : 'red')}>
+        <span>Selisih</span>
+        <b>{actual ? (diff >= 0 ? '+' : '') + rp(diff) : '–'}</b>
+        <small>{!actual ? 'Isi uang fisik untuk melihat selisih' : Math.abs(diff) < 1 ? 'Kas pas' : diff > 0 ? 'Uang lebih dari seharusnya' : 'Uang kurang dari seharusnya'}</small>
+      </div>
+      <Cta onClick={save}>Tutup kas</Cta>
     </>
   );
 }
@@ -111,8 +131,8 @@ function ExpNew() {
   return (
     <>
       <h2>Catat pengeluaran</h2>
-      <label className="f" htmlFor="ec">Kategori</label>
-      <select className="i" id="ec" value={cat} onChange={e => setCat(e.target.value)}>{EXPENSE_CATEGORIES.map(c => <option key={c}>{c}</option>)}</select>
+      <label className="f">Kategori</label>
+      <Chips value={cat} onChange={setCat} options={EXPENSE_CATEGORIES.map(c => [c, c] as [string, string])} wrap />
       {cat === 'Bahan' && <p className="note" style={{ marginTop: 6 }}>Untuk bahan baku, lebih baik catat lewat Stok → Catat pembelian agar stok bahan ikut bertambah.</p>}
       <label className="f" htmlFor="ea">Jumlah (Rp)</label><MoneyInput id="ea" value={amount} onChange={setAmount} />
       <div className="row">
@@ -122,7 +142,7 @@ function ExpNew() {
       </div>
       <label className="f" htmlFor="en">Catatan</label><input className="i" id="en" value={note} onChange={e => setNote(e.target.value)} />
       <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan</button>
+      <Cta onClick={save}>Simpan · {rp(amount)}</Cta>
     </>
   );
 }

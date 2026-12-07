@@ -194,9 +194,9 @@ export function Seg<T extends string>({ value, options, onChange, style }: { val
   );
 }
 
-export function Chips<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Chips<T extends string>({ value, options, onChange, wrap }: { value: T; options: [T, string][]; onChange: (v: T) => void; wrap?: boolean }) {
   return (
-    <div className="chips">
+    <div className={'chips' + (wrap ? ' wrap' : '')}>
       {options.map(([k, l]) => <button key={k} type="button" className={'chip ' + (value === k ? 'on' : '')} onClick={() => onChange(k)}>{l}</button>)}
     </div>
   );
