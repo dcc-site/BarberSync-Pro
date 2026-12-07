@@ -83,14 +83,46 @@ export const Icon = ({ name }: { name: IconName }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{IC[name]}</svg>
 );
 
-export const Bun = ({ color }: { color: string }) => (
-  <svg viewBox="0 0 64 54" aria-hidden="true">
-    <ellipse cx="32" cy="48" rx="25" ry="4" fill="#000" opacity=".12" />
-    <path d="M6 40c0-17 12-30 26-30s26 13 26 30c0 4-3 6-7 6H13c-4 0-7-2-7-6z" fill="#fffaf2" stroke="#e5d7c2" strokeWidth="1.5" />
-    <path d="M18 22c4-5 9-7 14-7" stroke="#fff" strokeWidth="4" strokeLinecap="round" opacity=".9" />
-    <circle cx="32" cy="17" r="4" fill={color} />
+/** Ilustrasi bakpao kukus: lipatan di atas, kilau, cap warna varian, uap. */
+export const Bun = ({ color, steam = false }: { color: string; steam?: boolean }) => (
+  <svg viewBox="0 0 70 60" aria-hidden="true">
+    <ellipse cx="35" cy="54" rx="24" ry="4" fill="#7a2140" opacity=".14" />
+    {steam && <g stroke="#fff" strokeWidth="2.4" strokeLinecap="round" fill="none" opacity=".9">
+      <path d="M26 12c-3-3 3-5 0-8" /><path d="M35 9c-3-3 3-5 0-8" /><path d="M44 12c-3-3 3-5 0-8" />
+    </g>}
+    <path d="M9 44c0-15 11.5-27 26-27s26 12 26 27c0 4.5-3.5 7-8 7H17c-4.5 0-8-2.5-8-7z" fill="#fffaf4" />
+    <path d="M9 44c0 4.5 3.5 7 8 7h36c4.5 0 8-2.5 8-7 0 1-1 2.5-3 3.2C52 48 18 48 12 47.2 10 46.5 9 45 9 44z" fill="#f1dcc8" />
+    <g stroke="#ead4bf" strokeWidth="1.6" strokeLinecap="round" fill="none">
+      <path d="M35 19c-1 5 0 9 0 9" /><path d="M27 21c1 4 4 7 6 8" /><path d="M43 21c-1 4-4 7-6 8" />
+      <path d="M21 26c3 3 7 4 12 4" /><path d="M49 26c-3 3-7 4-12 4" />
+    </g>
+    <path d="M17 33c2-6 6-9.5 11-11" stroke="#fff" strokeWidth="4.5" strokeLinecap="round" fill="none" />
+    <circle cx="35" cy="29" r="5.2" fill={color} />
+    <circle cx="33.4" cy="27.4" r="1.6" fill="#fff" opacity=".55" />
   </svg>
 );
+
+/** Ubin bakpao berlatar pastel dari warna varian. */
+export const Thumb = ({ color, small }: { color: string; small?: boolean }) => (
+  <span className={'thumb' + (small ? ' sm' : '')} style={{ '--c': color } as React.CSSProperties}><Bun color={color} /></span>
+);
+
+/** Lelehan krim di atas layar login/penyiapan. */
+export const Drip = () => (
+  <svg className="drip" viewBox="0 0 400 110" preserveAspectRatio="none" aria-hidden="true">
+    <path fill="#fff7ef" d="M0 0h400v46c-10 0-14 8-14 22s-6 22-15 22-14-8-14-22V58c0-8-5-13-12-13s-12 5-12 13v8c0 9-5 15-12 15s-12-6-12-15V54c0-6-4-10-10-10s-10 4-10 10v34c0 10-6 17-14 17s-14-7-14-17V60c0-8-5-14-12-14s-12 6-12 14v4c0 8-5 13-11 13s-11-5-11-13v-8c0-7-5-12-11-12s-11 5-11 12v22c0 9-6 15-13 15s-13-6-13-15V58c0-8-5-13-12-13s-12 5-12 13v6c0 7-5 12-11 12S27 71 27 64v-8c0-6-4-10-10-10S7 50 7 56v6c0 4-3 7-7 7z" />
+    <g fill="#f0567e" opacity=".9"><rect x="60" y="14" width="10" height="3" rx="1.5" transform="rotate(25 65 15)" /><rect x="150" y="24" width="10" height="3" rx="1.5" transform="rotate(-30 155 25)" fill="#7ac8ff" /><rect x="240" y="12" width="10" height="3" rx="1.5" transform="rotate(40 245 13)" fill="#ffc94d" /><rect x="320" y="26" width="10" height="3" rx="1.5" transform="rotate(-15 325 27)" fill="#8be0a4" /><rect x="105" y="32" width="9" height="3" rx="1.5" transform="rotate(60 110 33)" fill="#b38bff" /><rect x="285" y="34" width="9" height="3" rx="1.5" transform="rotate(10 290 35)" /></g>
+  </svg>
+);
+
+export const Arrow = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
+export const Check = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>;
+export const LogoutIcon = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" /></svg>;
+
+/** Tombol ajakan utama: teks di kiri, panah bulat di kanan. */
+export function Cta({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
+  return <button className="btn full cta" onClick={onClick} disabled={disabled}><span>{children}</span><span className="arr"><Arrow /></span></button>;
+}
 
 export function Stepper({ value, onChange, step = 1, label, min = 0 }: { value: number; onChange: (n: number) => void; step?: number; label: string; min?: number }) {
   const [txt, setTxt] = useState(String(value));

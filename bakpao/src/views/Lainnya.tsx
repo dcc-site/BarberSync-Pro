@@ -12,7 +12,7 @@ export function Lainnya() {
   const app = useApp();
   return (
     <div className="menu">
-      {ITEMS.map(([k, l, i, d]) => <button key={k} onClick={() => app.go(k)}><Icon name={i} /><b>{l}</b><span>{d}</span></button>)}
+      {ITEMS.map(([k, l, i, d]) => <button key={k} onClick={() => app.go(k)}><span className="ic"><Icon name={i} /></span><b>{l}</b><span className="d">{d}</span></button>)}
     </div>
   );
 }

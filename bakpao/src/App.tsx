@@ -5,7 +5,7 @@ import { DataProvider, useData } from './data';
 import { setupStore } from './seed';
 import { connectDevice, getServerConfig, getStatus, setServerConfig, subscribeStatus, syncNow, type SyncStatus } from './sync';
 import { hashPin } from './util';
-import { AppContext, allowedTab, errorText, Icon, NAV, Sheet, TITLE, Toast, type Tab } from './ui';
+import { AppContext, allowedTab, Bun, Cta, Drip, errorText, Icon, LogoutIcon, NAV, Sheet, TITLE, Toast, type Tab } from './ui';
 import { Beranda } from './views/Beranda';
 import { Kasir } from './views/Kasir';
 import { Pesanan } from './views/Pesanan';
@@ -77,9 +77,15 @@ function Setup() {
 
   return (
     <div className="app">
-      <div className="login" style={{ minHeight: 'auto', paddingBottom: 18 }}>
-        <h1>Selamat datang</h1>
-        <p style={{ margin: 0, opacity: 0.9 }}>Siapkan aplikasi kasir bakpao di perangkat ini.</p>
+      <div className="login" style={{ minHeight: 'auto', paddingBottom: 26 }}>
+        <Drip />
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <div className="sp">
+            <h1 style={{ fontSize: 'clamp(34px,10vw,46px)' }}>Selamat datang</h1>
+            <p style={{ margin: 0, opacity: 0.92 }}>Siapkan aplikasi kasir bakpao di perangkat ini.</p>
+          </div>
+          <span style={{ width: 96, height: 82, flex: 'none' }}><Bun color="#ff5f8a" steam /></span>
+        </div>
       </div>
       <main style={{ paddingBottom: 40 }}>
         <div className="seg">
@@ -96,7 +102,7 @@ function Setup() {
             <label className="cb"><input type="checkbox" checked={f.demo} onChange={set('demo')} /> Isi dengan data contoh (varian, bahan, resep, transaksi 7 hari)</label>
             {err && <p className="err">{err}</p>}
             <div style={{ height: 10 }} />
-            <button className="btn full" disabled={busy} onClick={create}>{busy ? 'Menyiapkan…' : 'Mulai'}</button>
+            <Cta disabled={busy} onClick={create}>{busy ? 'Menyiapkan…' : 'Mulai'}</Cta>
           </div>
         ) : (
           <div className="card">
@@ -107,7 +113,7 @@ function Setup() {
             <label className="f" htmlFor="sp">Kata sandi</label><input className="i" id="sp" type="password" autoComplete="current-password" value={srv.password} onChange={e => setSrv({ ...srv, password: e.target.value })} />
             {err && <p className="err">{err}</p>}
             <div style={{ height: 10 }} />
-            <button className="btn full" disabled={busy} onClick={connect}>{busy ? 'Menghubungkan…' : 'Hubungkan dan unduh data'}</button>
+            <Cta disabled={busy} onClick={connect}>{busy ? 'Menghubungkan…' : 'Hubungkan dan unduh data'}</Cta>
           </div>
         )}
       </main>
@@ -150,8 +156,12 @@ function Login({ users, onLogin }: { users: User[]; onLogin: (u: User) => void }
   return (
     <div className="app">
       <div className="login">
-        <h1>{store?.store_name || 'Toko Bakpao'}</h1>
-        <p style={{ margin: 0, opacity: 0.9 }}>Pilih pengguna, lalu masukkan PIN.</p>
+        <Drip />
+        <div style={{ textAlign: 'center' }}>
+          <span style={{ display: 'inline-block', width: 84, height: 72 }}><Bun color="#ff5f8a" steam /></span>
+          <h1>{store?.store_name || 'Toko Bakpao'}</h1>
+          <p style={{ margin: 0, opacity: 0.92 }}>Pilih pengguna, lalu masukkan PIN.</p>
+        </div>
         <div className="who">
           {users.map(x => (
             <button key={x.id} className={x.id === u.id ? 'on' : ''} onClick={() => { setPick(x.id); setBuf(''); bufRef.current = ''; }}>
@@ -166,7 +176,8 @@ function Login({ users, onLogin }: { users: User[]; onLogin: (u: User) => void }
             <button key={i} onClick={() => void press(k)} aria-label={k === '⌫' ? 'Hapus' : k}>{k}</button>
           ))}
         </div>
-        <p style={{ textAlign: 'center', opacity: 0.85, fontSize: 14, marginTop: 16 }}>Masuk sebagai {u.name}</p>
+        <p style={{ textAlign: 'center', opacity: 0.9, fontSize: 14, margin: '16px 0 0' }}>Masuk sebagai <b>{u.name}</b></p>
+        <p className="tagline">Hangat di setiap gigitan</p>
       </div>
       <Toast msg={msg} />
     </div>
@@ -185,11 +196,12 @@ function SyncPill() {
   const ok = s.connected && s.online && !s.error && s.queue === 0;
   const label = s.syncing ? 'Menyinkron…'
     : ok ? 'Tersinkron'
-    : !s.connected ? `Belum terhubung · ${s.queue} antre`
-    : s.online && s.error ? `Gagal sinkron · ${s.queue} antre`
-    : `Offline · ${s.queue} antre`;
+    : !s.connected ? `Lokal · ${s.queue}`
+    : s.online && s.error ? `Gagal · ${s.queue}`
+    : `Offline · ${s.queue}`;
+  const full = s.syncing || ok ? label : `${!s.connected ? 'Belum terhubung' : s.online && s.error ? 'Gagal sinkron' : 'Offline'} · ${s.queue} perubahan antre`;
   return (
-    <button className={'pill ' + (ok ? '' : 'off')} onClick={() => void syncNow()} title={s.error || (s.connected ? 'Ketuk untuk sinkron sekarang' : 'Perangkat belum terhubung ke server (Pengaturan)')}>
+    <button className={'pill ' + (ok ? '' : 'off')} onClick={() => void syncNow()} title={[full, s.error || (s.connected ? 'Ketuk untuk sinkron sekarang' : 'Hubungkan ke server di Pengaturan')].join('\n')} aria-label={full}>
       <i />{label}
     </button>
   );
@@ -224,9 +236,10 @@ function Shell({ user, logout }: { user: User; logout: () => void }) {
     <AppContext.Provider value={ctx}>
       <div className="app">
         <header className="top">
+          <span className="brand"><Bun color="#ff5f8a" /></span>
           <div style={{ flex: 1 }}><h1>{TITLE[tab]}</h1><small>{d.settings.store_name} · {user.name}</small></div>
           <SyncPill />
-          <button className="pill" onClick={logout}>Keluar</button>
+          <button className="iconbtn" onClick={logout} aria-label="Keluar" title="Keluar"><LogoutIcon /></button>
         </header>
         <main><View /></main>
         <nav className="nav">
