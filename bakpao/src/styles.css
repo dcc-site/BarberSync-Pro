@@ -236,6 +236,57 @@ details.rec[open] summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 .rank .n.top{color:var(--pri)}
 .rank .it>.sp{display:block}
 
+/* ---------- Pelanggan ---------- */
+.search{display:flex;align-items:center;gap:8px;background:var(--card);border:1.5px solid var(--line);border-radius:99px;padding:4px 4px 4px 16px;margin-bottom:12px;box-shadow:var(--shadowS)}
+.search:focus-within{border-color:var(--pri);box-shadow:0 0 0 4px var(--priS)}
+.search svg{width:20px;height:20px;color:var(--mut);flex:none}
+.search input{flex:1;border:0;background:none;font-size:16px;min-height:44px;outline:none}
+.search .add{width:44px;height:44px;border-radius:50%;border:0;background:var(--grad);color:#fff;font:600 26px/1 var(--display);flex:none;box-shadow:0 4px 12px rgba(240,86,126,.3)}
+.tags{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.profile{text-align:center;margin-bottom:12px}
+.profile .thumb{margin:0 auto 6px;width:84px;height:84px;border-radius:24px}.profile .thumb svg{width:66px;height:56px}
+.profile h2{margin:6px 0 0}.profile p{margin:2px 0 10px}
+.av.lg{width:76px;height:76px;font-size:32px;margin:0 auto;background:color-mix(in srgb,var(--c) 26%,#fff6f1);color:color-mix(in srgb,var(--c) 75%,#3a2028);box-shadow:var(--shadowS)}
+.promo.col{flex-direction:column;align-items:stretch;gap:4px}
+.promo.col .row .btn{background:#fff;color:var(--priD)}
+.promo.col .row .btn.sec{background:rgba(255,255,255,.55)}
+
+/* ---------- Keuangan ---------- */
+.state{--s:var(--warn);display:flex;align-items:center;gap:12px;background:var(--warnS);border-radius:18px;padding:12px 14px;margin-bottom:12px}
+.state.ok{--s:var(--ok);background:var(--okS)}.state.red{--s:var(--red);background:var(--redS)}
+.state .ic{width:34px;height:34px;border-radius:50%;background:var(--s);color:#fff;display:grid;place-items:center;flex:none;font:700 17px var(--display)}
+.state .ic svg{width:18px;height:18px}
+.state b{display:block;color:var(--ink)}.state .sp span{font-size:13px;color:var(--mut)}
+.stack{display:flex;height:14px;border-radius:99px;overflow:hidden;gap:2px}
+.stack i{display:block;min-width:4px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px;color:var(--mut)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.legend b{color:var(--ink);margin-left:2px}
+.dotc{width:10px;height:10px;border-radius:50%;flex:none;background:var(--mut)}
+.dotc.ok{background:var(--ok)}.dotc.red{background:var(--red)}
+.diff{text-align:center;background:var(--card);border:1.5px dashed var(--line);border-radius:20px;padding:12px;margin:14px 0}
+.diff span{font-size:13px;font-weight:700;color:var(--mut)}
+.diff b{display:block;font:600 30px/1.2 var(--display)}
+.diff small{font-size:12.5px;color:var(--mut)}
+.diff.ok{border-color:var(--ok);background:var(--okS)}.diff.ok b{color:var(--ok)}
+.diff.red{border-color:var(--red);background:var(--redS)}.diff.red b{color:var(--red)}
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+
+/* ---------- Pengaturan ---------- */
+.store{background:var(--grad);color:#fff;border-radius:24px;padding:16px;display:flex;align-items:center;gap:14px;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+.store .dot{position:absolute;border-radius:50%;background:rgba(255,255,255,.18)}
+.store .logo{width:64px;height:64px;border-radius:20px;background:rgba(255,255,255,.22);display:grid;place-items:center;flex:none}
+.store .logo svg{width:52px;height:46px}
+.store .sp{position:relative}
+.store b{display:block;font:600 20px/1.2 var(--display)}
+.store span span,.store .sp>span{display:block;font-size:13px;opacity:.92}
+.store em{display:inline-block;white-space:nowrap;font-style:normal;font-size:12px;font-weight:700;background:rgba(255,255,255,.22);border-radius:99px;padding:3px 10px;margin-top:6px}
+.store .btn{background:#fff;color:var(--priD);box-shadow:none;position:relative}
+.chev{width:9px;height:9px;border-right:2.5px solid var(--mut);border-top:2.5px solid var(--mut);transform:rotate(45deg);margin-right:6px;flex:none}
+.swatches{display:flex;flex-wrap:wrap;gap:10px}
+.swatches button{width:38px;height:38px;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 1.5px var(--line)}
+.swatches button.on{box-shadow:0 0 0 3px var(--pri)}
+
 /* ---------- Login / penyiapan ---------- */
 .login{min-height:100dvh;display:flex;flex-direction:column;padding:0 20px 28px;background:var(--grad);color:#fff;position:relative;overflow:hidden}
 .drip{display:block;width:calc(100% + 40px);margin:0 -20px;height:110px}
