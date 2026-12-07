@@ -7,3 +7,7 @@ setiap perubahan di branch `main` otomatis di-deploy. Branch lain mendapat alama
 
 Alamat aplikasi: https://barbersync-pro.pages.dev
 Link booking pelanggan: https://barbersync-pro.pages.dev/booking
+
+---
+Folder `bakpao/`: aplikasi terpisah — Bakpao Kasir (PWA offline-first, React + Dexie + Supabase).
+Lihat [`bakpao/README.md`](bakpao/README.md). Tidak ikut deploy BarberSync.
