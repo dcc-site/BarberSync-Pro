@@ -3,11 +3,27 @@ import { createOrder, NEXT_STATUS, payOrder, saveCustomer, setOrderStatus } from
 import type { Order, PayMethod } from '../db';
 import { useData } from '../data';
 import { addDays, dayOf, jam, localIso, rp, tgl, today, waNumber } from '../util';
-import { Chips, Empty, MoneyInput, Stepper, useApp } from '../ui';
+import { Chips, Cta, Empty, MoneyInput, Stepper, Thumb, useApp } from '../ui';
 
 export const STATUS: Record<Order['status'], [string, string]> = {
   dipesan: ['Dipesan', ''], diproduksi: ['Diproduksi', 'warn'], siap: ['Siap diambil', 'ok'], diambil: ['Sudah diambil', 'ok'], batal: ['Batal', 'red']
 };
+
+const STEPS: Order['status'][] = ['dipesan', 'diproduksi', 'siap', 'diambil'];
+const STEP_LABEL = ['Dipesan', 'Diproduksi', 'Siap', 'Diambil'];
+
+/** Pelacak status pesanan. */
+export function Track({ status }: { status: Order['status'] }) {
+  const cur = STEPS.indexOf(status);
+  return (
+    <div className="track" aria-label={'Status: ' + STATUS[status][0]}>
+      <span className="fill" style={{ width: `${(Math.max(0, cur) / 3) * 75}%` }} />
+      {STEP_LABEL.map((l, i) => (
+        <div key={l} className={i < cur || status === 'diambil' ? 'done' : i === cur ? 'cur' : ''}><i>{i < cur || status === 'diambil' ? '✓' : ''}</i>{l}</div>
+      ))}
+    </div>
+  );
+}
 
 export function OrderCard({ o }: { o: Order }) {
   const d = useData();
@@ -27,7 +43,13 @@ export function OrderCard({ o }: { o: Order }) {
     <div className="card">
       <div className="row"><b>{cu?.name || '-'}</b><span className="sp" /><span className={'tag ' + STATUS[o.status][1]}>{STATUS[o.status][0]}</span></div>
       <div className="mut">{o.order_no} · ambil {tgl(dayOf(o.pickup_at))}, {jam(o.pickup_at)}</div>
-      <div style={{ margin: '8px 0' }}>{d.orderItems(o.id).map(i => `${i.qty} ${d.variant.get(i.variant_id)?.name}`).join(' · ')}</div>
+      {o.status !== 'batal' && <Track status={o.status} />}
+      <div className="row" style={{ margin: '10px 0', gap: 8 }}>
+        {d.orderItems(o.id).map(i => {
+          const v = d.variant.get(i.variant_id);
+          return <span key={i.id} className="row" style={{ gap: 6, background: 'var(--bg)', borderRadius: 14, padding: '4px 10px 4px 4px' }}><Thumb color={v?.color || '#f0567e'} small /><span><b>{i.qty}</b> {v?.name}</span></span>;
+        })}
+      </div>
       <div className="row mut">
         <span>Total <b style={{ color: 'var(--ink)' }}>{rp(o.total)}</b></span>
         <span>Dibayar {rp(paid)}</span>
@@ -73,7 +95,7 @@ function PaySheet({ o, thenTake }: { o: Order; thenTake?: boolean }) {
       </select>
       {thenTake && <p className="note" style={{ marginTop: 8 }}>Pesanan harus lunas sebelum diambil.</p>}
       <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>{thenTake ? 'Lunasi dan tandai diambil' : 'Simpan pembayaran'}</button>
+      <Cta onClick={save}>{thenTake ? 'Lunasi dan tandai diambil' : 'Simpan pembayaran'}</Cta>
     </>
   );
 }
@@ -161,7 +183,8 @@ function NewOrder() {
       <div className="list">
         {d.activeVariants.map(v => (
           <div className="it" key={v.id}>
-            <span className="sp">{v.name}<br /><span className="mut">{rp(d.priceFor(v, cust))}</span></span>
+            <Thumb color={v.color} small />
+            <span className="sp"><b>{v.name}</b><br /><span className="price" style={{ fontSize: 14 }}>{rp(d.priceFor(v, cust))}</span></span>
             <Stepper label={v.name} value={qty[v.id] || 0} step={5} onChange={n => setQty({ ...qty, [v.id]: n })} />
           </div>
         ))}
@@ -174,7 +197,7 @@ function NewOrder() {
         </div>
       </div>
       <div style={{ height: 14 }} />
-      <button className="btn full" onClick={save}>Simpan pesanan</button>
+      <Cta onClick={save}>Simpan pesanan · {rp(total)}</Cta>
     </>
   );
 }
@@ -190,7 +213,7 @@ export function Pesanan() {
     .slice(0, 100);
   return (
     <>
-      <button className="btn full" onClick={() => app.sheet(<NewOrder />)}>+ Pesanan baru</button>
+      <Cta onClick={() => app.sheet(<NewOrder />)}>Pesanan baru</Cta>
       <div style={{ height: 12 }} />
       <Chips value={f} onChange={setF} options={[['aktif', 'Aktif'], ['hari', 'Ambil hari ini'], ['selesai', 'Selesai & batal']]} />
       {list.length ? list.map(o => <OrderCard key={o.id} o={o} />) : <div className="card"><Empty>Tidak ada pesanan.</Empty></div>}
