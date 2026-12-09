@@ -1394,3 +1394,10 @@
     .live-toast .lt-x { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 2px; display: inline-flex; }
     .live-toast .lt-x svg { width: 16px; height: 16px; }
     @media (max-width: 767px) { .live-toast { left: 12px; right: 12px; width: auto; top: 10px; } }
+
+/* Peran per cabang (form staf) */
+.br-role-list { display: flex; flex-direction: column; gap: 8px; }
+.br-role-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; align-items: center; font-size: 0.85rem; font-weight: 600; }
+.br-role-row em { font-style: normal; font-weight: 500; color: var(--text-muted); font-size: 0.75rem; }
+.br-role-row .form-control { min-height: 40px; }
+@media (max-width: 420px) { .br-role-row { grid-template-columns: 1fr; gap: 4px; } }
