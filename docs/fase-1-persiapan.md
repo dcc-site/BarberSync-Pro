@@ -1,0 +1,141 @@
+# Persiapan Fase 1: Fondasi Multi-Tenant
+
+Status: **rancangan**. Belum ada perubahan pada database atau aplikasi.
+
+## Ringkasan untuk pemilik
+
+- Aplikasi sekarang dibuat untuk **satu bisnis**. Semua data (pelanggan, transaksi, barber,
+  cabang) tercampur dalam satu wadah.
+- Fase 1 menambahkan **"tenant"**: wadah terpisah untuk tiap bisnis barbershop. Toko Anda
+  sekarang menjadi tenant pertama, dan datanya dipindahkan ke wadah itu.
+- Pekerjaan ini menyentuh **22 tabel**, **87 dari 95 fungsi database**, satu edge function,
+  dan halaman booking.
+- Semua dikerjakan di staging dulu. Produksi baru diubah setelah tes lulus, dan aplikasi
+  tetap bisa dipakai selama proses.
+
+## Istilah
+
+| Istilah | Arti |
+|---|---|
+| Tenant | Satu bisnis barbershop yang berlangganan. Punya pemilik, cabang, staf, dan datanya sendiri. |
+| Cabang | Lokasi fisik di dalam satu tenant (tabel `branches`, sudah ada). |
+| User | Akun login staf. Satu user milik tepat satu tenant. |
+| Role | `owner`, `admin`, `manager`, `cashier`, `barber`. Berlaku di dalam tenant masing-masing. |
+
+## Keputusan arsitektur
+
+1. **Satu database bersama**, setiap baris data diberi kolom `tenant_id`.
+   Database terpisah per tenant ditolak karena biaya dan beban operasionalnya.
+2. **Isolasi ditegakkan di fungsi database.** Aplikasi mengakses data lewat fungsi
+   `security definer`, bukan lewat policy RLS per tabel (tidak ada `create policy` di
+   migrasi). Maka setiap fungsi wajib memfilter `tenant_id`. Sebagai pengaman kedua,
+   tabel tetap tertutup untuk akses langsung.
+3. **Satu user milik satu tenant.** User yang bekerja di beberapa tenant ditunda.
+4. **Tenant diketahui dari akun yang login**, bukan dari parameter yang dikirim browser.
+   Browser tidak boleh bisa memilih tenant lain.
+5. **Booking publik memakai slug toko** (contoh `/booking?toko=nama-toko`), karena
+   pengunjung tidak login.
+
+## Temuan dari kode
+
+- **ID data aman dari bentrok.** `gen_id()` memakai waktu + angka acak, jadi ID dari
+  tenant berbeda tidak akan sama.
+- **Kunci yang harus dipecah per tenant:**
+  - `shop_settings.key` (primary key) → menjadi `(tenant_id, key)`.
+  - `permissions.role` (primary key) → menjadi `(tenant_id, role)`.
+  - `transactions.invoice_no` (unique) → menjadi unik per tenant.
+  - `profiles.email` (unique) tetap unik global, karena satu email = satu akun login.
+- **Service worker memakai jaringan dulu** (`sw.js`), cache hanya cadangan. Risiko
+  perangkat memakai kode lama kecil, tetapi versi cache tetap dinaikkan saat rilis.
+- **`get_all_app_data()` memuat seluruh isi tabel.** Wajib difilter tenant di Fase 1.
+  Pembatasan per halaman ditunda ke fase berikutnya.
+- **`clear_sample_data()` berbahaya** di lingkungan multi-tenant. Harus dibatasi ke
+  tenant pemanggil, atau dihapus.
+
+## Inventaris tabel (22)
+
+Semua tabel berikut mendapat kolom `tenant_id`:
+
+`activity_logs`, `appointments`, `barber_schedules`, `barber_shifts`, `barber_slot_days`,
+`barber_time_off`, `barbers`, `branches`, `commission_payouts`, `customers`,
+`employee_advances`, `expenses`, `payroll_protection`, `permissions`, `products`,
+`profiles`, `services`, `shop_settings`, `stock_logs`, `transaction_items`,
+`transactions`, `user_permissions`
+
+Ditambah tabel baru: `tenants`.
+
+## Inventaris fungsi
+
+### A. Tidak perlu diubah (utilitas murni)
+`now_wib`, `today_wib`, `to_min`, `gen_id`, `norm_phone`, `qris_crc`, `request_client_ip`,
+dan `_wb_patch` (alat bantu migrasi untuk menambal definisi fungsi, bukan dipanggil aplikasi).
+
+### B. Inti akses (diubah pertama, semua fungsi lain bergantung padanya)
+`app_assert`, `get_my_profile`, `has_module`, `require_module`, `require_any_module`,
+`my_branch`, `my_work_branch`, `advance_can_manage`, `log_activity`.
+Rencana: tambah `current_tenant_id()` yang membaca tenant dari profil user yang login.
+
+### C. Pemuatan data
+`get_all_app_data`, `get_live_updates`.
+
+### D. Booking publik (tanpa login, perlu slug toko)
+`public_barber_slots`, `public_booking_options`, `public_create_booking`,
+`public_day_barbers`, `public_slot_info`, `public_taken_slots`.
+
+### E. Simpan, ubah, hapus data
+`save_*` (16 fungsi), `delete_*` (11 fungsi), `create_transaction`, `void_transaction`,
+`create_commission_payout`, `mark_payout_paid`, `adjust_product_stock`,
+`update_appointment_status`, `update_barber_status`, `reset_user_permissions`,
+`set_employee_advance_repaid`, `set_payroll_protection`, `set_shift_required`,
+`request_employee_advance`, `review_employee_advance`, `cancel_employee_advance_request`,
+`list_employee_advances`, `clear_sample_data`.
+
+### F. Jadwal, slot, shift, payroll
+`barber_available`, `barber_booking_open`, `barber_branch_on`, `barber_can_take`,
+`barber_day_quota`, `barber_slot_aligned`, `barber_slot_list`, `barber_slot_step`,
+`barber_window`, `staff_barber_slots`, `move_open_shift_to_schedule`, `open_shift_id`,
+`shift_*` (10 fungsi), `payroll_calc`, `payroll_rows`, `payroll_split`.
+
+### G. Trigger
+`appointments_set_branch`, `appointments_set_price`.
+
+### H. Di luar database
+- Edge function `supabase/functions/admin-users/`: membuat akun staf. Harus memastikan
+  staf baru masuk ke tenant pembuatnya, dan hanya owner tenant itu yang boleh.
+- `barbersync-v2/js/booking.js`: membaca slug toko dari URL.
+
+## Urutan migrasi (bertahap, aplikasi tetap jalan)
+
+Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
+
+1. **Tambah tabel `tenants`** dan buat satu tenant untuk toko yang ada.
+2. **Tambah kolom `tenant_id` (boleh kosong)** di semua tabel, lalu isi dengan tenant
+   pertama. Aplikasi lama tidak terpengaruh.
+3. **Isi otomatis `tenant_id` untuk data baru** (nilai default dari user yang login),
+   supaya data yang dibuat aplikasi lama tetap masuk tenant yang benar.
+4. **Wajibkan `tenant_id` (not null)** dan pecah kunci unik per tenant.
+5. **Ubah fungsi kelompok B**, lalu C, E, F, G. Satu kelompok per migrasi.
+6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
+   pertama, supaya link booking lama tetap jalan.
+7. **Ubah edge function `admin-users`.**
+
+Langkah 1–4 tidak mengubah perilaku aplikasi. Langkah 5–7 baru mengubah perilaku, dan
+untuk toko yang ada hasilnya harus sama persis dengan sekarang.
+
+## Tes yang wajib ada sebelum produksi
+
+Ditulis di `supabase/tests/`, mengikuti gaya tes yang sudah ada:
+
+- User tenant A tidak bisa membaca data tenant B lewat fungsi mana pun.
+- User tenant A tidak bisa mengubah atau menghapus data tenant B, meskipun tahu ID-nya.
+- `get_all_app_data` hanya mengembalikan data tenant sendiri.
+- Booking publik dengan slug A hanya melihat barber dan slot tenant A.
+- Data baru yang dibuat tanpa menyebut tenant masuk ke tenant user yang login.
+- Semua tes lama tetap lulus.
+
+## Belum diputuskan
+
+- Format alamat toko: subdomain (`nama.barbersync...`) atau path (`/t/nama`).
+- Siapa yang boleh membuat tenant baru: daftar mandiri, atau dibuat manual oleh Anda
+  dulu selama masa pilot.
+- Batas paket (jumlah cabang, staf) dan pembayaran. Ini Fase 4, tidak memengaruhi Fase 1.
