@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1 selesai di repo dan lulus tes lokal; belum diterapkan ke staging/produksi.**
+Status: **langkah 1–2 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
 
 ## Ringkasan untuk pemilik
 
@@ -111,12 +111,18 @@ Rencana: tambah `current_tenant_id()` yang membaca tenant dari profil user yang 
 Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
 
 1. **Tambah tabel `tenants`** dan buat satu tenant untuk toko yang ada.
-   Migrasi: `20261209233308_tenants.sql`, tes: `tenants_test.sql`.
-2. **Tambah kolom `tenant_id` (boleh kosong)** di semua tabel, lalu isi dengan tenant
-   pertama. Aplikasi lama tidak terpengaruh.
-3. **Isi otomatis `tenant_id` untuk data baru** (nilai default dari user yang login),
-   supaya data yang dibuat aplikasi lama tetap masuk tenant yang benar.
-4. **Wajibkan `tenant_id` (not null)** dan pecah kunci unik per tenant.
+   Migrasi: `20261209233308_tenants.sql`, tes: `tenants_test.sql`. **Staging: terpasang.**
+2. **Tambah kolom `tenant_id`** (wajib, bawaan `TNT-UTAMA`) di 22 tabel.
+   Migrasi: `20261209233456_tenant_id_columns.sql`, tes: `tenant_id_columns_test.sql`.
+   **Staging: terpasang.**
+   Kolom diisi lewat nilai bawaan, bukan `UPDATE`, karena trigger `appointments_set_price`
+   menghitung ulang harga booking setiap kali barisnya diubah. Di staging, sidik data
+   booking (harga, durasi, cabang) dan jumlah baris semua tabel sama sebelum dan sesudah.
+   Karena kolom bisa langsung diwajibkan, bagian "not null" dari langkah 4 sudah selesai.
+3. **Ganti nilai bawaan `tenant_id`** dengan tenant milik user yang login (tenant utama
+   untuk booking publik tanpa login), supaya data baru dari tenant kedua masuk ke
+   tenantnya sendiri.
+4. **Pecah kunci unik per tenant**: `shop_settings`, `permissions`, `invoice_no`.
 5. **Ubah fungsi kelompok B**, lalu C, E, F, G. Satu kelompok per migrasi.
 6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
    pertama, supaya link booking lama tetap jalan.
