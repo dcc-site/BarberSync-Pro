@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **rancangan**. Belum ada perubahan pada database atau aplikasi.
+Status: **langkah 1 selesai di repo dan lulus tes lokal; belum diterapkan ke staging/produksi.**
 
 ## Ringkasan untuk pemilik
 
@@ -8,7 +8,7 @@ Status: **rancangan**. Belum ada perubahan pada database atau aplikasi.
   cabang) tercampur dalam satu wadah.
 - Fase 1 menambahkan **"tenant"**: wadah terpisah untuk tiap bisnis barbershop. Toko Anda
   sekarang menjadi tenant pertama, dan datanya dipindahkan ke wadah itu.
-- Pekerjaan ini menyentuh **22 tabel**, **87 dari 95 fungsi database**, satu edge function,
+- Pekerjaan ini menyentuh **22 dari 23 tabel**, **87 dari 94 fungsi database**, satu edge function,
   dan halaman booking.
 - Semua dikerjakan di staging dulu. Produksi baru diubah setelah tes lulus, dan aplikasi
   tetap bisa dipakai selama proses.
@@ -52,9 +52,9 @@ Status: **rancangan**. Belum ada perubahan pada database atau aplikasi.
 - **`clear_sample_data()` berbahaya** di lingkungan multi-tenant. Harus dibatasi ke
   tenant pemanggil, atau dihapus.
 
-## Inventaris tabel (22)
+## Inventaris tabel (23)
 
-Semua tabel berikut mendapat kolom `tenant_id`:
+22 tabel berikut mendapat kolom `tenant_id`:
 
 `activity_logs`, `appointments`, `barber_schedules`, `barber_shifts`, `barber_slot_days`,
 `barber_time_off`, `barbers`, `branches`, `commission_payouts`, `customers`,
@@ -62,13 +62,15 @@ Semua tabel berikut mendapat kolom `tenant_id`:
 `profiles`, `services`, `shop_settings`, `stock_logs`, `transaction_items`,
 `transactions`, `user_permissions`
 
-Ditambah tabel baru: `tenants`.
+Tidak diberi `tenant_id`: `booking_rate_log` (pembatas jumlah booking per alamat IP, tidak berisi data toko).
+
+Ditambah tabel baru: `tenants` (langkah 1).
 
 ## Inventaris fungsi
 
 ### A. Tidak perlu diubah (utilitas murni)
-`now_wib`, `today_wib`, `to_min`, `gen_id`, `norm_phone`, `qris_crc`, `request_client_ip`,
-dan `_wb_patch` (alat bantu migrasi untuk menambal definisi fungsi, bukan dipanggil aplikasi).
+`now_wib`, `today_wib`, `to_min`, `gen_id`, `norm_phone`, `qris_crc16`, `request_client_ip`.
+(`_wb_patch` hanya alat bantu migrasi dan sudah dihapus, jadi tidak dihitung.)
 
 ### B. Inti akses (diubah pertama, semua fungsi lain bergantung padanya)
 `app_assert`, `get_my_profile`, `has_module`, `require_module`, `require_any_module`,
@@ -109,6 +111,7 @@ Rencana: tambah `current_tenant_id()` yang membaca tenant dari profil user yang 
 Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
 
 1. **Tambah tabel `tenants`** dan buat satu tenant untuk toko yang ada.
+   Migrasi: `20261209100000_tenants.sql`, tes: `tenants_test.sql`.
 2. **Tambah kolom `tenant_id` (boleh kosong)** di semua tabel, lalu isi dengan tenant
    pertama. Aplikasi lama tidak terpengaruh.
 3. **Isi otomatis `tenant_id` untuk data baru** (nilai default dari user yang login),
@@ -133,9 +136,14 @@ Ditulis di `supabase/tests/`, mengikuti gaya tes yang sudah ada:
 - Data baru yang dibuat tanpa menyebut tenant masuk ke tenant user yang login.
 - Semua tes lama tetap lulus.
 
+## Sudah diputuskan (9 Desember 2026)
+
+- **Alamat toko memakai path**: `barbersync-pro.pages.dev/t/<slug>` (booking:
+  `/booking?toko=<slug>`). Tanpa biaya domain; subdomain bisa ditambah nanti.
+- **Tenant baru dibuat manual oleh pengelola platform** selama masa pilot. Pendaftaran
+  mandiri ditunda ke Fase 2.
+- Toko yang ada menjadi tenant `TNT-UTAMA` dengan slug `utama` (bisa diganti nanti).
+
 ## Belum diputuskan
 
-- Format alamat toko: subdomain (`nama.barbersync...`) atau path (`/t/nama`).
-- Siapa yang boleh membuat tenant baru: daftar mandiri, atau dibuat manual oleh Anda
-  dulu selama masa pilot.
 - Batas paket (jumlah cabang, staf) dan pembayaran. Ini Fase 4, tidak memengaruhi Fase 1.
