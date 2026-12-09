@@ -111,7 +111,7 @@ Rencana: tambah `current_tenant_id()` yang membaca tenant dari profil user yang 
 Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
 
 1. **Tambah tabel `tenants`** dan buat satu tenant untuk toko yang ada.
-   Migrasi: `20261209100000_tenants.sql`, tes: `tenants_test.sql`.
+   Migrasi: `20261209233308_tenants.sql`, tes: `tenants_test.sql`.
 2. **Tambah kolom `tenant_id` (boleh kosong)** di semua tabel, lalu isi dengan tenant
    pertama. Aplikasi lama tidak terpengaruh.
 3. **Isi otomatis `tenant_id` untuk data baru** (nilai default dari user yang login),
