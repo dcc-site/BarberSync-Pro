@@ -70,7 +70,7 @@ begin
   end if;
 
   -- 6. hapus barber yang punya bon: ditolak, bon tetap ada (sejak migrasi
-  --    20261210140000 riwayat tidak lagi ikut terhapus; aplikasi mengarsipkan barber)
+  --    20261210054759 riwayat tidak lagi ikut terhapus; aplikasi mengarsipkan barber)
   begin
     delete from barbers where id = 'FB-B';
     raise exception 'TES GAGAL 6: barber yang punya bon terhapus langsung';
