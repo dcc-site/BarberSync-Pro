@@ -3,6 +3,8 @@
 // tabel platform_admins (diisi manual lewat SQL Editor). Pengguna toko biasa ditolak 403.
 //
 // Aksi (POST JSON):
+//   { action: "whoami" }   -> { platform_admin: true|false } (boleh untuk semua akun yang masuk;
+//                             dipakai aplikasi untuk memutuskan apakah menu Kelola Toko tampil)
 //   { action: "list" }
 //   { action: "create", slug, name, phone?, address?, branch_name?,
 //     owner_name, owner_email, owner_password }
@@ -39,9 +41,10 @@ Deno.serve(async (req) => {
 
     const admin = createClient(url, svc, { auth: { persistSession: false } });
     const { data: pa } = await admin.from("platform_admins").select("user_id").eq("user_id", user.id).maybeSingle();
+    const body = await req.json();
+    if (body.action === "whoami") return json({ success: true, platform_admin: !!pa });
     if (!pa) throw new HttpError(403, "Akses ditolak: khusus pengelola platform BarberSync.");
 
-    const body = await req.json();
     const rpc = async (fn: string, args: Record<string, unknown>) => {
       const { data, error } = await admin.rpc(fn, args);
       if (error) throw new HttpError(400, error.message);
