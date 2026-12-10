@@ -36,16 +36,16 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210032603`, 51 migrasi). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210054759`, 52 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama).
+tidak ada (logika sama). Staging identik dengan produksi untuk `function`.
 
 ```
-column      244  6d4bb2b39e58b6b059df584e3365b5e0
-constraint   76  c3a20cb1f998e3191d949fba3f5c1560
+column      246  87f719db5c1bca619359ad0c3ff9b087
+constraint   89  58df6ea92d89ca86e473e0d43d7b3bf2
 func_grant  101  2d134ca3f1f6e2b8a8f55df9b09e98c3
-function    101  f2afc86d14247206c6d963f2fc56284d   (verify.sh: d68eb2e05735a1c7c602dc58c250c1f3)
-index        47  ca3c1bed0721def392d90eb8ad1cbc48
+function    101  f7e3e0de0d2608bd96c267dd2acd82b2   (verify.sh: eb07532b44c8ce39101ed44872498aef)
+index        51  78979440f45ff5c1960b12bfa1c5c8e4
 policy       24  458c9d9bca7e70a433e2ad96e3b0c07a
 rls          25  b4434f66dc3ef2c8cd0e10b1e451720a
 table_grant 175  4d70c7c673933775905139d8cdf63a64
@@ -56,6 +56,13 @@ Nomor invoice (`create_transaction`, migrasi `20261210032603`): kunci antrean pe
 urut harian = nomor tertinggi hari itu + 1 (format `INV-YYYYMMDD-0001`; lebih dari 4 digit bila
 lewat 9999). Dipasang di produksi 10 Desember 2026. Fungsinya identik dengan staging, dan untuk
 9 hari data yang ada, nomor berikutnya sama dengan cara lama.
+
+Arsip & rujukan ketat (migrasi `20261210054759`): menghapus staf atau pelanggan yang sudah punya
+riwayat (transaksi, shift, bon, booking, dll.) mengarsipkannya (`archived_at`); riwayat dan laporan
+tetap utuh. Layanan yang sudah dipakai booking dan produk yang punya riwayat stok/penjualan tidak
+bisa dihapus (nonaktifkan saja). Foreign key per toko menjaga rujukan booking, shift, bon, item
+transaksi, dan riwayat stok. Dipasang di produksi 10 Desember 2026; saat itu 14 data sisa dibersihkan
+(7 jadwal kerja milik barber yang sudah dihapus, 7 booking milik pelanggan yang sudah dihapus).
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
