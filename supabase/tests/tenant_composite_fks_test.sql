@@ -5,11 +5,13 @@ declare
   u_b uuid := gen_random_uuid();
 begin
   -- 0. pengaman: setiap foreign key antar tabel aplikasi memakai tenant_id sebagai kolom pertama
-  --    (kecuali rujukan ke tenants itu sendiri dan profiles -> auth.users)
+  --    (kecuali rujukan ke tenants itu sendiri, tenants -> plans (daftar paket berlaku untuk semua
+  --    toko), dan profiles -> auth.users)
   select string_agg(c.conrelid::regclass::text || '.' || c.conname, ', ') into k
     from pg_constraint c
    where c.contype = 'f' and c.connamespace = 'public'::regnamespace
      and c.confrelid <> 'public.tenants'::regclass
+     and not (c.conrelid = 'public.tenants'::regclass and c.confrelid = 'public.plans'::regclass)
      and c.confrelid::regclass::text not like 'auth.%'
      and (select a.attname from pg_attribute a where a.attrelid = c.conrelid and a.attnum = c.conkey[1]) <> 'tenant_id';
   if k is not null then

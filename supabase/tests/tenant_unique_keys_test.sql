@@ -7,7 +7,8 @@ declare
   v_today text := to_char(now() at time zone 'Asia/Jakarta', 'YYYYMMDD');
   v_perm_a int; v_inv_a1 text; v_inv_a2 text; v_inv_b1 text;
 begin
-  insert into tenants(id, slug, name) values ('TNT-KB', 'kunci-b', 'Kunci B');
+  -- paket Bisnis: tes di bawah menyimpan hak akses per jabatan (fitur paket Bisnis)
+  insert into tenants(id, slug, name, plan) values ('TNT-KB', 'kunci-b', 'Kunci B', 'bisnis');
   insert into auth.users(id, email) values (u_oa, 'koa@t'), (u_ob, 'kob@t'), (u_ba, 'kba@t'), (u_bb, 'kbb@t');
   insert into profiles(id, name, email, role, status) values
     (u_oa, 'Owner A', 'koa@t', 'owner', 'active'), (u_ba, 'Barber A', 'kba@t', 'barber', 'active');

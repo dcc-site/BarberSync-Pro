@@ -285,12 +285,13 @@
   if (!URL_BASE || !KEY) { fatal('Konfigurasi aplikasi belum lengkap. Hubungi barbershop.'); return; }
   if (TOKO === null) { fatal('Link booking tidak valid. Periksa kembali link dari barbershop.'); return; }
 
-  var NOT_FOUND = {};
+  var NOT_FOUND = {}, NO_BOOKING = {};
   (TOKO ? rpc('public_tenant_info').then(function (t) {
     if (!t || !t.found) throw NOT_FOUND;
   }) : Promise.resolve()).then(function () {
     return rpc('public_booking_options');
   }).then(function (o) {
+    if (o && o.booking_enabled === false) throw NO_BOOKING;
     opts = o || {};
     opts.services = opts.services || [];
     opts.barbers = opts.barbers || [];
@@ -316,6 +317,10 @@
   }).catch(function (e) {
     if (e === NOT_FOUND) {
       fatal('Toko "' + TOKO + '" tidak ditemukan atau sedang tidak aktif. Periksa kembali link booking dari barbershop.');
+      return;
+    }
+    if (e === NO_BOOKING) {
+      fatal('Booking online belum tersedia untuk toko ini. Silakan hubungi barbershop langsung.');
       return;
     }
     fatal('Gagal memuat data booking: ' + e.message);
