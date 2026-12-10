@@ -1,6 +1,9 @@
 /* Service worker BarberSync Pro — jaringan dulu, cache hanya sebagai cadangan.
    Permintaan ke Supabase dan CDN tidak disentuh, jadi data selalu terbaru. */
-const CACHE = 'barbersync-shell-v27';
+// Setiap rilis: naikkan CACHE di sini DAN "version" di version.json (nilainya sama),
+// lalu tulis catatan singkat di "note" version.json. Aplikasi yang sedang terbuka akan
+// menampilkan tawaran "Muat Ulang" begitu version.json berubah.
+const CACHE = 'barbersync-shell-v28';
 const SHELL = ['./', './index.html', './config.js', './css/app.css', './js/sw-register.js', './js/logo.js', './js/app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -18,7 +21,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
-  if (new URL(req.url).origin !== self.location.origin) return;
+  const u = new URL(req.url);
+  if (u.origin !== self.location.origin) return;
+  if (u.pathname.endsWith('/version.json')) return; // pemeriksaan versi: selalu ke server, tidak disimpan
   e.respondWith(
     fetch(req)
       .then((res) => {

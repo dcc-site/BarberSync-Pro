@@ -1409,3 +1409,19 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
 .plan-banner.warn { background: #FEF3C7; color: #92400E; }
 .plan-banner.danger { background: #FDE2E1; color: #9B1C1C; }
 @media (max-width: 768px) { .plan-banner { margin: 10px 12px 0; } }
+
+/* Pengumuman platform (pita) dan tawaran versi baru */
+.announce-banner { flex-wrap: nowrap; }
+.announce-text { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.announce-text svg { margin-top: 2px; }
+.announce-close { flex: none; background: none; border: 0; color: inherit; font-size: 1.3rem; line-height: 1; padding: 0 4px; cursor: pointer; opacity: 0.7; }
+.announce-close:hover { opacity: 1; }
+#loginAnnounce .plan-banner { margin: 0 0 16px; text-align: left; font-size: 0.8rem; }
+.update-bar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 3000; width: calc(100% - 24px); max-width: 560px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px;
+  background: #14213D; color: #fff; box-shadow: 0 12px 32px rgba(20,33,61,0.28); font-size: 0.85rem; }
+.update-bar .update-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.update-bar .update-text span { opacity: 0.8; font-size: 0.8rem; }
+.update-bar .update-acts { display: flex; gap: 8px; flex: none; }
+.update-bar .update-later { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.4); }
+@media (max-width: 768px) { .update-bar { bottom: 84px; flex-wrap: wrap; } .update-bar .update-acts { width: 100%; justify-content: flex-end; } }

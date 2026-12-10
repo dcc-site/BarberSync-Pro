@@ -135,7 +135,18 @@
           return { token: r.data.session.access_token, user: user };
         },
 
-        getAllAppData: function() { return rpc('get_all_app_data'); },
+        getAllAppData: async function() {
+          // pengumuman platform ikut dimuat; bila gagal, data toko tetap tampil
+          var r = await Promise.all([rpc('get_all_app_data'), rpc('public_announcement').catch(function() { return null; })]);
+          if (r[0] && typeof r[0] === 'object') r[0].announcement = r[1];
+          return r[0];
+        },
+        // pengumuman platform: boleh tanpa login (halaman masuk)
+        getAnnouncement: async function() {
+          var res = await client().rpc('public_announcement');
+          if (res.error) throw toError(res.error);
+          return res.data;
+        },
         getLiveUpdates: function() { return rpc('get_live_updates'); },
         getMyTenantInfo: function() { return rpc('public_tenant_info'); },
 
@@ -260,7 +271,8 @@
         platformListTenants: function() { return platformTenants({ action: 'list' }); },
         platformCreateTenant: function(p) { return platformTenants(Object.assign({ action: 'create' }, p || {})); },
         platformSetTenantStatus: function(id, status) { return platformTenants({ action: 'set_status', tenant_id: id, status: status }); },
-        platformSetTenantPlan: function(payload) { return platformTenants(Object.assign({ action: 'set_plan' }, payload)); }
+        platformSetTenantPlan: function(payload) { return platformTenants(Object.assign({ action: 'set_plan' }, payload)); },
+        platformSetAnnouncement: function(p) { return platformTenants(Object.assign({ action: 'set_announcement' }, p || {})); }
       };
 
       function createRunner(successCb, failureCb) {
@@ -637,6 +649,7 @@
         .withSuccessHandler(function(data) {
           hideLoading();
           APP_STATE.data = data;
+          renderAnnouncement(data.announcement);
           syncMyBranch(data);
           if (typeof applyBrandLogos === 'function') applyBrandLogos();
           if (!APP_STATE.reportFilter.startDate) {
@@ -752,6 +765,96 @@
           (wa ? '<a class="btn btn-sm" href="' + escapeHtml(wa) + '" target="_blank" rel="noopener">' + (p.is_trial && p.status === 'active' ? 'Berlangganan' : 'Perpanjang') + '</a>' : '') + '</div>';
       }
       el.innerHTML = html;
+    }
+
+    /* ---------------------------------------------------------------------
+       PENGUMUMAN PLATFORM & PEMBERITAHUAN VERSI BARU
+       - Pengumuman ditulis pengelola platform di Kelola Toko, tampil sebagai pita di
+         aplikasi semua toko dan di halaman masuk (bisa ditutup; muncul lagi bila isinya berubah).
+       - version.json berisi versi aplikasi di server. Aplikasi yang sedang terbuka memeriksanya
+         setiap 5 menit dan saat layar dibuka kembali; bila berbeda dari versi saat aplikasi
+         dimuat, muncul tawaran "Muat Ulang" (tidak memuat ulang sendiri).
+       --------------------------------------------------------------------- */
+    function announceKey(a) { return a ? String(a.text || '') + '|' + String(a.until || '') : ''; }
+    function renderAnnouncement(a) {
+      if (arguments.length) APP_STATE.announcement = a || null;
+      a = APP_STATE.announcement;
+      var closed = false;
+      try { closed = !!a && window.localStorage.getItem('barbersync_ann_closed') === announceKey(a); } catch (e) {}
+      var html = '';
+      if (a && a.text && !closed) {
+        html = '<div class="plan-banner announce-banner ' + (a.level === 'warning' ? 'warn' : 'info') + '" role="status">' +
+          '<span class="announce-text"><i data-lucide="megaphone" style="width:16px;height:16px;flex-shrink:0;"></i><span>' + escapeHtml(a.text) + '</span></span>' +
+          '<button type="button" class="announce-close" onclick="closeAnnouncement()" aria-label="Tutup pengumuman" title="Tutup">&times;</button></div>';
+      }
+      ['announceBanner', 'loginAnnounce'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.innerHTML = html;
+      });
+      if (html && typeof lucide !== 'undefined') lucide.createIcons();
+    }
+    function closeAnnouncement() {
+      try { window.localStorage.setItem('barbersync_ann_closed', announceKey(APP_STATE.announcement)); } catch (e) {}
+      renderAnnouncement();
+    }
+
+    var UPDATE_STATE = { base: null, last: 0, version: '', snoozeUntil: 0 };
+    function checkForUpdates() {
+      UPDATE_STATE.last = Date.now();
+      if (window.fetch) {
+        fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function(r) { return r.ok ? r.json() : null; })
+          .then(function(v) {
+            if (!v || !v.version) return;
+            if (UPDATE_STATE.base === null) { UPDATE_STATE.base = v.version; return; }
+            if (v.version !== UPDATE_STATE.base) showUpdateBar(v);
+          })
+          .catch(function() {});
+      }
+      google.script.run
+        .withSuccessHandler(function(a) { renderAnnouncement(a); })
+        .withFailureHandler(function() {})
+        .getAnnouncement();
+    }
+    function showUpdateBar(v) {
+      if (UPDATE_STATE.version === v.version && Date.now() < UPDATE_STATE.snoozeUntil) return;
+      UPDATE_STATE.version = v.version;
+      var el = document.getElementById('updateBar');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'updateBar';
+        el.className = 'update-bar';
+        el.setAttribute('role', 'status');
+        document.body.appendChild(el);
+      }
+      el.innerHTML = '<div class="update-text"><b>Versi baru BarberSync tersedia.</b>' +
+          (v.note ? '<span>' + escapeHtml(v.note) + '</span>' : '<span>Muat ulang untuk memakai versi terbaru.</span>') + '</div>' +
+        '<div class="update-acts">' +
+          '<button type="button" class="btn btn-sm update-later" onclick="snoozeUpdateBar()">Nanti</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="applyAppUpdate()">Muat Ulang</button>' +
+        '</div>';
+      el.style.display = '';
+    }
+    function snoozeUpdateBar() {
+      UPDATE_STATE.snoozeUntil = Date.now() + 30 * 60 * 1000; // tawarkan lagi 30 menit kemudian
+      var el = document.getElementById('updateBar');
+      if (el) el.style.display = 'none';
+    }
+    function applyAppUpdate() {
+      var cart = (APP_STATE.pos && APP_STATE.pos.cart) || [];
+      if (!cart.length) { window.location.reload(); return; }
+      Swal.fire({
+        icon: 'warning', title: 'Keranjang kasir belum selesai',
+        text: 'Ada ' + cart.length + ' item di keranjang kasir. Item itu akan hilang bila aplikasi dimuat ulang sekarang.',
+        showCancelButton: true, confirmButtonText: 'Muat ulang sekarang', cancelButtonText: 'Selesaikan dulu'
+      }).then(function(res) { if (res.isConfirmed) window.location.reload(); });
+    }
+    function startUpdateChecks() {
+      checkForUpdates();
+      setInterval(checkForUpdates, 5 * 60 * 1000);
+      document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible' && Date.now() - UPDATE_STATE.last > 60 * 1000) checkForUpdates();
+      });
     }
 
     function renderSidebarMenu() {
@@ -1866,7 +1969,7 @@
         }).join('');
       }
 
-      document.getElementById('mainContent').innerHTML = head +
+      document.getElementById('mainContent').innerHTML = head + platformAnnouncementCard() +
         '<div class="card">' +
           '<div class="table-responsive">' +
             '<table class="data-table">' +
@@ -1880,11 +1983,57 @@
       if (!list) loadPlatformTenants();
     }
 
+    function platformAnnouncementCard() {
+      var a = APP_STATE.platformAnnouncement;
+      if (APP_STATE.platformTenants === null || APP_STATE.platformTenants === undefined) return '';
+      var d = new Date();
+      var today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      var now = a
+        ? '<div class="plan-banner ' + (a.level === 'warning' ? 'warn' : 'info') + '" style="margin:0 0 12px;"><span>' + escapeHtml(a.text) +
+            ' <small style="font-weight:500;">(' + (a.until ? 'tampil sampai ' + escapeHtml(planDate(a.until)) : 'tampil sampai dihapus') + ')</small></span></div>'
+        : '<p style="font-size:0.82rem;color:var(--text-muted);margin:0 0 12px;">Saat ini tidak ada pengumuman yang tampil.</p>';
+      return '<div class="card" style="margin-bottom:16px;">' +
+        '<h3 style="font-size:1.05rem;font-weight:800;">Pengumuman untuk Semua Toko</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Tampil sebagai pita di aplikasi semua toko dan di halaman masuk, sampai tanggal berakhir atau sampai dihapus. Contoh: jadwal pemeliharaan server atau fitur baru.</p>' +
+        now +
+        '<div class="form-group"><label class="form-label">Isi pengumuman</label>' +
+          '<textarea id="annText" class="form-control" rows="2" maxlength="300" placeholder="Contoh: Aplikasi berhenti sebentar pada 15 Desember pukul 21.15-22.15 WIB untuk pemeliharaan server.">' + escapeHtml(a ? a.text : '') + '</textarea></div>' +
+        '<div style="display:flex;gap:12px;flex-wrap:wrap;">' +
+          '<div class="form-group" style="min-width:180px;"><label class="form-label">Jenis</label><select id="annLevel" class="form-control">' +
+            '<option value="info"' + (a && a.level === 'warning' ? '' : ' selected') + '>Informasi (biru)</option>' +
+            '<option value="warning"' + (a && a.level === 'warning' ? ' selected' : '') + '>Penting (kuning)</option></select></div>' +
+          '<div class="form-group" style="min-width:180px;"><label class="form-label">Tampil sampai (opsional)</label>' +
+            '<input type="date" id="annUntil" class="form-control" min="' + today + '" value="' + escapeHtml(a && a.until ? a.until : '') + '"></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-primary" onclick="savePlatformAnnouncement(false)">Simpan Pengumuman</button>' +
+          (a ? '<button type="button" class="btn btn-secondary" onclick="savePlatformAnnouncement(true)">Hapus Pengumuman</button>' : '') +
+        '</div>' +
+      '</div>';
+    }
+
+    function savePlatformAnnouncement(clear) {
+      var text = clear ? '' : document.getElementById('annText').value.trim();
+      if (!clear && !text) { showToast('warning', 'Isi pengumuman masih kosong.'); return; }
+      var payload = clear ? { text: '' } : {
+        text: text,
+        level: document.getElementById('annLevel').value,
+        until: document.getElementById('annUntil').value
+      };
+      showLoading(clear ? 'Menghapus pengumuman...' : 'Menyimpan pengumuman...');
+      google.script.run
+        .withSuccessHandler(function(r) { hideLoading(); showToast('success', (r && r.message) || 'Tersimpan.'); loadPlatformTenants(); })
+        .withFailureHandler(handleServerError)
+        .platformSetAnnouncement(payload);
+    }
+
     function loadPlatformTenants() {
       google.script.run
         .withSuccessHandler(function(res) {
           APP_STATE.platformTenants = (res && res.tenants) || [];
           APP_STATE.platformPlans = (res && res.plans) || [];
+          APP_STATE.platformAnnouncement = (res && res.announcement) || null;
+          renderAnnouncement(APP_STATE.platformAnnouncement);
           if (APP_STATE.activePage === 'platform') renderPlatformPage();
         })
         .withFailureHandler(function(err) {
@@ -6922,6 +7071,7 @@
 
     // Cek token yang tersimpan di localStorage saat halaman dimuat agar tetap masuk otomatis
     document.addEventListener('DOMContentLoaded', function() {
+      startUpdateChecks();
       if (typeof applyBrandLogos === 'function') applyBrandLogos();
       if (typeof lucide !== 'undefined') lucide.createIcons();
       // Pemulihan sesi otomatis sudah dilakukan oleh blok "Auto-restore session" di atas.
