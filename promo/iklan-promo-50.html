@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>BarberSync Pro – Iklan Promo 50%</title>
+<script src="../barbersync-v2/js/logo.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #050B1E; }
+  body { font-family: 'Inter', 'Inter Display', sans-serif; color: #fff; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden;
+    background: radial-gradient(1200px 900px at 80% 10%, #1D4FCB 0%, transparent 60%),
+                radial-gradient(900px 900px at 0% 100%, #0EA5E9 0%, transparent 55%),
+                linear-gradient(180deg, #071233 0%, #050B1E 100%); }
+
+  /* ---------- background motion ---------- */
+  .orb { position: absolute; border-radius: 50%; filter: blur(60px); opacity: .45; }
+  .orb.a { width: 520px; height: 520px; background: #38BDF8; left: -120px; top: 300px; animation: drift 30s linear both; }
+  .orb.b { width: 640px; height: 640px; background: #1D4ED8; right: -200px; top: 1100px; animation: drift2 30s linear both; }
+  @keyframes drift  { from { transform: translate(0,0); } to { transform: translate(380px, 520px); } }
+  @keyframes drift2 { from { transform: translate(0,0); } to { transform: translate(-360px, -600px); } }
+  .grid { position: absolute; inset: 0; opacity: .08;
+    background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px);
+    background-size: 90px 90px; animation: gridmove 30s linear both; }
+  @keyframes gridmove { from { background-position: 0 0; } to { background-position: 0 900px; } }
+
+  /* progress bar */
+  .progress { position: absolute; left: 60px; right: 60px; top: 60px; height: 8px; border-radius: 8px; background: rgba(255,255,255,.15); overflow: hidden; z-index: 50; }
+  .progress i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg,#38BDF8,#fff); transform-origin: left; animation: prog 30s linear both; }
+  @keyframes prog { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+  /* ---------- scenes ---------- */
+  .scene { position: absolute; inset: 0; opacity: 0; display: flex; flex-direction: column; align-items: center; }
+  @keyframes sceneShow { 0% { opacity: 0; transform: scale(1.06); } 8% { opacity: 1; transform: scale(1); } 92% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(.96); } }
+  @keyframes sceneShowLast { 0% { opacity: 0; transform: scale(1.06); } 10% { opacity: 1; transform: scale(1); } 100% { opacity: 1; transform: scale(1); } }
+
+  .up    { animation: up .6s cubic-bezier(.2,.9,.25,1.2) both; }
+  .pop   { animation: pop .55s cubic-bezier(.2,.9,.3,1.4) both; }
+  .left  { animation: fromLeft .6s cubic-bezier(.2,.9,.25,1.1) both; }
+  .right { animation: fromRight .6s cubic-bezier(.2,.9,.25,1.1) both; }
+  .fade  { animation: fade .5s ease both; }
+  @keyframes up { from { opacity: 0; transform: translateY(90px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: scale(1); } }
+  @keyframes fromLeft { from { opacity: 0; transform: translateX(-160px); } to { opacity: 1; transform: none; } }
+  @keyframes fromRight { from { opacity: 0; transform: translateX(160px); } to { opacity: 1; transform: none; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .kicker { font-size: 34px; font-weight: 800; letter-spacing: 6px; text-transform: uppercase; color: #7DD3FC; }
+  .title { font-family: 'Inter Display','Inter',sans-serif; font-size: 96px; line-height: 1.02; font-weight: 900; text-align: center; letter-spacing: -2px; }
+  .title em { font-style: normal; background: linear-gradient(90deg,#38BDF8,#93C5FD); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { font-size: 40px; line-height: 1.35; font-weight: 500; text-align: center; color: #CBD5E1; }
+  .pill { display: inline-flex; align-items: center; gap: 14px; padding: 18px 30px; border-radius: 999px; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.18); font-size: 34px; font-weight: 700; }
+  .pill b { color: #38BDF8; }
+
+  /* phone mockup */
+  .phone { width: 700px; height: 1060px; border-radius: 80px; padding: 22px; background: linear-gradient(160deg,#E2E8F0,#64748B 40%,#1E293B); box-shadow: 0 60px 120px rgba(0,0,0,.55), 0 0 0 2px rgba(255,255,255,.2) inset; }
+  .screen { position: relative; width: 100%; height: 100%; border-radius: 60px; background: #F5F7FB; overflow: hidden; color: #0F172A; }
+  .notch { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); width: 190px; height: 44px; border-radius: 30px; background: #0B1022; z-index: 5; }
+  .appbar { height: 170px; padding: 82px 40px 0; background: #1D4FCB; color: #fff; display: flex; align-items: center; justify-content: space-between; }
+  .appbar h4 { font-size: 36px; font-weight: 800; }
+  .appbar span { font-size: 24px; opacity: .8; font-weight: 600; }
+  .body { padding: 30px; display: flex; flex-direction: column; gap: 22px; }
+  .card { background: #fff; border-radius: 28px; padding: 26px 28px; box-shadow: 0 6px 20px rgba(15,23,42,.08); border: 1px solid #E2E8F0; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .muted { color: #64748B; font-size: 24px; font-weight: 600; }
+  .strong { font-size: 30px; font-weight: 800; }
+  .price { font-size: 30px; font-weight: 800; color: #1D4FCB; }
+  .ico { width: 70px; height: 70px; border-radius: 22px; display: grid; place-items: center; font-size: 38px; flex: none; }
+  .btn { height: 96px; border-radius: 28px; background: #1D4FCB; color: #fff; display: grid; place-items: center; font-size: 34px; font-weight: 800; }
+  .badge { padding: 8px 18px; border-radius: 999px; font-size: 22px; font-weight: 800; }
+
+  .caption { position: absolute; left: 0; right: 0; text-align: center; }
+  .floatcard { position: absolute; background: #fff; color: #0F172A; border-radius: 34px; padding: 28px 34px; box-shadow: 0 30px 70px rgba(0,0,0,.45); }
+
+  /* scene 1 */
+  .s1 .big-emoji { font-size: 230px; margin-top: 380px; }
+  .chaos { position: absolute; font-size: 40px; font-weight: 800; padding: 18px 28px; border-radius: 22px; background: rgba(239,68,68,.16); border: 2px solid rgba(248,113,113,.6); color: #FCA5A5; }
+
+  /* bars */
+  .bars { display: flex; align-items: flex-end; gap: 22px; height: 300px; padding: 0 10px; }
+  .bars i { flex: 1; border-radius: 14px 14px 6px 6px; background: linear-gradient(180deg,#38BDF8,#1D4FCB); transform-origin: bottom; animation: grow .8s cubic-bezier(.2,.9,.3,1.2) both; }
+  @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+  .slot { padding: 20px 0; border-radius: 20px; text-align: center; font-size: 28px; font-weight: 800; background: #EAF0FE; color: #1D4FCB; border: 2px solid #D3DEFB; }
+  .slot.off { background: #F1F5F9; color: #94A3B8; border-color: #E2E8F0; text-decoration: line-through; }
+  .slot.pick { animation: pick .4s ease both; }
+  @keyframes pick { to { background: #1D4FCB; color: #fff; border-color: #1D4FCB; transform: scale(1.06); } }
+
+  .tap { position: absolute; width: 110px; height: 110px; border-radius: 50%; border: 6px solid rgba(29,79,203,.7); background: rgba(56,189,248,.25); animation: tap .7s ease-out both; pointer-events: none; }
+  @keyframes tap { 0% { opacity: 0; transform: scale(.3); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.4); } }
+
+  .feature-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; width: 940px; }
+  .fg { background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.16); border-radius: 34px; padding: 34px 30px; display: flex; gap: 22px; align-items: center; }
+  .fg .e { font-size: 58px; }
+  .fg b { font-size: 34px; font-weight: 800; line-height: 1.15; }
+
+  .check { color: #16A34A; font-weight: 900; }
+</style>
+
+<style>
+  .burst { position: relative; width: 760px; height: 760px; display: grid; place-items: center; }
+  .burst .ray { position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, #FACC15 0 10deg, transparent 10deg 20deg, #FACC15 20deg 30deg, transparent 30deg 40deg, #FACC15 40deg 50deg, transparent 50deg 60deg, #FACC15 60deg 70deg, transparent 70deg 80deg, #FACC15 80deg 90deg, transparent 90deg 100deg, #FACC15 100deg 110deg, transparent 110deg 120deg, #FACC15 120deg 130deg, transparent 130deg 140deg, #FACC15 140deg 150deg, transparent 150deg 160deg, #FACC15 160deg 170deg, transparent 170deg 180deg, #FACC15 180deg 190deg, transparent 190deg 200deg, #FACC15 200deg 210deg, transparent 210deg 220deg, #FACC15 220deg 230deg, transparent 230deg 240deg, #FACC15 240deg 250deg, transparent 250deg 260deg, #FACC15 260deg 270deg, transparent 270deg 280deg, #FACC15 280deg 290deg, transparent 290deg 300deg, #FACC15 300deg 310deg, transparent 310deg 320deg, #FACC15 320deg 330deg, transparent 330deg 340deg, #FACC15 340deg 350deg, transparent 350deg 360deg);
+    opacity: .22; animation: spin 30s linear both; -webkit-mask: radial-gradient(circle, #000 30%, transparent 70%); mask: radial-gradient(circle, #000 30%, transparent 70%); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .disc { position: relative; width: 540px; height: 540px; border-radius: 50%; display: grid; place-items: center; text-align: center;
+    background: radial-gradient(circle at 35% 30%, #FDE047, #F59E0B 70%); color: #0F172A; box-shadow: 0 40px 100px rgba(245,158,11,.45), 0 0 0 14px rgba(253,224,71,.25); }
+  .disc .n { font-family: 'Inter Display','Inter',sans-serif; font-size: 230px; font-weight: 900; letter-spacing: -8px; line-height: .9; }
+  .disc .n small { font-size: 120px; letter-spacing: 0; }
+  .disc .off { font-size: 56px; font-weight: 900; letter-spacing: 10px; }
+  .tag { display: inline-block; padding: 16px 34px; border-radius: 16px; background: #EF4444; color: #fff; font-size: 40px; font-weight: 900; letter-spacing: 4px; transform: rotate(-3deg); box-shadow: 0 16px 40px rgba(239,68,68,.45); }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+  .pulse { animation: pulse 1s ease-in-out infinite; }
+
+  .feat { position: absolute; top: 560px; left: 90px; width: 900px; height: 900px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.18); border-radius: 60px; opacity: 0; }
+  @keyframes featShow { 0% { opacity: 0; transform: translateX(240px) scale(.92); } 14% { opacity: 1; transform: none; } 86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(-240px) scale(.92); } }
+  .feat .e { font-size: 230px; line-height: 1; }
+  .feat h3 { font-family: 'Inter Display','Inter',sans-serif; font-size: 84px; font-weight: 900; margin-top: 40px; letter-spacing: -1px; }
+  .feat p { font-size: 40px; color: #CBD5E1; margin-top: 18px; font-weight: 500; line-height: 1.35; }
+  .dots { position: absolute; top: 1520px; display: flex; gap: 18px; }
+  .dots i { width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.25); }
+  .dots i b { display: block; width: 100%; height: 100%; border-radius: 50%; background: #38BDF8; opacity: 0; }
+  @keyframes dotOn { 0%,100% { opacity: 0; } 10%,90% { opacity: 1; } }
+
+  .plan { position: relative; width: 900px; background: #fff; color: #0F172A; border-radius: 40px; padding: 34px 40px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 30px 70px rgba(0,0,0,.4); }
+  .plan.hot { background: linear-gradient(135deg,#FFFBEB,#FEF3C7); box-shadow: 0 30px 80px rgba(245,158,11,.4), 0 0 0 6px #F59E0B; }
+  .plan .nm { font-size: 46px; font-weight: 900; }
+  .plan .ds { font-size: 26px; color: #64748B; font-weight: 600; margin-top: 6px; }
+  .plan .old { position: relative; font-size: 34px; font-weight: 700; color: #94A3B8; text-align: right; display: inline-block; }
+  .plan .old::after { content: ''; position: absolute; left: -6px; right: -6px; top: 52%; height: 5px; border-radius: 4px; background: #EF4444; transform-origin: left; transform: scaleX(var(--s, 0)); }
+  .plan .new { font-size: 60px; font-weight: 900; color: #1D4FCB; text-align: right; line-height: 1.05; }
+  .plan .new small { font-size: 26px; color: #64748B; font-weight: 700; }
+  .ribbon { position: absolute; top: -26px; right: 40px; padding: 10px 24px; border-radius: 999px; background: #F59E0B; color: #0F172A; font-size: 24px; font-weight: 900; letter-spacing: 2px; }
+  @keyframes strike { from { --s: 0; } to { --s: 1; } }
+  @property --s { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+  .seats { display: grid; grid-template-columns: repeat(5, 150px); gap: 28px; }
+  .seat { height: 150px; border-radius: 36px; display: grid; place-items: center; font-size: 80px; background: rgba(255,255,255,.1); border: 3px dashed rgba(253,224,71,.7); }
+  .seat span { font-size: 30px; font-weight: 900; color: #FDE047; position: absolute; margin-top: 110px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="grid"></div>
+  <div class="orb a"></div>
+  <div class="orb b" style="background:#F59E0B; opacity:.25;"></div>
+  <div class="progress"><i></i></div>
+
+  <!-- ===== SCENE 1 : 50% hook (0–3s) ===== -->
+  <section class="scene" style="animation: sceneShow 3.1s linear 0s both; justify-content:center;">
+    <div class="tag pop" style="animation-delay:.1s; margin-bottom: 10px;">PROMO TERBATAS</div>
+    <div class="burst">
+      <div class="ray"></div>
+      <div class="pop" style="animation-delay:.3s;"><div class="disc pulse" style="animation-delay:.9s;"><div><div class="n">50<small>%</small></div><div class="off">DISKON</div></div></div></div>
+    </div>
+    <div class="title up" style="animation-delay:.7s; font-size:78px;">Langganan<br><em>BarberSync Pro</em></div>
+  </section>
+
+  <!-- ===== SCENE 2 : Logo (3–6s) ===== -->
+  <section class="scene" style="animation: sceneShow 3.1s linear 3s both; justify-content:center;">
+    <div class="pop" style="width: 880px; padding: 50px 40px; border-radius: 60px; background: #fff; box-shadow: 0 50px 120px rgba(0,0,0,.5); animation-delay:3.1s;">
+      <img id="logoFull" style="width:100%; display:block;" alt="BarberSync Pro">
+    </div>
+    <div class="title up" style="animation-delay:3.4s; margin-top: 80px; font-size: 76px;">Satu aplikasi untuk<br><em>kelola barbershop</em></div>
+  </section>
+
+  <!-- ===== SCENE 3 : Feature montage (6–14s) ===== -->
+  <section class="scene" style="animation: sceneShow 8.1s linear 6s both;">
+    <div class="caption up" style="top:150px; animation-delay:6.1s;">
+      <div class="kicker">Semua fitur lengkap</div>
+      <div class="title" style="font-size:80px; margin-top:16px;">Kerja jadi <em>lebih ringan</em></div>
+    </div>
+    <div class="feat" style="animation: featShow 2s ease 6.0s both;"><div class="e">🧾</div><h3>Kasir &amp; QRIS</h3><p>Transaksi cepat, struk<br>langsung tercetak</p></div>
+    <div class="feat" style="animation: featShow 2s ease 8.0s both;"><div class="e">📲</div><h3>Booking Online</h3><p>Pelanggan pesan sendiri<br>24 jam, masuk antrean</p></div>
+    <div class="feat" style="animation: featShow 2s ease 10.0s both;"><div class="e">💰</div><h3>Gaji &amp; Komisi</h3><p>Komisi, bonus, sampai kasbon<br>dihitung otomatis</p></div>
+    <div class="feat" style="animation: featShow 2s ease 12.0s both;"><div class="e">📊</div><h3>Laporan Cabang</h3><p>Pantau laba semua cabang<br>cukup dari HP</p></div>
+    <div class="dots">
+      <i><b style="animation: dotOn 2s linear 6s both;"></b></i><i><b style="animation: dotOn 2s linear 8s both;"></b></i>
+      <i><b style="animation: dotOn 2s linear 10s both;"></b></i><i><b style="animation: dotOn 2s linear 12s both;"></b></i>
+    </div>
+  </section>
+
+  <!-- ===== SCENE 4 : Prices (14–21s) ===== -->
+  <section class="scene" style="animation: sceneShow 7.1s linear 14s both;">
+    <div class="caption up" style="top:150px; animation-delay:14.1s;">
+      <div class="tag" style="font-size:34px;">HEMAT 50%</div>
+      <div class="title" style="font-size:80px; margin-top:30px;">Harga langganan<br><em>dipotong setengah</em></div>
+    </div>
+    <div style="position:absolute; top:660px; display:flex; flex-direction:column; gap:50px;">
+      <div class="plan left" style="animation-delay:14.5s;">
+        <div><div class="nm">Basic</div><div class="ds">1 cabang · 3 staf</div></div>
+        <div><div style="text-align:right;"><span class="old" style="animation: strike .4s ease 15.6s both;">Rp99.000</span></div><div class="new fade" style="animation-delay:15.9s;">Rp49.500<small>/bln</small></div></div>
+      </div>
+      <div class="plan hot left" style="animation-delay:14.75s;">
+        <div class="ribbon">TERLARIS</div>
+        <div><div class="nm">Pro</div><div class="ds">Booking, antrean, kasbon · 10 staf</div></div>
+        <div><div style="text-align:right;"><span class="old" style="animation: strike .4s ease 16.4s both;">Rp199.000</span></div><div class="new fade" style="animation-delay:16.7s;">Rp99.500<small>/bln</small></div></div>
+      </div>
+      <div class="plan left" style="animation-delay:15.0s;">
+        <div><div class="nm">Bisnis</div><div class="ds">2 cabang · 25 staf · hak akses</div></div>
+        <div><div style="text-align:right;"><span class="old" style="animation: strike .4s ease 17.2s both;">Rp349.000</span></div><div class="new fade" style="animation-delay:17.5s;">Rp174.500<small>/bln</small></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== SCENE 5 : 10 first (21–26s) ===== -->
+  <section class="scene" style="animation: sceneShow 5.1s linear 21s both; justify-content:center;">
+    <div class="kicker up" style="animation-delay:21.1s; color:#FDE047;">⚠️ Kuota terbatas</div>
+    <div class="title up" style="animation-delay:21.25s; font-size:96px; margin-top:24px;">Hanya untuk<br><em style="background:linear-gradient(90deg,#FDE047,#F59E0B); -webkit-background-clip:text; background-clip:text;">10 pendaftar</em><br>pertama!</div>
+    <div class="seats" style="margin-top:90px;">
+      <div class="seat pop" style="animation-delay:21.8s;">💈</div><div class="seat pop" style="animation-delay:21.9s;">💈</div><div class="seat pop" style="animation-delay:22.0s;">💈</div><div class="seat pop" style="animation-delay:22.1s;">💈</div><div class="seat pop" style="animation-delay:22.2s;">💈</div>
+      <div class="seat pop" style="animation-delay:22.3s;">💈</div><div class="seat pop" style="animation-delay:22.4s;">💈</div><div class="seat pop" style="animation-delay:22.5s;">💈</div><div class="seat pop" style="animation-delay:22.6s;">💈</div><div class="seat pop" style="animation-delay:22.7s;">💈</div>
+    </div>
+    <div class="sub up" style="animation-delay:23.1s; margin-top:60px;">Siapa cepat, dia dapat.</div>
+  </section>
+
+  <!-- ===== SCENE 6 : CTA (26–30s) ===== -->
+  <section class="scene" style="animation: sceneShowLast 4s linear 26s both; justify-content:center;">
+    <div class="pop" style="width: 720px; padding: 36px 30px; border-radius: 50px; background:#fff; box-shadow: 0 50px 120px rgba(0,0,0,.5); animation-delay:26.1s;">
+      <img id="logoFull2" style="width:100%; display:block;" alt="BarberSync Pro">
+    </div>
+    <div class="tag pop" style="animation-delay:26.5s; margin-top:60px; background:#F59E0B; color:#0F172A;">DISKON 50% · 10 PENDAFTAR PERTAMA</div>
+    <div class="title up" style="animation-delay:26.8s; font-size:96px; margin-top:60px;">Daftar <em>sekarang!</em></div>
+    <div class="pop" style="animation-delay:27.2s; margin-top:40px;"><div class="pill pulse" style=" font-size:42px; padding:28px 46px; background:#fff; color:#1D4FCB; border:none;">🌐 barbersync-pro.pages.dev</div></div>
+    <div class="sub fade" style="animation-delay:27.7s; margin-top:50px; font-size:28px; color:#94A3B8;">*Syarat &amp; ketentuan berlaku</div>
+  </section>
+</div>
+
+<script>
+  var full = window.getLogoFallbackSvg ? window.getLogoFallbackSvg('full') : '';
+  document.getElementById('logoFull').src = full;
+  document.getElementById('logoFull2').src = full;
+  // Deterministic timeline: set every animation to time t (seconds).
+  window.renderAt = function(t) {
+    document.getAnimations().forEach(function(a) { a.pause(); a.currentTime = t * 1000; });
+  };
+  window.renderAt(0);
+</script>
+</body>
+</html>
