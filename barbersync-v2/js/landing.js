@@ -6,7 +6,7 @@
   var plans = [
     { name: 'Basic', for: 'Untuk barbershop yang baru mulai', price: 99000, lim: ['1 cabang', 'Sampai 3 staf'],
       feats: ['Kasir cepat, tunai dan QRIS', 'Struk cetak atau kirim lewat WhatsApp', 'Data pelanggan dan riwayat kunjungan', 'Gaji dan komisi barber terhitung otomatis', 'Shift dan laci kas per kasir', 'Laporan penjualan, komisi, dan gaji'] },
-    { name: 'Pro', top: true, for: 'Untuk barbershop yang ramai pelanggan', price: 199000, lim: ['2 cabang', 'Sampai 10 staf'], plus: 'Semua di Basic, ditambah:',
+    { name: 'Pro', top: true, for: 'Untuk barbershop yang ramai pelanggan', price: 179000, year: 1799000, lim: ['2 cabang', 'Sampai 10 staf'], plus: 'Semua di Basic, ditambah:',
       feats: ['Link booking online untuk pelanggan', 'Antrean walk-in dan jadwal kerja barber', 'Bon karyawan', 'Catatan pengeluaran toko', 'Poin pelanggan', 'Laporan gabungan dan per cabang'] },
     { name: 'Bisnis', for: 'Untuk jaringan barbershop', price: 349000, lim: ['Sampai 5 cabang', 'Sampai 25 staf'], plus: 'Semua di Pro, ditambah:',
       feats: ['Sampai 5 cabang dari satu akun', 'Sampai 25 staf untuk semua cabang', 'Hak akses per jabatan untuk manager dan kasir'] }
@@ -15,6 +15,8 @@
   var waNumber = '';
   var yearly = false;
 
+  // Harga tahunan normal: bila tidak ditulis, 10x harga bulanan.
+  function yearPrice(p) { return p.year || p.price * 10; }
   function rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); }
   function waLink(text) { return waNumber ? 'https://wa.me/' + waNumber + '?text=' + encodeURIComponent(text) : '#daftar'; }
 
@@ -30,14 +32,14 @@
     var grid = document.getElementById('plans');
     if (!grid) return;
     grid.innerHTML = plans.map(function (p) {
-      var normal = yearly ? p.price * 10 : p.price;
+      var normal = yearly ? yearPrice(p) : p.price;
       var msg = 'Halo, saya ingin coba gratis 14 hari BarberSync Pro, paket ' + p.name + ' (' + (yearly ? 'tahunan' : 'bulanan') + ').';
       return '<article class="plan' + (p.top ? ' top' : '') + '">' +
         (p.top ? '<span class="tag">Paling populer</span>' : '') +
         '<h3>' + p.name + '</h3><p class="for">' + p.for + '</p>' +
         '<div class="was">Normal <s>' + rp(normal) + '</s><span class="disc">&minus;50%</span></div>' +
         '<div><span class="price">' + rp(normal * D) + '</span> <span class="per">/ ' + (yearly ? 'tahun' : 'bulan') + '</span></div>' +
-        '<p class="eq">' + (yearly ? 'Setara ' + rp(p.price * 10 / 12 * D) + ' per bulan' : 'Harga khusus 10 toko pertama') + '</p>' +
+        '<p class="eq">' + (yearly ? 'Setara ' + rp(yearPrice(p) / 12 * D) + ' per bulan' : 'Harga khusus 10 toko pertama') + '</p>' +
         '<div class="limits">' + p.lim.map(function (l) { return '<span>' + l + '</span>'; }).join('') + '</div>' +
         '<ul>' + (p.plus ? '<li class="plus">' + p.plus + '</li>' : '') +
         p.feats.map(function (f) { return '<li>' + tick + '<span>' + f + '</span></li>'; }).join('') + '</ul>' +
