@@ -186,7 +186,8 @@ dijalankan utuh di sana. Latihan di produksi (langkah B) menjadi uji terakhir pa
 - Perbarui sidik jari produksi di `supabase/README.md`.
 - Hapus schema `cadangan_fase1` setelah beberapa hari berjalan normal (dengan persetujuan).
 - Belum dikerjakan, menunggu keputusan:
-  - cara membuat tenant baru beserta pengaturan awalnya (nama toko, hak akses);
+  - ~~cara membuat tenant baru beserta pengaturan awalnya~~: dikerjakan, lihat
+    `docs/pendaftaran-toko.md` (terpasang di staging);
   - alamat `/t/<slug>` untuk aplikasi staf;
   - foreign key untuk rujukan teks yang belum terkunci;
   - nomor invoice yang bisa bentrok bila dua kasir menyimpan di detik yang sama.

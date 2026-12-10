@@ -13,7 +13,8 @@ sebagai migrasi di `migrations/`, sesuai riwayat yang tersimpan di Supabase
    (lihat `docs/fase-1-persiapan.md`). Untuk setiap objek baru:
    - Fungsi baru di schema `public`: tambahkan `alter function ... owner to barbersync_app;`.
      Fungsi milik `postgres` melewati RLS dan bisa membocorkan data antar toko.
-     `tests/tenant_isolation_test.sql` gagal bila ada yang lupa.
+     `tests/tenant_isolation_test.sql` gagal bila ada yang lupa. Pengecualian: fungsi `platform_*`
+     (khusus pengelola platform) sengaja milik `postgres`, dan EXECUTE-nya hanya untuk `service_role`.
    - Tabel data toko baru: kolom `tenant_id text not null default coalesce(current_tenant_id(),
      default_tenant_id()) references tenants(id)`, `grant select, insert, update, delete ...
      to barbersync_app`, dan policy `tenant_isolation` seperti tabel lain.
@@ -57,6 +58,9 @@ Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 ## Edge Functions
 - `functions/admin-users/` — membuat/mengubah/menghapus akun login staf (dipanggil dari
   menu pengguna di aplikasi). Kunci rahasia dibaca dari environment Supabase, tidak ada di kode.
+  Batas toko ditegakkan di kode fungsi ini (fungsi memakai `service_role` yang melewati RLS).
+- `functions/platform-tenants/` — mendaftarkan, menampilkan, dan menonaktifkan toko (tenant).
+  Hanya untuk akun yang terdaftar di tabel `platform_admins` (diisi manual lewat SQL Editor).
 
 ## Lingkungan staging
 | | Produksi | Staging |
