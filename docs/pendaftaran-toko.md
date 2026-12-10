@@ -13,7 +13,10 @@ dan akun khusus pengelola milik pemilik.**
   - hak akses tiap peran, sama seperti bawaan toko Anda;
   - satu cabang "Cabang Utama".
 - Setelah login, Owner baru menambah layanan, produk, barber, dan stafnya sendiri.
-- Link booking toko baru: `/booking?toko=<alamat-toko>`.
+- Link booking toko baru: `/t/<alamat-toko>`, misalnya `https://barbersync-pro.pages.dev/t/barber-jaya`.
+  Link ini diteruskan ke `/booking?toko=<alamat-toko>`, dan link panjang itu tetap berlaku.
+- Tombol **Link Pelanggan** di halaman Booking menyalin link pendek milik toko yang sedang masuk.
+  Sebelumnya tombol ini selalu menyalin link toko utama.
 - Toko bisa dinonaktifkan, misalnya bila langganan berhenti. Seluruh stafnya langsung tidak bisa
   membuka aplikasi, dan datanya tetap tersimpan. Toko bisa diaktifkan lagi kapan saja. Toko utama
   tidak bisa dinonaktifkan.
