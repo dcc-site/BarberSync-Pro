@@ -36,15 +36,15 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210162300`, 56 migrasi). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210163919`, 57 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 109 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 111 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
 column      263  ca40aaaa7b8be31a4edbf8200a66658a
 constraint   95  976958de7102dec9848afb655e0d4e9b
-func_grant  110  07bb5630b776641b03fa9a16eeb391aa
-function    110  49970a3817474a21a394b420e43ca208   (verify.sh: 65dedc7b2dcd24152efc6567c17f440f)
+func_grant  112  d8fc7aad4036ff042a909100cc06d790
+function    112  498aa0a01377a83f878533409566ed19   (verify.sh: 86c24b014fa2d162ca1e6ea4c748cd92)
 index        53  a50a6192b3e6f76a5c82b833ca0a88ce
 policy       26  5efc331cc57c9cc9de9b28dafeccb180
 rls          27  d894d892b906ab3731945fbfff3f9aef
@@ -92,6 +92,18 @@ mati. Dipasang di produksi 11 Desember 2026.
 
 Halaman Syarat & Ketentuan (`barbersync-v2/syarat.html`) dan Kebijakan Privasi
 (`barbersync-v2/privasi.html`), ditautkan dari halaman masuk dan halaman booking.
+
+Pengumuman platform (migrasi `20261210163919`): pengelola platform menulis pengumuman di Kelola
+Toko (edge function `platform-tenants`, aksi `set_announcement` -> `platform_set_announcement`,
+hanya service_role). `public_announcement()` (anon & authenticated) memberikan pengumuman yang masih
+berlaku; aplikasi menampilkannya sebagai pita di semua toko dan di halaman masuk. Disimpan di
+`platform_settings` (`announcement_text`, `announcement_level`, `announcement_until`).
+Dipasang di produksi 11 Desember 2026.
+
+Pemberitahuan versi baru: `barbersync-v2/version.json` berisi versi aplikasi dan catatan singkat.
+Aplikasi yang terbuka memeriksanya setiap 5 menit dan saat layar dibuka kembali, lalu menawarkan
+"Muat Ulang" bila versinya berubah. Setiap rilis: naikkan `CACHE` di `sw.js` dan `version` di
+`version.json` (nilainya sama), dan tulis catatannya di `note`.
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
