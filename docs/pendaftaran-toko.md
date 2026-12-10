@@ -122,3 +122,4 @@ pengelola tetap ditolak. Tampilan HP rapi. Semua akun dan data uji sudah dihapus
 
 4. Akun khusus pengelola: dibuat pemilik di Supabase Dashboard, lalu didaftarkan ke
    `platform_admins` (1 pengelola, tanpa profil toko).
+5. Pemilik mencoba masuk dengan akun khusus di produksi: berhasil, dinyatakan aman.
