@@ -1,7 +1,7 @@
 # Rencana Pemasangan Fase 1 ke Produksi
 
-Status: **Fase 1 terpasang di produksi (10 Desember 2026).** Langkah A–E selesai; langkah F
-(uji bersama oleh pemilik) berjalan.
+Status: **Fase 1 terpasang di produksi (10 Desember 2026).** Langkah A–F selesai; pemilik
+sudah mencoba aplikasi setelah pemasangan dan menyatakan aman.
 
 ## Hasil pemasangan (10 Desember 2026)
 
@@ -12,6 +12,7 @@ Status: **Fase 1 terpasang di produksi (10 Desember 2026).** Langkah A–E seles
 | C | Pasang: `FASE1_TERPASANG`, dengan pemeriksaan yang sama. Tenant `TNT-UTAMA` ("BarberSync-pro", slug `utama`), 22 kolom `tenant_id`, 22 policy, dan cadangan `cadangan_fase1` tersimpan. Jumlah transaksi (129) dan pelanggan (51) tetap. |
 | D | `admin-users` versi 2 terpasang (`verify_jwt` aktif). Tanpa login ditolak 401. Versi 1 sebelumnya sama dengan kode di commit `add0e9c`. |
 | E | PR #43 digabung ke `main`. Cloudflare memperbarui situs sekitar 20 detik kemudian. Uji browser di produksi: link lama dan `?toko=utama` menampilkan form (5 layanan); `?toko=tidak-ada` dan slug rusak menampilkan pesan yang benar; tanpa error. Booking lewat HTTP: tanpa slug sama persis dengan `utama`; slug tidak dikenal kosong. |
+| F | Pemilik login dan memeriksa aplikasi setelah pemasangan: aman, tidak ada masalah.
 | | Peringatan keamanan Supabase: peringatan "RLS tanpa policy" hilang. Yang tersisa adalah peringatan fungsi yang memang dipanggil aplikasi (sesuai rancangan, ditambah `public_tenant_info`) dan perlindungan password bocor (sudah ada sebelumnya). |
 
 Sidik struktur produksi sesudah Fase 1 sama dengan database dari semua migrasi di repo, kecuali
