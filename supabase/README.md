@@ -36,16 +36,15 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210093018`, 54 migrasi; migrasi
-terakhir hanya mengubah data paket, jadi sidik jari strukturnya tetap). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210154218`, 55 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 108 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 109 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
 column      263  ca40aaaa7b8be31a4edbf8200a66658a
 constraint   95  976958de7102dec9848afb655e0d4e9b
-func_grant  109  a7bfbc7c400a240968af5cd11d67c1ba
-function    109  267f735f4151d948abb686c2b7272087   (verify.sh: d7a0266788f6d9ee627e892ff251c5a9)
+func_grant  110  07bb5630b776641b03fa9a16eeb391aa
+function    110  36ac6f90866b3ebfba59dac32ce96ad4   (verify.sh: d4cf64059841c5f2398c576a82dc46a0)
 index        53  a50a6192b3e6f76a5c82b833ca0a88ce
 policy       26  5efc331cc57c9cc9de9b28dafeccb180
 rls          27  d894d892b906ab3731945fbfff3f9aef
@@ -75,6 +74,15 @@ Paket diatur pengelola platform lewat Kelola Toko (aksi `set_plan`). Nomor Whats
 upgrade disimpan di tabel `platform_settings` (kunci `contact_wa`), diisi lewat SQL Editor.
 Dipasang di produksi 10 Desember 2026; toko utama memakai paket Internal (semua fitur, tanpa batas).
 Batas cabang (migrasi `20261210093018`): Basic 1, Pro 2, Bisnis 5; di atasnya lewat tambahan cabang.
+
+Toko satu cabang (migrasi `20261210154218`): staf yang belum ditugaskan ke cabang otomatis bekerja
+di cabang satu-satunya (`single_active_branch()`, dipakai `my_work_branch()` dan `barber_branch_on()`).
+Toko dengan beberapa cabang aktif tetap wajib menugaskan staf. Ditemukan saat uji coba alur toko baru
+di produksi 10 Desember 2026 (daftar toko, tambah staf, shift, transaksi, booking online, atur paket;
+semua data uji sudah dihapus), dipasang di produksi hari yang sama.
+
+Aturan password (edge function `admin-users` dan `platform-tenants`, juga di aplikasi): password baru
+minimal 8 karakter dan berisi huruf dan angka. Password akun yang sudah ada tidak diubah.
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
