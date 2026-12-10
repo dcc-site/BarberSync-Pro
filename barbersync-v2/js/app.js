@@ -163,6 +163,13 @@
             // Owner yang ikut melayani: akun login & role Owner tidak diubah
             return rpc('save_barber', { payload: Object.assign({}, p, { user_id: uid, staff_role: 'barber', email: '', password: '' }) });
           }
+          // Batas staf paket dicek di sini juga, sebelum akun login dibuat: bila hanya database yang
+          // menolak, akun login staf baru sudah telanjur terbuat tanpa data staf.
+          var plan = typeof APP_STATE !== 'undefined' && APP_STATE.data && APP_STATE.data.plan;
+          if (!p.id && plan && plan.max_staff != null &&
+              (APP_STATE.data.barbers || []).filter(function(b) { return !b.archived_at; }).length >= Number(plan.max_staff)) {
+            throw new Error('Paket toko Anda hanya mencakup ' + plan.max_staff + ' staf. Arsipkan staf yang sudah tidak bekerja, atau upgrade paket / tambah staf.');
+          }
           if (!p.id && !email) throw new Error('Email Staff wajib diisi untuk login aplikasi.');
           if (!p.id && pass.length < MIN_PASS) throw new Error('Password login wajib diisi minimal ' + MIN_PASS + ' karakter.');
           if (pass && pass.length < MIN_PASS) throw new Error('Password login minimal ' + MIN_PASS + ' karakter.');
