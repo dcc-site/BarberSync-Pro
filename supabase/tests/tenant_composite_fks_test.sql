@@ -69,10 +69,15 @@ begin
     raise exception 'TES GAGAL 5: hapus cabang mengubah tenant_id atau tidak mengosongkan branch_id';
   end if;
 
-  -- 6. hapus barber: bonnya ikut terhapus (cascade tetap berlaku)
-  delete from barbers where id = 'FB-B';
-  if exists (select 1 from employee_advances where id = 'ADV-FB') then
-    raise exception 'TES GAGAL 6: bon tidak ikut terhapus bersama barber';
+  -- 6. hapus barber yang punya bon: ditolak, bon tetap ada (sejak migrasi
+  --    20261210140000 riwayat tidak lagi ikut terhapus; aplikasi mengarsipkan barber)
+  begin
+    delete from barbers where id = 'FB-B';
+    raise exception 'TES GAGAL 6: barber yang punya bon terhapus langsung';
+  exception when foreign_key_violation then null;
+  end;
+  if not exists (select 1 from employee_advances where id = 'ADV-FB' and tenant_id = 'TNT-FB') then
+    raise exception 'TES GAGAL 6: bon hilang atau berpindah tenant';
   end if;
 
   raise notice 'Tes rujukan dalam satu tenant: SEMUA LULUS';

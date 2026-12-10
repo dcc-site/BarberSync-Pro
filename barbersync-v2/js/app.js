@@ -452,15 +452,30 @@
       document.getElementById('appSidebar').classList.toggle('expanded-tablet');
     }
 
+    // Staf/pelanggan yang diarsipkan tidak ada di daftar aktif (APP_STATE.data.barbers/customers),
+    // tetapi namanya tetap perlu tampil di riwayat, struk, dan laporan.
+    function findBarberAny(id) {
+      if (!id) return null;
+      var d = APP_STATE.data || {};
+      var match = function(x) { return x.id === id; };
+      return (d.barbers || []).find(match) || (d.archivedBarbers || []).find(match) || null;
+    }
+    function findCustomerAny(id) {
+      if (!id) return null;
+      var d = APP_STATE.data || {};
+      var match = function(x) { return x.id === id; };
+      return (d.customers || []).find(match) || (d.archivedCustomers || []).find(match) || null;
+    }
+
     function getCustomerName(id) {
       if (!id) return 'Pelanggan Umum (Walk-in)';
-      var c = APP_STATE.data.customers.find(function(x) { return x.id === id; });
+      var c = findCustomerAny(id);
       return c ? c.name : 'Pelanggan Umum';
     }
 
     function getBarberName(id) {
       if (!id) return '-';
-      var b = APP_STATE.data.barbers.find(function(x) { return x.id === id; });
+      var b = findBarberAny(id);
       return b ? b.name : '-';
     }
 
@@ -2396,7 +2411,7 @@
     }
     // cabang tempat barber bertugas pada tanggal (YYYY-MM-DD) menurut jadwal mingguan
     function barberBranchOn(barberId, dateStr) {
-      var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === barberId; });
+      var b = findBarberAny(barberId);
       var wd = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z').getUTCDay();
       var s = (APP_STATE.data.barberSchedules || []).find(function(x) { return x.barber_id === barberId && Number(x.weekday) === wd; });
       return (s && s.branch_id) || (b && b.branch_id) || '';
@@ -3806,7 +3821,7 @@
     }
 
     function showReceiptModal(trx, items) {
-      var cust = APP_STATE.data.customers.find(function(c) { return c.id === trx.customer_id; });
+      var cust = findCustomerAny(trx.customer_id);
       var custPhone = cust ? waPhone(cust.phone) : '';
       var waUrl = 'https://wa.me/' + custPhone + '?text=' + encodeURIComponent(receiptWaText(trx, items));
       APP_STATE.lastReceipt = { trx: trx, items: items };
@@ -3933,7 +3948,7 @@
       var multiBranch = getActiveBranches().length > 1;
 
       var itemHtml = function(b) {
-        var cust = APP_STATE.data.customers.find(function(c) { return c.id === b.customer_id; });
+        var cust = findCustomerAny(b.customer_id);
         var waMsg = 'Halo ' + (cust ? cust.name : 'Kak') + ', konfirmasi jadwal booking di *' +
           (APP_STATE.data.settings.shop_name || 'BarberSync Pro') + '*:\n' +
           'Tanggal: ' + b.appointment_date + ' pukul ' + b.appointment_time + '\n' +
@@ -4487,7 +4502,11 @@
     }
 
     function confirmDeleteCustomer(id) {
-      Swal.fire({ title: 'Hapus Pelanggan?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+      Swal.fire({
+        title: 'Hapus Pelanggan?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F',
+        confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal',
+        text: 'Jika pelanggan ini sudah punya riwayat transaksi atau booking, datanya diarsipkan: tidak muncul lagi di daftar, tetapi riwayatnya tetap utuh.'
+      }).then(function(res) {
         if (res.isConfirmed) {
           showLoading('Menghapus...');
           google.script.run
@@ -4670,7 +4689,11 @@
     }
 
     function confirmDeleteBarber(id) {
-      Swal.fire({ title: 'Hapus Data Staff?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
+      Swal.fire({
+        title: 'Hapus Data Staff?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F',
+        confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal',
+        text: 'Jika staf ini sudah punya riwayat (transaksi, shift, bon, atau booking), datanya diarsipkan: tidak muncul lagi di daftar, tetapi riwayat dan laporannya tetap utuh.'
+      }).then(function(res) {
         if (res.isConfirmed) {
           showLoading('Menghapus...');
           google.script.run
@@ -5196,7 +5219,7 @@
 
       var payoutBranch = function(p) {
         if (p.branch_id) return p.branch_id;
-        var bb = (APP_STATE.data.barbers || []).find(function(x) { return x.id === p.barber_id; });
+        var bb = findBarberAny(p.barber_id);
         return (bb && bb.branch_id) || '';
       };
       var multiBranch = getActiveBranches().length > 1;
@@ -5571,7 +5594,7 @@
       var f = homeBranchFilter();
       var all = (APP_STATE.advances || []).filter(function(a) {
         if (!f) return true;
-        var b = (APP_STATE.data.barbers || []).find(function(x) { return x.id === a.barber_id; });
+        var b = findBarberAny(a.barber_id);
         return (a.branch_id || (b && b.branch_id) || '') === f || !(a.branch_id || (b && b.branch_id));
       });
       var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
@@ -6003,7 +6026,9 @@
         return '<tr><td><strong>' + escapeHtml(r.name) + '</strong></td><td>' + r.count + '</td><td>' + formatRupiah(r.omzet) + '</td><td>' + formatRupiah(r.cash) + '</td><td>' + formatRupiah(r.qris) + '</td><td>' + formatRupiah(r.comm) + '</td><td>' + formatRupiah(r.exp) + '</td><td><strong>' + formatRupiah(r.net) + '</strong></td></tr>';
       }).join('');
 
-      var barberStats = APP_STATE.data.barbers.filter(function(b) {
+      var barberStats = APP_STATE.data.barbers.concat((APP_STATE.data.archivedBarbers || []).filter(function(b) {
+        return items.some(function(i) { return i.barber_id === b.id; });
+      })).filter(function(b) {
         return !__bf || b.branch_id === __bf || items.some(function(i) { return i.barber_id === b.id; });
       }).map(function(b) {
         var bItems = items.filter(function(i) { return i.item_type === 'service' && i.barber_id === b.id; });
