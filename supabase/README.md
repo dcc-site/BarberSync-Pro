@@ -36,7 +36,8 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210090450`, 53 migrasi). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210093018`, 54 migrasi; migrasi
+terakhir hanya mengubah data paket, jadi sidik jari strukturnya tetap). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 108 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
@@ -73,6 +74,7 @@ semua penyimpanan, `app_assert_view` untuk laporan). Toko baru mendapat masa cob
 Paket diatur pengelola platform lewat Kelola Toko (aksi `set_plan`). Nomor WhatsApp untuk tombol
 upgrade disimpan di tabel `platform_settings` (kunci `contact_wa`), diisi lewat SQL Editor.
 Dipasang di produksi 10 Desember 2026; toko utama memakai paket Internal (semua fitur, tanpa batas).
+Batas cabang (migrasi `20261210093018`): Basic 1, Pro 2, Bisnis 5; di atasnya lewat tambahan cabang.
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
