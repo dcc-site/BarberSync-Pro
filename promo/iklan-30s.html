@@ -306,6 +306,16 @@
     counter('payTotal', 6500000, 17.0, 0.8, t);
     counter('profit', 89400000, 23.4, 1.2, t);
   };
+  // Versi narasi Voicemaker: pergantian adegan digeser mengikuti kalimat narasi.
+  // Pasangan [waktu video baru, waktu timeline asli] (detik).
+  var NARASI_MAP = [[0,0],[3.6,3],[7.45,6],[11.7,10.5],[16.0,15],[20.4,19.5],[22.95,23],[25.85,26.5],[30,30]];
+  window.renderNarasi = function(t) {
+    for (var i = 1; i < NARASI_MAP.length; i++) {
+      var a = NARASI_MAP[i-1], b = NARASI_MAP[i];
+      if (t <= b[0]) { return window.renderAt(a[1] + (t - a[0]) * (b[1] - a[1]) / (b[0] - a[0])); }
+    }
+    window.renderAt(t);
+  };
   window.renderAt(0);
 </script>
 </body>
