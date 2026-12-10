@@ -4501,6 +4501,19 @@
         .saveCustomer(APP_STATE.authToken, payload);
     }
 
+    // Hasil hapus staf/pelanggan: bila diarsipkan, tampilkan penjelasannya sampai ditutup
+    // (toast biasa langsung tertimpa toast "Data berhasil disinkronkan").
+    function showDeleteResult(r) {
+      if (r && r.archived) {
+        hideLoading();
+        Swal.fire({ icon: 'info', title: 'Diarsipkan', text: r.message, confirmButtonText: 'Mengerti' })
+          .then(function() { refreshAllData(false); });
+        return;
+      }
+      showToast('success', r.message);
+      refreshAllData(false);
+    }
+
     function confirmDeleteCustomer(id) {
       Swal.fire({
         title: 'Hapus Pelanggan?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F',
@@ -4510,7 +4523,7 @@
         if (res.isConfirmed) {
           showLoading('Menghapus...');
           google.script.run
-            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withSuccessHandler(showDeleteResult)
             .withFailureHandler(handleServerError)
             .deleteCustomer(APP_STATE.authToken, id);
         }
@@ -4697,7 +4710,7 @@
         if (res.isConfirmed) {
           showLoading('Menghapus...');
           google.script.run
-            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+            .withSuccessHandler(showDeleteResult)
             .withFailureHandler(handleServerError)
             .deleteBarber(APP_STATE.authToken, id);
         }
