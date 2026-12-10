@@ -1,7 +1,7 @@
 # Pendaftaran Toko Baru (Tenant)
 
-Status: **terpasang dan lulus uji di staging (10 Desember 2026); belum di produksi.** Tampilan
-di aplikasi belum dibuat.
+Status: **terpasang dan lulus uji di staging (10 Desember 2026), termasuk halaman Kelola Toko;
+belum di produksi.**
 
 ## Ringkasan untuk pemilik
 
@@ -51,8 +51,32 @@ select id, 'pemilik BarberSync' from auth.users where email = '<email akun Anda>
 
 Semua akun dan data uji sudah dihapus. Staging kembali seperti semula.
 
+## Halaman Kelola Toko
+
+Menu **Platform > Kelola Toko** muncul hanya untuk akun yang terdaftar di `platform_admins`.
+Aplikasi menanyakannya lewat aksi `whoami` di edge function `platform-tenants`; Owner toko lain
+tidak melihat menu ini, dan membuka halamannya secara paksa pun ditolak.
+
+Isi halaman:
+
+- daftar semua toko: nama, alamat booking (bisa diklik), Owner, jumlah cabang, staf, transaksi
+  30 hari, dan status;
+- tombol **Daftarkan Toko Baru**: alamat booking terisi otomatis dari nama toko. Setelah berhasil,
+  muncul info login dan link booking untuk dikirim ke Owner baru;
+- tombol **Nonaktifkan / Aktifkan** dengan konfirmasi. Toko utama tidak punya tombol ini.
+
+Uji di preview staging (Playwright, akun sementara):
+
+1. Owner biasa tidak melihat menu Kelola Toko dan tidak bisa membukanya.
+2. Pengelola platform melihat menu dan daftar toko.
+3. Mendaftarkan toko lewat formulir berhasil, dan info login tampil.
+4. Alamat toko yang sudah dipakai ditolak dengan pesan yang jelas.
+5. Setelah dinonaktifkan, Owner toko itu tidak bisa masuk. Setelah diaktifkan lagi, ia bisa masuk
+   dan hanya melihat tokonya sendiri, tanpa menu Kelola Toko.
+6. Tampilan HP rapi (tabel berubah menjadi kartu). Tidak ada error di konsol.
+
+Semua akun dan data uji sudah dihapus lagi.
+
 ## Belum dikerjakan
 
-- Halaman "Kelola Toko" di aplikasi untuk pengelola platform, agar tidak perlu memanggil fungsi
-  server secara manual.
 - Pemasangan ke produksi, termasuk mendaftarkan akun Anda sebagai pengelola platform.
