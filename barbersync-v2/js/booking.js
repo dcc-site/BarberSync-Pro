@@ -3,7 +3,8 @@
   var CFG = window.BARBERSYNC_CONFIG || {};
   var URL_BASE = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   var KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
-  // Toko tujuan dari link /booking?toko=<slug>. Tanpa ?toko= -> toko utama (link lama).
+  // Toko tujuan dari link /booking?toko=<slug> (link pendek /t/<slug> diteruskan ke sini oleh
+  // _redirects). Tanpa ?toko= -> toko utama (link lama).
   // null = format slug tidak valid.
   var TOKO = (function () {
     var v = '';

@@ -127,6 +127,7 @@
 
         getAllAppData: function() { return rpc('get_all_app_data'); },
         getLiveUpdates: function() { return rpc('get_live_updates'); },
+        getMyTenantInfo: function() { return rpc('public_tenant_info'); },
 
         createTransaction: function(t, payload) { return rpc('create_transaction', { payload: payload }); },
         voidTransaction: function(t, id, reason) { return rpc('void_transaction', { p_id: id, p_reason: reason || null }); },
@@ -585,6 +586,7 @@
       APP_STATE.authToken = null;
       APP_STATE.isPlatformAdmin = false;
       APP_STATE.platformTenants = null;
+      APP_STATE.tenantSlug = null;
       document.body.classList.remove('platform-mode');
       try {
         window.localStorage.removeItem('barbersync_token');
@@ -611,6 +613,7 @@
           document.getElementById('headerDateBadge').textContent = data.serverDate;
           liveMarkSeen(data.appointments);
           if (isInitial) {
+            loadMyTenantSlug();
             startLiveUpdates();
             navigateTo('dashboard');
           } else {
@@ -1684,9 +1687,11 @@
     /* =========================================================================
        KELOLA TOKO (khusus pengelola platform BarberSync)
        ========================================================================= */
-    function platformBookingLink(slug) {
-      return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'booking.html?toko=' + encodeURIComponent(slug);
+    // Link booking pendek per toko (diteruskan oleh _redirects ke /booking?toko=<slug>).
+    function bookingLinkFor(slug) {
+      return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 't/' + encodeURIComponent(slug);
     }
+    function platformBookingLink(slug) { return bookingLinkFor(slug); }
 
     function renderPlatformPage() {
       var list = APP_STATE.platformTenants;
@@ -4009,14 +4014,32 @@
     }
     var BOOKING_STATUS_LABEL = { pending: 'Menunggu Konfirmasi', confirmed: 'Terkonfirmasi', waiting: 'Masuk Antrean', in_progress: 'Dilayani', done: 'Selesai', cancelled: 'Dibatalkan', skipped: 'Dilewati' };
 
+    // Alamat toko (slug) milik pengguna yang sedang masuk, untuk link booking pelanggan.
+    function loadMyTenantSlug(cb) {
+      if (APP_STATE.tenantSlug) { if (cb) cb(APP_STATE.tenantSlug); return; }
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.found && res.slug) APP_STATE.tenantSlug = res.slug;
+          if (cb) cb(APP_STATE.tenantSlug || null);
+        })
+        .withFailureHandler(function() { if (cb) cb(null); })
+        .getMyTenantInfo();
+    }
+
     function copyBookingLink() {
-      var link = location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'booking.html';
-      var done = function() { showToast('success', 'Link booking disalin: ' + link); };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(link).then(done, function() { window.prompt('Salin link booking pelanggan:', link); });
-      } else {
-        window.prompt('Salin link booking pelanggan:', link);
-      }
+      var share = function(link) {
+        var done = function() { showToast('success', 'Link booking disalin: ' + link); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(done, function() { window.prompt('Salin link booking pelanggan:', link); });
+        } else {
+          window.prompt('Salin link booking pelanggan:', link);
+        }
+      };
+      if (APP_STATE.tenantSlug) { share(bookingLinkFor(APP_STATE.tenantSlug)); return; }
+      loadMyTenantSlug(function(slug) {
+        if (slug) share(bookingLinkFor(slug));
+        else showToast('error', 'Gagal mengambil alamat toko. Periksa koneksi lalu coba lagi.');
+      });
     }
 
     function openBookingModal() {

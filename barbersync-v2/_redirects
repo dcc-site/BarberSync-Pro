@@ -1,0 +1,4 @@
+# Link booking pendek per toko: /t/<alamat-toko> -> halaman booking toko itu.
+# 302 (bukan 301) agar browser tidak menyimpan pengalihan selamanya.
+/t/:slug/  /booking?toko=:slug  302
+/t/:slug   /booking?toko=:slug  302

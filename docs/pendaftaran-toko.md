@@ -1,7 +1,7 @@
 # Pendaftaran Toko Baru (Tenant)
 
-Status: **terpasang dan lulus uji di staging (10 Desember 2026), termasuk halaman Kelola Toko;
-belum di produksi.**
+Status: **terpasang di staging dan di produksi (10 Desember 2026), termasuk halaman Kelola Toko
+dan akun khusus pengelola milik pemilik.**
 
 ## Ringkasan untuk pemilik
 
@@ -13,7 +13,10 @@ belum di produksi.**
   - hak akses tiap peran, sama seperti bawaan toko Anda;
   - satu cabang "Cabang Utama".
 - Setelah login, Owner baru menambah layanan, produk, barber, dan stafnya sendiri.
-- Link booking toko baru: `/booking?toko=<alamat-toko>`.
+- Link booking toko baru: `/t/<alamat-toko>`, misalnya `https://barbersync-pro.pages.dev/t/barber-jaya`.
+  Link ini diteruskan ke `/booking?toko=<alamat-toko>`, dan link panjang itu tetap berlaku.
+- Tombol **Link Pelanggan** di halaman Booking menyalin link pendek milik toko yang sedang masuk.
+  Sebelumnya tombol ini selalu menyalin link toko utama.
 - Toko bisa dinonaktifkan, misalnya bila langganan berhenti. Seluruh stafnya langsung tidak bisa
   membuka aplikasi, dan datanya tetap tersimpan. Toko bisa diaktifkan lagi kapan saja. Toko utama
   tidak bisa dinonaktifkan.
@@ -107,6 +110,19 @@ data toko kosong, membuka Kasir ditolak, pendaftaran toko berhasil, sesi bertaha
 dimuat ulang, dan keluar berjalan normal. Owner biasa tidak berubah. Akun tanpa toko yang bukan
 pengelola tetap ditolak. Tampilan HP rapi. Semua akun dan data uji sudah dihapus.
 
-## Belum dikerjakan
+## Pemasangan di produksi (10 Desember 2026)
 
-- Pemasangan ke produksi, termasuk membuat akun khusus pengelola platform.
+1. Migrasi `20261210013700_tenant_onboarding` dijalankan dalam satu transaksi dengan pemeriksaan
+   md5 (`ec23f089…`), lalu dicatat dengan versi yang sama dengan repo (total 50 migrasi).
+   - Fungsi `platform_*` dimiliki postgres dan hanya bisa dipanggil service_role.
+   - `platform_admins` tertutup untuk pengguna aplikasi.
+   - Data tidak berubah: 129 transaksi, 51 pelanggan, 4 profil.
+2. Edge function `platform-tenants` versi 1. Kodenya sama persis dengan staging (ezbr `f5bd3058…`).
+   Tanpa login ditolak 401, dan RPC `platform_list_tenants` langsung dari internet ditolak.
+3. Tampilan aplikasi lewat PR #44 (merge `7e017df`), live di Cloudflare sekitar 20 detik kemudian.
+   - Halaman login, link booking lama, dan `?toko=utama` normal.
+   - Tidak ada error JavaScript.
+
+4. Akun khusus pengelola: dibuat pemilik di Supabase Dashboard, lalu didaftarkan ke
+   `platform_admins` (1 pengelola, tanpa profil toko).
+5. Pemilik mencoba masuk dengan akun khusus di produksi: berhasil, dinyatakan aman.
