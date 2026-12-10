@@ -3,11 +3,21 @@
        Isi 2 nilai di bawah dari Supabase > Project Settings > API.
        (anon key aman ditaruh di sini; JANGAN pernah memakai service_role key)
        ========================================================================= */
+    // Aturan password akun baru / password baru: minimal 8 karakter, berisi huruf dan angka.
+    // Ditegakkan juga di edge function admin-users dan platform-tenants.
+    var PASS_RULE_TEXT = 'Minimal 8 karakter, berisi huruf dan angka';
+    function passwordProblem(pass, who) {
+      pass = String(pass || '');
+      who = who || 'Password';
+      if (pass.length < 8) return who + ' minimal 8 karakter.';
+      if (!/[A-Za-z]/.test(pass) || !/[0-9]/.test(pass)) return who + ' harus berisi huruf dan angka.';
+      return '';
+    }
+
     (function initSupabaseAdapter() {
       var CFG = window.BARBERSYNC_CONFIG || {};
       var SUPABASE_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
       var SUPABASE_ANON_KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
-      var MIN_PASS = 6;
 
       var sb = null;
       function client() {
@@ -171,10 +181,10 @@
             throw new Error('Paket toko Anda hanya mencakup ' + plan.max_staff + ' staf. Arsipkan staf yang sudah tidak bekerja, atau upgrade paket / tambah staf.');
           }
           if (!p.id && !email) throw new Error('Email Staff wajib diisi untuk login aplikasi.');
-          if (!p.id && pass.length < MIN_PASS) throw new Error('Password login wajib diisi minimal ' + MIN_PASS + ' karakter.');
-          if (pass && pass.length < MIN_PASS) throw new Error('Password login minimal ' + MIN_PASS + ' karakter.');
+          if (!p.id && !pass) throw new Error('Password login wajib diisi.');
+          if (pass && passwordProblem(pass, 'Password login')) throw new Error(passwordProblem(pass, 'Password login'));
           if (uid || email) {
-            if (!uid && pass.length < MIN_PASS) throw new Error('Password login wajib diisi minimal ' + MIN_PASS + ' karakter.');
+            if (!uid && !pass) throw new Error('Password login wajib diisi.');
             var res = await adminUsers({
               action: 'upsert_user',
               id: uid || undefined,
@@ -230,8 +240,8 @@
           p = p || {};
           var pass = String(p.password || '').trim();
           if (!p.name || !p.email || !p.role) throw new Error('Nama, Email, dan Role pengguna wajib diisi.');
-          if (!p.id && pass.length < MIN_PASS) throw new Error('Password untuk akun baru wajib diisi minimal ' + MIN_PASS + ' karakter.');
-          if (pass && pass.length < MIN_PASS) throw new Error('Password minimal ' + MIN_PASS + ' karakter.');
+          if (!p.id && !pass) throw new Error('Password untuk akun baru wajib diisi.');
+          if (pass && passwordProblem(pass)) throw new Error(passwordProblem(pass));
           return adminUsers({
             action: 'upsert_user',
             id: p.id || undefined,
@@ -1978,7 +1988,7 @@
           '<div style="font-weight:700;font-size:0.85rem;margin:14px 0 8px;">Akun Owner toko</div>' +
           field('ptOwnerName', 'Nama Owner', 'text', '', 'required maxlength="80"') +
           field('ptOwnerEmail', 'Email Owner', 'email', 'Dipakai Owner untuk masuk aplikasi.', 'required autocomplete="off"') +
-          field('ptOwnerPass', 'Password Awal Owner', 'text', 'Minimal 8 karakter. Sampaikan ke Owner dan minta ia menggantinya.', 'required minlength="8" autocomplete="new-password"') +
+          field('ptOwnerPass', 'Password Awal Owner', 'text', PASS_RULE_TEXT + '. Sampaikan ke Owner dan minta ia menggantinya.', 'required minlength="8" autocomplete="new-password"') +
           '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
             '<button type="submit" class="btn btn-primary">Daftarkan Toko</button>' +
@@ -2016,7 +2026,8 @@
         owner_email: v('ptOwnerEmail').toLowerCase(),
         owner_password: v('ptOwnerPass')
       };
-      if (payload.owner_password.length < 8) { showToast('warning', 'Password Owner minimal 8 karakter.'); return; }
+      var passErr = passwordProblem(payload.owner_password, 'Password Owner');
+      if (passErr) { showToast('warning', passErr); return; }
 
       showLoading('Mendaftarkan toko baru...');
       google.script.run
@@ -3735,7 +3746,9 @@
 
       var trxBranch = getMyBranchId();
       if (!trxBranch && APP_STATE.currentUser.role !== 'owner') {
-        if (getActiveBranches().length) {
+        // toko satu cabang: staf tanpa cabang tugas bekerja di cabang itu (sama dengan my_work_branch())
+        if (getActiveBranches().length === 1) trxBranch = getActiveBranches()[0].id;
+        else if (getActiveBranches().length) {
           showToast('warning', 'Akun Anda belum ditugaskan ke cabang. Hubungi Owner.');
           return;
         }
@@ -4792,7 +4805,7 @@
             '</div>' +
             '<div class="form-group"><label class="form-label">Email Staff (Login Aplikasi)</label><input type="email" id="brbEmail" class="form-control" value="' + escapeHtml(linkedUser ? linkedUser.email : '') + '" placeholder="staff@barbersync.id" ' + (!b ? 'required' : '') + '></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label">' + (b ? 'Password Baru (Opsional)' : 'Password Login') + '</label><input type="password" id="brbPass" class="form-control" placeholder="' + (b ? 'Kosongkan jika tetap' : 'Min. 6 karakter') + '" ' + (!b ? 'required' : '') + '></div>') +
+          '<div class="form-group"><label class="form-label">' + (b ? 'Password Baru (Opsional)' : 'Password Login') + '</label><input type="password" id="brbPass" class="form-control" placeholder="' + (b ? 'Kosongkan jika tetap' : PASS_RULE_TEXT) + '" ' + (!b ? 'required' : '') + '></div>') +
           (APP_STATE.currentUser.role === 'owner'
             ? '<div class="form-group"><label class="form-label">Cabang Utama</label><select id="brbBranch" class="form-control">' + branchOptionsHtml(b ? (b.branch_id || '') : '', true, 'Semua cabang (tidak dibatasi)') + '</select>' +
               '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' + (isOwnerRow ? 'Cabang tempat Owner biasa melayani pelanggan. Akses Owner tetap mencakup semua cabang.' : 'Dipakai untuk gaji & bon, dan sebagai cabang awal di Jadwal Kerja. Cabang tugas tiap hari (shift, Kasir, booking) mengikuti Jadwal Kerja. Hanya Owner yang dapat mengubahnya.') + '</div></div>'
@@ -6718,7 +6731,7 @@
         '<form onsubmit="submitUserForm(event, \'' + (u ? u.id : '') + '\')">' +
           '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
           '<div class="form-group"><label class="form-label">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
-          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" ' + (!u ? 'required' : '') + '></div>' +
+          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" placeholder="' + (u ? 'Kosongkan jika tetap' : PASS_RULE_TEXT) + '" ' + (!u ? 'required' : '') + '></div>' +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Role Akses</label>' +
               '<select id="usrRole" class="form-control">' +
@@ -6828,7 +6841,7 @@
         '<form onsubmit="submitUserForm(event, \'' + (u ? u.id : '') + '\')">' +
           '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
           '<div class="form-group"><label class="form-label">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
-          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" ' + (!u ? 'required' : '') + '></div>' +
+          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" placeholder="' + (u ? 'Kosongkan jika tetap' : PASS_RULE_TEXT) + '" ' + (!u ? 'required' : '') + '></div>' +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Role Akses</label>' +
               '<select id="usrRole" class="form-control">' +
