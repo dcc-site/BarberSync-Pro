@@ -1,6 +1,33 @@
 # Rencana Pemasangan Fase 1 ke Produksi
 
-Status: **langkah A (cek awal) selesai 10 Desember 2026; semua syarat terpenuhi.** Langkah B–F menunggu persetujuan pemilik.
+Status: **Fase 1 terpasang di produksi (10 Desember 2026).** Langkah A–E selesai; langkah F
+(uji bersama oleh pemilik) berjalan.
+
+## Hasil pemasangan (10 Desember 2026)
+
+| # | Hasil |
+|---|---|
+| A | Cek awal: semua syarat terpenuhi (lihat di bawah). |
+| B | Latihan di produksi: `LATIHAN_BERHASIL`. 23 tabel data dan 13 hasil fungsi sama persis untuk 4 akun staf. Setelahnya produksi diperiksa: tidak ada yang berubah. |
+| C | Pasang: `FASE1_TERPASANG`, dengan pemeriksaan yang sama. Tenant `TNT-UTAMA` ("BarberSync-pro", slug `utama`), 22 kolom `tenant_id`, 22 policy, dan cadangan `cadangan_fase1` tersimpan. Jumlah transaksi (129) dan pelanggan (51) tetap. |
+| D | `admin-users` versi 2 terpasang (`verify_jwt` aktif). Tanpa login ditolak 401. Versi 1 sebelumnya sama dengan kode di commit `add0e9c`. |
+| E | PR #43 digabung ke `main`. Cloudflare memperbarui situs sekitar 20 detik kemudian. Uji browser di produksi: link lama dan `?toko=utama` menampilkan form (5 layanan); `?toko=tidak-ada` dan slug rusak menampilkan pesan yang benar; tanpa error. Booking lewat HTTP: tanpa slug sama persis dengan `utama`; slug tidak dikenal kosong. |
+| | Peringatan keamanan Supabase: peringatan "RLS tanpa policy" hilang. Yang tersisa adalah peringatan fungsi yang memang dipanggil aplikasi (sesuai rancangan, ditambah `public_tenant_info`) dan perlindungan password bocor (sudah ada sebelumnya). |
+
+Sidik struktur produksi sesudah Fase 1 sama dengan database dari semua migrasi di repo, kecuali
+hash `function` karena komentar `payroll_split` (lihat cek awal).
+
+```
+column      241  97eae7924f1822ef049df73c0014d195
+constraint   74  0b446062f3e8bc64c9c34bf11d67f3c7
+func_grant   98  9c49fcddbfcda418ee965b09d1c23cb5
+function     98  9d230149306ab7293a9fa60b07d2f5a6   (repo: 46d6b08f...)
+index        46  3bb1d9cae518960af9e5bffb083dd331
+policy       24  458c9d9bca7e70a433e2ad96e3b0c07a
+rls          24  30fe725ca54c6311d18fd6b33767da43
+table_grant 168  ef3718813a56e23c14e0f9fff496f3e2
+trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
+```
 
 ## Ringkasan untuk pemilik
 
