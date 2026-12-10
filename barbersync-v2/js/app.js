@@ -1231,6 +1231,7 @@
       var settings = d.settings || {};
       var shopOpen = settings.booking_open_time || '09:00';
       var shopClose = settings.booking_close_time || '21:00';
+      var autoOpen = settings.booking_auto_open === 'true';
       var barber = d.barbers.find(function(b) { return b.id === bid; });
       var canPick = u.role === 'owner' || u.role === 'manager';
       var canEdit = u.role === 'owner'; // hanya Owner yang dapat mengubah jadwal kerja
@@ -1309,7 +1310,17 @@
         '</div>';
       }).join('');
 
-      var slotEmpty = '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">Belum ada slot booking untuk tanggal mendatang. Pelanggan tidak bisa booking online sampai slot dibuka.</div>';
+      var slotEmpty = '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">' + (autoOpen
+        ? 'Tidak ada slot tanggal khusus. Booking online tetap terbuka otomatis setiap hari kerja sesuai jadwal mingguan.'
+        : 'Belum ada slot booking untuk tanggal mendatang. Pelanggan tidak bisa booking online sampai slot dibuka.') + '</div>';
+      // Owner: buka booking online otomatis mengikuti jadwal kerja mingguan (pengaturan toko)
+      var autoHtml = (u.role === 'owner' && hasModule('booking_slots')) ?
+        '<label class="auto-open-row" style="display:flex;gap:10px;align-items:flex-start;padding:12px;margin:8px 0 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer;">' +
+          '<input type="checkbox" id="bookingAutoOpen" style="margin-top:3px;"' + (autoOpen ? ' checked' : '') + ' onchange="toggleBookingAutoOpen(this)">' +
+          '<span><strong>Buka booking online otomatis sesuai jadwal kerja</strong>' +
+          '<span style="display:block;font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Berlaku untuk semua barber. Pelanggan bisa booking setiap hari kerja barber, pada jam dan kuota/hari di Jadwal Kerja Mingguan, sampai 30 hari ke depan. Hari libur mingguan dan tanggal di Libur / Tidak Tersedia tetap tertutup. Slot tanggal khusus di bawah tetap bisa dipakai untuk mengubah jam atau kuota hari tertentu.</span></span>' +
+        '</label>' : '';
+      var autoNote = (autoOpen && u.role !== 'owner') ? '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 8px;">Booking online terbuka otomatis setiap hari kerja Anda sesuai jadwal mingguan. Buka slot di sini hanya bila jam atau kuota tanggal tertentu berbeda.</p>' : '';
       var slotFormHtml = canEditSlots ?
           '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking online pada tanggal yang dibuka di sini. Tanpa slot booking, nama barber tetap tampil di halaman booking tetapi tidak bisa dipilih. Contoh: besok buka 2 slot antara jam 13:00 - 17:00; setelah 2 booking masuk, tanggal itu otomatis penuh.</p>' +
           '<div class="sch-form">' +
@@ -1358,7 +1369,7 @@
             '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Libur Mendatang</h3>' + (offRows || emptyLine('Tidak ada jadwal libur mendatang.')) + '</div>' +
             (hasModule('booking_slots') && !canEditSlots ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking</h3>' + (slotRows || slotEmpty) + '</div>' : '') +
           '</div>' +
-          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + slotFormHtml +
+          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + autoNote + slotFormHtml +
             '<div style="margin-top:16px;">' + (slotRows || slotEmpty) + '</div></div>' : '');
         return;
       }
@@ -1366,14 +1377,14 @@
       container.innerHTML =
         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja ini untuk shift, POS, dan booking yang dicatat staf. Booking online pelanggan hanya dibuka pada tanggal yang diatur di Slot Booking. Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja ini untuk shift, POS, dan booking yang dicatat staf. ' + (autoOpen ? 'Booking online pelanggan juga terbuka otomatis pada hari dan jam ini.' : 'Booking online pelanggan hanya dibuka pada tanggal yang diatur di Slot Booking.') + ' Kuota/hari kosong = tidak dibatasi. Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
             (branchList.length ? ' Cabang tiap hari menentukan cabang tugas: lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch && needBranch ? '. Setiap hari kerja wajib diisi cabangnya.' : '.') : '') + '</p>' +
           pickerHtml + dayRows +
           (canEdit ? '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' : '') +
         '</div>' +
         (hasModule('booking_slots') ?         '<div class="card" style="margin-bottom:16px;">' +
           '<h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking (Tanggal Tertentu)</h3>' +
-          slotFormHtml +
+          autoHtml + slotFormHtml +
           '<div style="margin-top:' + (canEditSlots ? '16' : '8') + 'px;">' + (slotRows || slotEmpty) + '</div>' +
         '</div>' : '') +
         '<div class="card">' +
@@ -1410,6 +1421,19 @@
         .withSuccessHandler(function(r) { hideLoading(); showToast(r.message.indexOf('Perhatian') !== -1 ? 'warning' : 'success', r.message); refreshAllData(false); })
         .withFailureHandler(handleServerError)
         .saveBarberSlotDay(APP_STATE.authToken, payload);
+    }
+
+    function toggleBookingAutoOpen(el) {
+      var on = !!el.checked;
+      showLoading('Menyimpan pengaturan...');
+      google.script.run
+        .withSuccessHandler(function() {
+          hideLoading();
+          showToast('success', on ? 'Booking online kini terbuka otomatis sesuai jadwal kerja.' : 'Booking online kembali hanya pada tanggal yang dibuka di Slot Booking.');
+          refreshAllData(false);
+        })
+        .withFailureHandler(function(e) { el.checked = !on; handleServerError(e); })
+        .saveShopSettings(APP_STATE.authToken, { booking_auto_open: on ? 'true' : 'false' });
     }
 
     function deleteSlotDay(date) {

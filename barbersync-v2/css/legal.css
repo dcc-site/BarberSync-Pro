@@ -1,0 +1,10 @@
+/* Halaman Syarat & Ketentuan dan Kebijakan Privasi (memakai warna dari booking.css) */
+.legal { max-width: 720px; }
+.legal .card { line-height: 1.65; font-size: 0.9rem; }
+.legal .card h2 { font-size: 1rem; margin: 22px 0 8px; display: block; }
+.legal .card h2:first-child { margin-top: 0; }
+.legal .card p, .legal .card li { margin: 0 0 8px; }
+.legal .card ul, .legal .card ol { padding-left: 20px; margin: 0 0 10px; }
+.legal .meta { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+.legal nav { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem; margin: 0 4px 14px; }
+.legal nav a, .legal .card a { color: var(--primary); font-weight: 600; }
