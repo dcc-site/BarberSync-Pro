@@ -9,6 +9,7 @@ Isi migrasi diambil apa adanya dari supabase/migrations, dan dicatat di
 supabase_migrations.schema_migrations dengan versi dan isi yang sama seperti di staging.
 Naskah dikirim sebagai satu kiriman SQL (berlaku semua atau tidak sama sekali).
 """
+import hashlib
 import pathlib
 import sys
 
@@ -30,17 +31,29 @@ def main() -> None:
         (HERE / "awal.sql").read_text(),
         sidik.replace("__TAHAP__", "sebelum"),
     ]
-    for v in VERSI:
+    # Isi tiap migrasi ditulis sekali beserta md5-nya. Sebelum dijalankan, md5 diperiksa,
+    # sehingga isi yang rusak saat disalin/dikirim membatalkan seluruh kiriman.
+    out.append("create temp table _fase1_migrasi(urut int, versi text, nama text, md5 text, isi text) on commit drop;")
+    for i, v in enumerate(VERSI, 1):
         [f] = MIGRATIONS.glob(f"{v}_*.sql")
         isi = f.read_text()
         if TAG in isi:
             sys.exit(f"{f.name} memuat {TAG}")
         nama = f.stem.split("_", 1)[1]
-        out.append(f"-- ===== migrasi {f.name} =====\n{isi}")
-        out.append(
-            "insert into supabase_migrations.schema_migrations(version, name, statements)\n"
-            f"values ('{v}', '{nama}', array[{TAG}{isi}{TAG}]);\n"
-        )
+        h = hashlib.md5(isi.encode()).hexdigest()
+        out.append(f"-- ===== migrasi {f.name} =====\n"
+                   f"insert into _fase1_migrasi values ({i}, '{v}', '{nama}', '{h}', {TAG}{isi}{TAG});\n")
+    out.append("""do $$
+declare m record;
+begin
+  if (select count(*) from _fase1_migrasi) <> __JUMLAH__ then raise exception 'GAGAL: jumlah migrasi salah'; end if;
+  for m in select * from _fase1_migrasi order by urut loop
+    if md5(m.isi) <> m.md5 then raise exception 'GAGAL: isi migrasi % rusak saat dikirim', m.versi; end if;
+    execute m.isi;
+    insert into supabase_migrations.schema_migrations(version, name, statements) values (m.versi, m.nama, array[m.isi]);
+  end loop;
+end $$;
+""".replace("__JUMLAH__", str(len(VERSI))))
     out.append(sidik.replace("__TAHAP__", "sesudah"))
     out.append((HERE / "akhir.sql").read_text())
     sys.stdout.write("\n".join(out))
