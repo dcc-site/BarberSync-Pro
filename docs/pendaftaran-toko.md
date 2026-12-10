@@ -1,7 +1,7 @@
 # Pendaftaran Toko Baru (Tenant)
 
-Status: **terpasang di staging dan di produksi (10 Desember 2026), termasuk halaman Kelola Toko.**
-Di produksi tinggal membuat akun khusus pengelola (lihat "Akun khusus pengelola platform").
+Status: **terpasang di staging dan di produksi (10 Desember 2026), termasuk halaman Kelola Toko
+dan akun khusus pengelola milik pemilik.**
 
 ## Ringkasan untuk pemilik
 
@@ -120,7 +120,5 @@ pengelola tetap ditolak. Tampilan HP rapi. Semua akun dan data uji sudah dihapus
    - Halaman login, link booking lama, dan `?toko=utama` normal.
    - Tidak ada error JavaScript.
 
-## Belum dikerjakan
-
-- Akun khusus pengelola di produksi: pemilik membuatnya di Supabase Dashboard, lalu akun itu
-  didaftarkan ke `platform_admins`.
+4. Akun khusus pengelola: dibuat pemilik di Supabase Dashboard, lalu didaftarkan ke
+   `platform_admins` (1 pengelola, tanpa profil toko).
