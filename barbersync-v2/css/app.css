@@ -1397,4 +1397,5 @@
 
 /* Akun khusus pengelola platform: sembunyikan tombol yang hanya berlaku untuk toko */
 body.platform-mode .desktop-header .btn-primary,
+body.platform-mode #headerDateBadge,
 body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }

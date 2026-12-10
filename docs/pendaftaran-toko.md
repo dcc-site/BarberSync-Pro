@@ -77,6 +77,36 @@ Uji di preview staging (Playwright, akun sementara):
 
 Semua akun dan data uji sudah dihapus lagi.
 
+## Akun khusus pengelola platform
+
+Sebaiknya Kelola Toko dibuka dengan **akun khusus**, bukan akun Owner toko:
+
+- akun ini tidak terdaftar di toko mana pun, jadi tidak bisa melihat data toko siapa pun
+  (transaksi, pelanggan, dan lain-lain). Semua fungsi data menolaknya;
+- setelah masuk, akun ini langsung dibawa ke Kelola Toko dan hanya melihat menu itu. Tombol Kasir
+  Baru, lonceng, dan tanggal disembunyikan. Tombol Sinkronkan memuat ulang daftar toko;
+- akun yang bukan pengelola dan tidak punya toko tetap ditolak saat masuk, sama seperti sebelumnya;
+- akun Owner yang juga terdaftar di `platform_admins` tetap bisa memakai Kelola Toko dari akunnya
+  sendiri, tetapi cara ini tidak dianjurkan.
+
+Cara membuatnya (password tidak pernah melewati chat):
+
+1. Pemilik membuat akun di Supabase Dashboard > Authentication > Users > Add user > Create new
+   user: isi email dan password, centang *Auto Confirm User*.
+2. Daftarkan akun itu sebagai pengelola (SQL Editor):
+
+   ```sql
+   insert into platform_admins (user_id, note)
+   select id, 'akun khusus pengelola' from auth.users where email = '<email akun khusus>';
+   ```
+
+   Jangan buatkan baris `profiles` untuk akun ini.
+
+Uji di preview staging: akun khusus masuk langsung ke Kelola Toko dengan menu hanya Kelola Toko,
+data toko kosong, membuka Kasir ditolak, pendaftaran toko berhasil, sesi bertahan saat halaman
+dimuat ulang, dan keluar berjalan normal. Owner biasa tidak berubah. Akun tanpa toko yang bukan
+pengelola tetap ditolak. Tampilan HP rapi. Semua akun dan data uji sudah dihapus.
+
 ## Belum dikerjakan
 
-- Pemasangan ke produksi, termasuk mendaftarkan akun Anda sebagai pengelola platform.
+- Pemasangan ke produksi, termasuk membuat akun khusus pengelola platform.
