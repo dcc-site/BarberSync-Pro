@@ -36,19 +36,19 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210054759`, 52 migrasi). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210090450`, 53 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 108 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
-column      246  87f719db5c1bca619359ad0c3ff9b087
-constraint   89  58df6ea92d89ca86e473e0d43d7b3bf2
-func_grant  101  2d134ca3f1f6e2b8a8f55df9b09e98c3
-function    101  f7e3e0de0d2608bd96c267dd2acd82b2   (verify.sh: eb07532b44c8ce39101ed44872498aef)
-index        51  78979440f45ff5c1960b12bfa1c5c8e4
-policy       24  458c9d9bca7e70a433e2ad96e3b0c07a
-rls          25  b4434f66dc3ef2c8cd0e10b1e451720a
-table_grant 175  4d70c7c673933775905139d8cdf63a64
+column      263  ca40aaaa7b8be31a4edbf8200a66658a
+constraint   95  976958de7102dec9848afb655e0d4e9b
+func_grant  109  a7bfbc7c400a240968af5cd11d67c1ba
+function    109  267f735f4151d948abb686c2b7272087   (verify.sh: d7a0266788f6d9ee627e892ff251c5a9)
+index        53  a50a6192b3e6f76a5c82b833ca0a88ce
+policy       26  5efc331cc57c9cc9de9b28dafeccb180
+rls          27  d894d892b906ab3731945fbfff3f9aef
+table_grant 189  d70de56d2bca75c9b5d86b33656af758
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
 
@@ -64,6 +64,16 @@ bisa dihapus (nonaktifkan saja). Foreign key per toko menjaga rujukan booking, s
 transaksi, dan riwayat stok. Dipasang di produksi 10 Desember 2026; saat itu 14 data sisa dibersihkan
 (7 jadwal kerja milik barber yang sudah dihapus, 7 booking milik pelanggan yang sudah dihapus).
 
+Paket langganan (migrasi `20261210090450`): tabel `plans` (Basic, Pro, Bisnis, dan Internal untuk
+toko utama) dan kolom paket di `tenants` (`plan`, `plan_until`, `is_trial`, tambahan cabang/staf,
+diskon, catatan). Fitur di luar paket dikunci di database (`plan_has`/`plan_assert`, juga lewat
+`has_module`), batas staf dan cabang aktif ditegakkan di `save_barber`/`save_branch`. Setelah
+`plan_until` lewat ada masa tenggang 7 hari; sesudahnya toko hanya-baca (`app_assert` menolak
+semua penyimpanan, `app_assert_view` untuk laporan). Toko baru mendapat masa coba Pro 14 hari.
+Paket diatur pengelola platform lewat Kelola Toko (aksi `set_plan`). Nomor WhatsApp untuk tombol
+upgrade disimpan di tabel `platform_settings` (kunci `contact_wa`), diisi lewat SQL Editor.
+Dipasang di produksi 10 Desember 2026; toko utama memakai paket Internal (semua fitur, tanpa batas).
+
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
 
@@ -71,7 +81,8 @@ Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 - `functions/admin-users/` — membuat/mengubah/menghapus akun login staf (dipanggil dari
   menu pengguna di aplikasi). Kunci rahasia dibaca dari environment Supabase, tidak ada di kode.
   Batas toko ditegakkan di kode fungsi ini (fungsi memakai `service_role` yang melewati RLS).
-- `functions/platform-tenants/` — mendaftarkan, menampilkan, dan menonaktifkan toko (tenant).
+- `functions/platform-tenants/` — mendaftarkan, menampilkan, menonaktifkan toko (tenant), dan
+  mengatur paket langganannya.
   Hanya untuk akun yang terdaftar di tabel `platform_admins` (diisi manual lewat SQL Editor).
 
 ## Lingkungan staging

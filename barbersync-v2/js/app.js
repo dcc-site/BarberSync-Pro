@@ -163,6 +163,13 @@
             // Owner yang ikut melayani: akun login & role Owner tidak diubah
             return rpc('save_barber', { payload: Object.assign({}, p, { user_id: uid, staff_role: 'barber', email: '', password: '' }) });
           }
+          // Batas staf paket dicek di sini juga, sebelum akun login dibuat: bila hanya database yang
+          // menolak, akun login staf baru sudah telanjur terbuat tanpa data staf.
+          var plan = typeof APP_STATE !== 'undefined' && APP_STATE.data && APP_STATE.data.plan;
+          if (!p.id && plan && plan.max_staff != null &&
+              (APP_STATE.data.barbers || []).filter(function(b) { return !b.archived_at; }).length >= Number(plan.max_staff)) {
+            throw new Error('Paket toko Anda hanya mencakup ' + plan.max_staff + ' staf. Arsipkan staf yang sudah tidak bekerja, atau upgrade paket / tambah staf.');
+          }
           if (!p.id && !email) throw new Error('Email Staff wajib diisi untuk login aplikasi.');
           if (!p.id && pass.length < MIN_PASS) throw new Error('Password login wajib diisi minimal ' + MIN_PASS + ' karakter.');
           if (pass && pass.length < MIN_PASS) throw new Error('Password login minimal ' + MIN_PASS + ' karakter.');
@@ -242,7 +249,8 @@
         platformWhoami: function() { return platformTenants({ action: 'whoami' }); },
         platformListTenants: function() { return platformTenants({ action: 'list' }); },
         platformCreateTenant: function(p) { return platformTenants(Object.assign({ action: 'create' }, p || {})); },
-        platformSetTenantStatus: function(id, status) { return platformTenants({ action: 'set_status', tenant_id: id, status: status }); }
+        platformSetTenantStatus: function(id, status) { return platformTenants({ action: 'set_status', tenant_id: id, status: status }); },
+        platformSetTenantPlan: function(payload) { return platformTenants(Object.assign({ action: 'set_plan' }, payload)); }
       };
 
       function createRunner(successCb, failureCb) {
@@ -658,11 +666,12 @@
       return row ? String(row.allowed_modules || '').split(',') : null;
     }
 
-    function hasModule(id) {
+    function hasModule(id, ignorePlan) {
       var u = APP_STATE.currentUser;
       if (!u) return false;
       if (u.role === 'platform') return id === 'platform';
       if (id === 'platform') return !!APP_STATE.isPlatformAdmin;
+      if (!ignorePlan && !planAllows(id)) return false;
       if (u.role === 'owner') return true;
       if (id === 'transactions') return hasModule('pos');
       if (id === 'shifts') return u.role === 'manager' || !!getMyStaffRow();
@@ -675,11 +684,72 @@
       return u.role === 'manager' || u.role === 'barber'; // modul tanpa menu, mis. booking_slots
     }
 
+    /* =========================================================================
+       PAKET LANGGANAN TOKO (data dari get_all_app_data().plan; dikunci juga di database)
+       ========================================================================= */
+    function planInfo() { return (APP_STATE.data && APP_STATE.data.plan) || null; }
+    function planAllows(id) {
+      var p = planInfo();
+      return !p || (p.locked || []).indexOf(id) === -1;
+    }
+    function planDate(d) {
+      if (!d) return '';
+      var x = String(d).split('-');
+      return new Date(Number(x[0]), Number(x[1]) - 1, Number(x[2])).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    function planWaLink(msg) {
+      var p = planInfo();
+      if (!p || !p.contact_wa) return '';
+      var shop = (APP_STATE.data.settings || {}).shop_name || 'toko saya';
+      return 'https://wa.me/' + encodeURIComponent(p.contact_wa) + '?text=' + encodeURIComponent('Halo, saya dari ' + shop + '. ' + msg);
+    }
+    function showPlanUpgrade(id) {
+      var p = planInfo() || {};
+      var m = MENU_CONFIG.find(function(x) { return x.id === id; });
+      var label = m ? m.label : id;
+      var up = (p.upgrade || {})[id] || 'yang lebih tinggi';
+      var wa = planWaLink('Saya ingin upgrade ke paket ' + up + ' untuk memakai fitur ' + label + '.');
+      Swal.fire({
+        icon: 'info',
+        title: 'Fitur paket ' + up,
+        html: '<b>' + escapeHtml(label) + '</b> tersedia mulai paket <b>' + escapeHtml(up) + '</b>. Paket toko Anda saat ini: <b>' + escapeHtml(p.plan_name || '-') + '</b>.' +
+          (wa ? '' : '<br><br>Hubungi pengelola BarberSync untuk upgrade paket.'),
+        showCancelButton: !!wa, confirmButtonText: wa ? 'Hubungi lewat WhatsApp' : 'Mengerti', cancelButtonText: 'Nanti saja'
+      }).then(function(res) { if (res.isConfirmed && wa) window.open(wa, '_blank', 'noopener'); });
+    }
+    function renderPlanBanner() {
+      var el = document.getElementById('planBanner');
+      if (!el) return;
+      var p = planInfo(), u = APP_STATE.currentUser || {};
+      var boss = u.role === 'owner' || u.role === 'manager';
+      var html = '', cls = '', msg = '', wa = '';
+      if (p && p.status === 'expired') {
+        cls = 'plan-banner danger';
+        msg = 'Masa langganan toko ini sudah berakhir. Data tetap aman dan bisa dilihat, tetapi transaksi dan data baru tidak bisa disimpan sampai langganan diperpanjang.';
+        if (u.role === 'owner') wa = planWaLink('Saya ingin memperpanjang langganan paket ' + p.plan_name + '.');
+      } else if (p && p.status === 'grace' && boss) {
+        cls = 'plan-banner warn';
+        msg = 'Langganan paket ' + p.plan_name + ' berakhir pada ' + planDate(p.until) + '. Perpanjang sebelum ' + planDate(p.grace_until) + ' agar toko tetap bisa mencatat transaksi.';
+        if (u.role === 'owner') wa = planWaLink('Saya ingin memperpanjang langganan paket ' + p.plan_name + '.');
+      } else if (p && p.status === 'active' && p.until && u.role === 'owner' && (p.is_trial || p.days_left <= 7)) {
+        cls = p.is_trial ? 'plan-banner info' : 'plan-banner warn';
+        msg = (p.is_trial ? 'Masa coba paket ' + p.plan_name : 'Langganan paket ' + p.plan_name) +
+          (p.days_left > 0 ? ': sisa ' + p.days_left + ' hari (sampai ' + planDate(p.until) + ').' : ': berakhir hari ini.');
+        wa = planWaLink(p.is_trial ? 'Saya ingin berlangganan setelah masa coba.' : 'Saya ingin memperpanjang langganan paket ' + p.plan_name + '.');
+      }
+      if (msg) {
+        html = '<div class="' + cls + '"><span>' + escapeHtml(msg) + '</span>' +
+          (wa ? '<a class="btn btn-sm" href="' + escapeHtml(wa) + '" target="_blank" rel="noopener">' + (p.is_trial && p.status === 'active' ? 'Berlangganan' : 'Perpanjang') + '</a>' : '') + '</div>';
+      }
+      el.innerHTML = html;
+    }
+
     function renderSidebarMenu() {
       var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : 'barber';
       var navEl = document.getElementById('sidebarNav');
       
-      var allowedMenus = MENU_CONFIG.filter(function(m) { return hasModule(m.id); });
+      var showLocked = role === 'owner';
+      var allowedMenus = MENU_CONFIG.filter(function(m) { return hasModule(m.id) || (showLocked && hasModule(m.id, true)); });
 
       var sections = {};
       allowedMenus.forEach(function(m) {
@@ -692,9 +762,11 @@
         html += '<div class="nav-section-label">' + escapeHtml(sec) + '</div>';
         sections[sec].forEach(function(item) {
           var activeClass = APP_STATE.activePage === item.id ? 'active' : '';
-          html += '<button type="button" class="nav-item ' + activeClass + '" onclick="navigateTo(\'' + item.id + '\')">' +
+          var locked = !hasModule(item.id);
+          html += '<button type="button" class="nav-item ' + activeClass + (locked ? ' nav-locked' : '') + '" onclick="' + (locked ? 'showPlanUpgrade' : 'navigateTo') + '(\'' + item.id + '\')"' + (locked ? ' title="Fitur paket ' + escapeHtml((planInfo().upgrade || {})[item.id] || '') + '"' : '') + '>' +
             '<i data-lucide="' + item.icon + '" style="width:19px;height:19px;flex-shrink:0;"></i>' +
             '<span class="nav-text">' + escapeHtml(item.label) + '</span>' +
+            (locked ? '<i data-lucide="lock" class="nav-lock" style="width:14px;height:14px;flex-shrink:0;"></i>' : '') +
             (item.id === 'advances' ? '<span class="nav-badge" data-badge="advances"></span>' : '') +
           '</button>';
         });
@@ -708,6 +780,7 @@
           '<i data-lucide="log-out" style="width:19px;height:19px;flex-shrink:0;"></i><span class="nav-text">Keluar</span></button></div>';
 
       navEl.innerHTML = html;
+      renderPlanBanner();
       paintAdvanceBadge();
       maybeRefreshAdvances();
       renderBottomNav();
@@ -1033,6 +1106,10 @@
       
       var hasAccess = hasModule(pageId);
 
+      if (target && !hasAccess && hasModule(pageId, true)) {
+        showPlanUpgrade(pageId);
+        return;
+      }
       if (!target || !hasAccess) {
         showToast('warning', 'Anda tidak memiliki akses ke modul tersebut.');
         return;
@@ -1724,9 +1801,9 @@
 
       var rows;
       if (!list) {
-        rows = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">Memuat daftar toko...</td></tr>';
+        rows = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">Memuat daftar toko...</td></tr>';
       } else if (!list.length) {
-        rows = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada toko.</td></tr>';
+        rows = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada toko.</td></tr>';
       } else {
         rows = list.map(function(t) {
           var active = t.status === 'active';
@@ -1736,13 +1813,15 @@
           }).join('') || '<span style="color:var(--text-muted);">-</span>';
           var link = platformBookingLink(t.slug);
           var action;
-          if (t.is_default) action = '<span class="badge badge-gray">Toko utama</span>';
-          else if (active) action = '<button type="button" class="btn btn-secondary btn-sm" onclick="confirmPlatformTenantStatus(\'' + escapeHtml(t.id) + '\', \'suspended\')">Nonaktifkan</button>';
-          else action = '<button type="button" class="btn btn-primary btn-sm" onclick="confirmPlatformTenantStatus(\'' + escapeHtml(t.id) + '\', \'active\')">Aktifkan</button>';
+          var planBtn = '<button type="button" class="btn btn-secondary btn-sm" onclick="openPlatformPlanModal(\'' + escapeHtml(t.id) + '\')">Atur Paket</button> ';
+          if (t.is_default) action = planBtn + '<span class="badge badge-gray">Toko utama</span>';
+          else if (active) action = planBtn + '<button type="button" class="btn btn-secondary btn-sm" onclick="confirmPlatformTenantStatus(\'' + escapeHtml(t.id) + '\', \'suspended\')">Nonaktifkan</button>';
+          else action = planBtn + '<button type="button" class="btn btn-primary btn-sm" onclick="confirmPlatformTenantStatus(\'' + escapeHtml(t.id) + '\', \'active\')">Aktifkan</button>';
           return '<tr data-tenant="' + escapeHtml(t.slug) + '">' +
             '<td><strong>' + escapeHtml(t.name) + '</strong><div style="font-size:0.78rem;color:var(--text-muted);">' + escapeHtml(t.id) + '</div></td>' +
             '<td><a href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' + escapeHtml(t.slug) + '</a></td>' +
             '<td>' + owners + '</td>' +
+            '<td>' + platformPlanCell(t) + '</td>' +
             '<td style="text-align:center;">' + Number(t.branches || 0) + '</td>' +
             '<td style="text-align:center;">' + Number(t.staff || 0) + '</td>' +
             '<td style="text-align:center;">' + Number(t.transactions_30d || 0) + '</td>' +
@@ -1756,7 +1835,7 @@
         '<div class="card">' +
           '<div class="table-responsive">' +
             '<table class="data-table">' +
-              '<thead><tr><th>Toko</th><th>Alamat Booking</th><th>Owner</th><th style="text-align:center;">Cabang</th><th style="text-align:center;">Staf</th><th style="text-align:center;">Transaksi 30 Hari</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead>' +
+              '<thead><tr><th>Toko</th><th>Alamat Booking</th><th>Owner</th><th>Paket</th><th style="text-align:center;">Cabang</th><th style="text-align:center;">Staf</th><th style="text-align:center;">Transaksi 30 Hari</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead>' +
               '<tbody>' + rows + '</tbody>' +
             '</table>' +
           '</div>' +
@@ -1770,6 +1849,7 @@
       google.script.run
         .withSuccessHandler(function(res) {
           APP_STATE.platformTenants = (res && res.tenants) || [];
+          APP_STATE.platformPlans = (res && res.plans) || [];
           if (APP_STATE.activePage === 'platform') renderPlatformPage();
         })
         .withFailureHandler(function(err) {
@@ -1783,6 +1863,98 @@
           handleServerError(err);
         })
         .platformListTenants();
+    }
+
+    function platformPlanName(id) {
+      var pl = (APP_STATE.platformPlans || []).find(function(x) { return x.id === id; });
+      return pl ? pl.name : (id || '-');
+    }
+    function platformPlanCell(t) {
+      var st = t.plan_status;
+      var badge = st === 'expired' ? '<span class="badge badge-red">Habis</span>'
+        : st === 'grace' ? '<span class="badge badge-amber">Masa tenggang</span>'
+        : t.is_trial ? '<span class="badge badge-blue">Masa coba</span>' : '<span class="badge badge-green">Aktif</span>';
+      var extra = [];
+      if (Number(t.extra_branches) > 0) extra.push('+' + Number(t.extra_branches) + ' cabang');
+      if (Number(t.extra_staff) > 0) extra.push('+' + Number(t.extra_staff) + ' staf');
+      if (Number(t.discount_pct) > 0) extra.push('diskon ' + Number(t.discount_pct) + '%');
+      return '<strong>' + escapeHtml(platformPlanName(t.plan)) + '</strong> ' + badge +
+        '<div style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;">' + (t.plan_until ? 's.d. ' + escapeHtml(planDate(t.plan_until)) : 'Tanpa batas waktu') + '</div>' +
+        (extra.length ? '<div style="font-size:0.78rem;color:var(--text-muted);">' + escapeHtml(extra.join(', ')) + '</div>' : '');
+    }
+
+    function openPlatformPlanModal(tenantId) {
+      var t = (APP_STATE.platformTenants || []).find(function(x) { return x.id === tenantId; });
+      if (!t) return;
+      var opts = (APP_STATE.platformPlans || []).map(function(pl) {
+        return '<option value="' + escapeHtml(pl.id) + '"' + (pl.id === t.plan ? ' selected' : '') + '>' + escapeHtml(pl.name) +
+          (pl.is_public ? ' - ' + formatRupiah(pl.price_month) + '/bln, ' + pl.max_branches + ' cabang, ' + pl.max_staff + ' staf' : ' (khusus toko sendiri, tanpa batas)') + '</option>';
+      }).join('');
+      var num = function(id, label, val, attrs) {
+        return '<div class="form-group" style="margin-bottom:12px;"><label class="form-label" for="' + id + '">' + label + '</label>' +
+          '<input type="number" id="' + id + '" class="form-control" value="' + Number(val || 0) + '" ' + attrs + '></div>';
+      };
+      var content =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Atur Paket: ' + escapeHtml(t.name) + '</h3>' +
+        '<p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Lewat tanggal berakhir, toko masih berjalan normal 7 hari (masa tenggang). Setelah itu aplikasinya hanya bisa dilihat sampai diperpanjang; datanya tidak dihapus.</p>' +
+        '<form id="platformPlanForm" onsubmit="submitPlatformPlanForm(event, \'' + escapeHtml(t.id) + '\')">' +
+          '<div class="form-group" style="margin-bottom:12px;"><label class="form-label" for="ppPlan">Paket</label><select id="ppPlan" class="form-control">' + opts + '</select></div>' +
+          '<div class="form-group" style="margin-bottom:6px;"><label class="form-label" for="ppUntil">Berlaku sampai</label>' +
+            '<input type="date" id="ppUntil" class="form-control" value="' + escapeHtml(t.plan_until || '') + '">' +
+            '<div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">Kosongkan untuk tanpa batas waktu.</div></div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="extendPlatformPlan(1)">+1 bulan</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="extendPlatformPlan(12)">+1 tahun</button>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'ppUntil\').value=\'\'">Tanpa batas</button>' +
+          '</div>' +
+          '<label style="display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:0.9rem;"><input type="checkbox" id="ppTrial"' + (t.is_trial ? ' checked' : '') + '> Masih masa coba gratis</label>' +
+          '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">' +
+            num('ppExtraBranches', 'Tambah cabang', t.extra_branches, 'min="0" max="99"') +
+            num('ppExtraStaff', 'Tambah staf', t.extra_staff, 'min="0" max="999"') +
+            num('ppDiscount', 'Diskon (%)', t.discount_pct, 'min="0" max="100"') +
+          '</div>' +
+          '<div class="form-group" style="margin-bottom:12px;"><label class="form-label" for="ppNote">Catatan</label>' +
+            '<input type="text" id="ppNote" class="form-control" maxlength="300" value="' + escapeHtml(t.plan_note || '') + '" placeholder="Mis. 10 toko pertama, bayar transfer 10 Des"></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Paket</button>' +
+          '</div>' +
+        '</form>';
+      openModal(content);
+    }
+
+    function extendPlatformPlan(months) {
+      var el = document.getElementById('ppUntil');
+      var now = new Date(); now.setHours(0, 0, 0, 0);
+      var base = el.value ? new Date(el.value + 'T00:00:00') : now;
+      if (base < now) base = now;
+      base.setMonth(base.getMonth() + months);
+      el.value = base.getFullYear() + '-' + String(base.getMonth() + 1).padStart(2, '0') + '-' + String(base.getDate()).padStart(2, '0');
+      document.getElementById('ppTrial').checked = false;
+    }
+
+    function submitPlatformPlanForm(event, tenantId) {
+      event.preventDefault();
+      var payload = {
+        tenant_id: tenantId,
+        plan: document.getElementById('ppPlan').value,
+        plan_until: document.getElementById('ppUntil').value,
+        is_trial: document.getElementById('ppTrial').checked,
+        extra_branches: document.getElementById('ppExtraBranches').value,
+        extra_staff: document.getElementById('ppExtraStaff').value,
+        discount_pct: document.getElementById('ppDiscount').value,
+        plan_note: document.getElementById('ppNote').value
+      };
+      showLoading('Menyimpan paket...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          hideLoading();
+          closeModal();
+          showToast('success', (r && r.message) || 'Paket toko berhasil disimpan.');
+          loadPlatformTenants();
+        })
+        .withFailureHandler(handleServerError)
+        .platformSetTenantPlan(payload);
     }
 
     function openPlatformTenantModal() {
@@ -2999,7 +3171,7 @@
               if (currentRedeemRp > subtotal) currentRedeemRp = subtotal;
 
               var redeemSection = '';
-              if (pos.selectedCustomerId) {
+              if (pos.selectedCustomerId && planAllows('loyalty')) {
                 redeemSection = '<div style="background:#FBEFD9;border:1px solid #F3D98F;border-radius:var(--radius-sm);padding:10px;margin-bottom:12px;">' +
                   '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
                     '<span style="font-size:0.8rem;font-weight:700;color:#8A5A12;"><i data-lucide="star" style="width:14px;height:14px;vertical-align:text-bottom;"></i> Poin Pelanggan: ' + custPoints + ' Pts</span>' +
@@ -4387,7 +4559,7 @@
             '<div style="font-weight:700;font-size:0.875rem;color:var(--primary);margin-bottom:2px;"><i data-lucide="award" style="width:16px;height:16px;vertical-align:text-bottom;"></i> Kebijakan Poin Loyalitas</div>' +
             '<div style="font-size:0.8rem;color:var(--text-muted);">Setiap kelipatan <strong>' + formatRupiah(ptsPerAmount) + '</strong> transaksi pembayaran, pelanggan otomatis mendapat <strong>' + ptsEarned + ' Poin</strong>.</div>' +
           '</div>' +
-          '<button type="button" class="btn btn-primary btn-sm" onclick="openLoyaltySettingsModal()">Atur Poin Loyalitas</button>' +
+          (planAllows('loyalty') ? '<button type="button" class="btn btn-primary btn-sm" onclick="openLoyaltySettingsModal()">Atur Poin Loyalitas</button>' : '') +
         '</div>' : '';
 
       var html =

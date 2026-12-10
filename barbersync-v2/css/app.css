@@ -1399,3 +1399,13 @@
 body.platform-mode .desktop-header .btn-primary,
 body.platform-mode #headerDateBadge,
 body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
+
+/* Paket langganan: menu terkunci & pengumuman masa aktif */
+.nav-item.nav-locked { opacity: .6; }
+.nav-item.nav-locked .nav-lock { margin-left: auto; }
+.plan-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 24px 0; padding: 10px 14px; border-radius: 12px; font-size: 0.86rem; font-weight: 600; }
+.plan-banner .btn { flex: none; background: #fff; color: inherit; border: 1px solid currentColor; }
+.plan-banner.info { background: #E8EEFF; color: #1E40AF; }
+.plan-banner.warn { background: #FEF3C7; color: #92400E; }
+.plan-banner.danger { background: #FDE2E1; color: #9B1C1C; }
+@media (max-width: 768px) { .plan-banner { margin: 10px 12px 0; } }

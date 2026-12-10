@@ -36,7 +36,8 @@ begin
   if k is not null then raise exception 'TES GAGAL 0: tabel tanpa policy tenant_isolation: %', k; end if;
 
   -- data tenant B
-  insert into tenants(id, slug, name) values ('TNT-IB', 'isolasi-b', 'Isolasi B');
+  -- paket Bisnis (2 cabang) agar uji pembajakan cabang di bawah tidak terhenti oleh batas cabang paket
+  insert into tenants(id, slug, name, plan) values ('TNT-IB', 'isolasi-b', 'Isolasi B', 'bisnis');
   insert into auth.users(id, email) values (u_ob, 'iob@t'), (u_oa, 'ioa@t');
   insert into profiles(id, name, email, role, status, tenant_id) values (u_ob, 'Owner B', 'iob@t', 'owner', 'active', 'TNT-IB');
   insert into profiles(id, name, email, role, status) values (u_oa, 'Owner A', 'ioa@t', 'owner', 'active');
