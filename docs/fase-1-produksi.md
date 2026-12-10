@@ -1,6 +1,6 @@
 # Rencana Pemasangan Fase 1 ke Produksi
 
-Status: **siap, menunggu persetujuan pemilik.** Produksi belum disentuh.
+Status: **langkah A (cek awal) selesai 10 Desember 2026; semua syarat terpenuhi.** Langkah B–F menunggu persetujuan pemilik.
 
 ## Ringkasan untuk pemilik
 
@@ -46,6 +46,32 @@ baru ada setelah C. Fungsi lama tetap bekerja benar setelah C, jadi jeda di anta
 | D | Pasang lagi `admin-users` versi sebelumnya (kode di commit `add0e9c`). |
 | E | Batalkan penggabungan di `main` (revert); Cloudflare kembali ke situs lama. |
 | Aplikasi bermasalah setelah C | Urutan mundur: kembalikan `main` (bila E sudah), kembalikan `admin-users`, lalu jalankan `kembali.sql` (latihan dulu, lalu mode `mundur`). |
+
+## Hasil cek awal (langkah A, 10 Desember 2026, hanya membaca)
+
+- PostgreSQL 17.12. Ada 42 migrasi, dan daftar versinya **sama persis** dengan repo sampai
+  `20261207090000`.
+- Belum ada tabel `tenants`, schema `cadangan_fase1`, role `barbersync_app`, atau kolom `tenant_id`.
+- 23 tabel dan 94 fungsi, semuanya milik `postgres`; belum ada policy RLS.
+- 4 akun staf aktif. Kira-kira 129 transaksi, 51 pelanggan, 7 booking. Ukuran database 14 MB.
+- Sidik struktur produksi dibandingkan dengan database lokal yang dibangun dari migrasi yang sama:
+  kolom, constraint, index, RLS, hak akses tabel/fungsi, dan trigger **sama**. Satu-satunya beda
+  adalah teks fungsi `payroll_split`: di produksi dua baris komentar tidak ada, isi logikanya sama
+  persis. Ini tidak memengaruhi Fase 1 (fungsi itu hanya dipindah pemiliknya), dan naskah mundur
+  memakai salinan dari produksi sendiri.
+
+Sidik struktur produksi saat ini (sebelum Fase 1):
+
+```
+column      213  7f31fa3bc3ea42f88f131da3dd4149ef
+constraint   44  2d13bc5e762f3ad2a55b1d0df2542785
+func_grant   94  952885c698c366b7af4db004a3b9f4f8
+function     94  0c5d0dc40b422ca43a988041bf9d025d   (repo: d32721aa..., beda komentar payroll_split)
+index        40  6745e4770dc9b4b9bb5ab940857c16c6
+rls          23  d282176f7a237f2ac7bd98f7b8d06811
+table_grant 161  13f1ab6f293182551939e121feef6b58
+trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
+```
 
 ## Naskah (folder `supabase/rollout/fase1/`)
 
