@@ -62,11 +62,14 @@ Deno.serve(async (req) => {
 
       if (!name || !ROLES.includes(role)) throw new HttpError(400, "Nama dan Role pengguna wajib diisi dengan benar.");
       if (!isOwner && !MANAGER_ALLOWED.includes(role)) throw new HttpError(403, "Manager hanya boleh mengelola akun Kasir dan Barber.");
-      if (password && password.length < 6) throw new HttpError(400, "Password minimal 6 karakter.");
+      if (password && password.length < 8) throw new HttpError(400, "Password minimal 8 karakter.");
+      if (password && !(/[A-Za-z]/.test(password) && /[0-9]/.test(password))) {
+        throw new HttpError(400, "Password harus berisi huruf dan angka.");
+      }
 
       if (!id) {
         if (!email) throw new HttpError(400, "Email wajib diisi.");
-        if (!password) throw new HttpError(400, "Password untuk akun baru wajib diisi (minimal 6 karakter).");
+        if (!password) throw new HttpError(400, "Password untuk akun baru wajib diisi (minimal 8 karakter, huruf dan angka).");
         const { data: created, error: cerr } = await admin.auth.admin.createUser({
           email, password, email_confirm: true,
         });

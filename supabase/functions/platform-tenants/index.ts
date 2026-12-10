@@ -87,6 +87,9 @@ Deno.serve(async (req) => {
       if (!slug || !name) throw new HttpError(400, "Alamat dan nama toko wajib diisi.");
       if (!ownerName || !email) throw new HttpError(400, "Nama dan email Owner wajib diisi.");
       if (password.length < 8) throw new HttpError(400, "Password Owner minimal 8 karakter.");
+      if (!(/[A-Za-z]/.test(password) && /[0-9]/.test(password))) {
+        throw new HttpError(400, "Password Owner harus berisi huruf dan angka.");
+      }
 
       // Cek alamat toko lebih dulu agar tidak membuat akun login yang langsung dihapus lagi.
       const { data: used } = await admin.from("tenants").select("id").eq("slug", slug).maybeSingle();
