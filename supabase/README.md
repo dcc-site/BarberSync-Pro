@@ -36,21 +36,26 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (setelah Fase 1, migrasi `20261210004633`). Semua sama
-dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210032603`, 51 migrasi). Semua
+sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama).
 
 ```
-column      241  97eae7924f1822ef049df73c0014d195
-constraint   74  0b446062f3e8bc64c9c34bf11d67f3c7
-func_grant   98  9c49fcddbfcda418ee965b09d1c23cb5
-function     98  9d230149306ab7293a9fa60b07d2f5a6
-index        46  3bb1d9cae518960af9e5bffb083dd331
+column      244  6d4bb2b39e58b6b059df584e3365b5e0
+constraint   76  c3a20cb1f998e3191d949fba3f5c1560
+func_grant  101  2d134ca3f1f6e2b8a8f55df9b09e98c3
+function    101  f2afc86d14247206c6d963f2fc56284d   (verify.sh: d68eb2e05735a1c7c602dc58c250c1f3)
+index        47  ca3c1bed0721def392d90eb8ad1cbc48
 policy       24  458c9d9bca7e70a433e2ad96e3b0c07a
-rls          24  30fe725ca54c6311d18fd6b33767da43
-table_grant 168  ef3718813a56e23c14e0f9fff496f3e2
+rls          25  b4434f66dc3ef2c8cd0e10b1e451720a
+table_grant 175  4d70c7c673933775905139d8cdf63a64
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
+
+Nomor invoice (`create_transaction`, migrasi `20261210032603`): kunci antrean per toko, dan nomor
+urut harian = nomor tertinggi hari itu + 1 (format `INV-YYYYMMDD-0001`; lebih dari 4 digit bila
+lewat 9999). Dipasang di produksi 10 Desember 2026. Fungsinya identik dengan staging, dan untuk
+9 hari data yang ada, nomor berikutnya sama dengan cara lama.
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
