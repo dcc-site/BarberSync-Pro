@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1–4 dan langkah 5 bagian 1 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **langkah 1–5 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
 
 > **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
 > fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
@@ -159,11 +159,20 @@ Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
      role `authenticated`/`anon`, seperti aplikasi): owner tenant B melihat 0 baris toko
      utama, gagal mengubah cabang toko utama, dan tenant nonaktif ditolak. Catatan
      "RLS aktif tanpa policy" di Supabase Advisor hilang.
-   - **Bagian 2 — rujukan lintas tenant.** Pemeriksaan foreign key di PostgreSQL tidak
-     melewati RLS, jadi fungsi yang menyimpan ID dari kiriman browser tanpa membacanya dulu
-     bisa merujuk data tenant lain (misalnya `barber_id` milik toko lain di item transaksi).
-     Rencana: kunci gabungan `(tenant_id, id)` di tabel induk dan foreign key
-     `(tenant_id, ..._id)` di tabel anak, sehingga database menolak rujukan lintas tenant.
+   - **Bagian 2 — rujukan lintas tenant.** Migrasi: `20261210004126_tenant_composite_fks.sql`,
+     tes: `tenant_composite_fks_test.sql`. **Staging: terpasang.**
+     Pemeriksaan foreign key PostgreSQL tidak melewati RLS, jadi tenant B bisa menyimpan ID
+     milik toko lain. Ke-13 foreign key kini memakai `(tenant_id, id)`; aturan hapus tetap
+     sama (`set null (kolom)` tidak mengosongkan `tenant_id`, `cascade` tetap cascade). Tes
+     menolak foreign key baru yang tidak diawali `tenant_id`.
+     Bukti di staging: hasil fungsi aplikasi identik sebelum dan sesudah. Uji coba yang
+     dibatalkan lewat `save_barber` sebagai owner tenant B: cabang toko utama ditolak (tidak
+     terlihat), akun user toko utama ditolak oleh foreign key baru (sebelumnya diterima).
+     **Sisa yang diketahui:** banyak rujukan adalah kolom teks biasa tanpa foreign key
+     (mis. `appointments.barber_id`, `transaction_items.barber_id`/`item_id`,
+     `transactions.customer_id`, `stock_logs.product_id`). Fungsi membaca rujukan itu lewat
+     RLS, jadi ID toko lain tidak menampilkan data apa pun, tetapi bisa tersimpan sebagai
+     rujukan yatim. Menambah foreign key untuk kolom-kolom ini bisa dilakukan setelah Fase 1.
 6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
    pertama, supaya link booking lama tetap jalan.
 7. **Ubah edge function `admin-users`.**
