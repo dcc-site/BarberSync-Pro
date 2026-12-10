@@ -105,6 +105,11 @@ Aplikasi yang terbuka memeriksanya setiap 5 menit dan saat layar dibuka kembali,
 "Muat Ulang" bila versinya berubah. Setiap rilis: naikkan `CACHE` di `sw.js` dan `version` di
 `version.json` (nilainya sama), dan tulis catatannya di `note`.
 
+Halaman penawaran `/mulai` (`barbersync-v2/mulai.html`): harga paket ada di `js/landing.js`
+(ubah di sana bila harga atau diskon berubah). Nomor WhatsApp tidak ditulis di kode; diambil dari
+`platform_settings.contact_wa` lewat `public_platform_contact()` (migrasi `20261210213029`).
+Gambar di `img/landing/` adalah tangkapan layar toko contoh di staging.
+
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
 
