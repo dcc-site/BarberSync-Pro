@@ -1394,3 +1394,7 @@
     .live-toast .lt-x { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 2px; display: inline-flex; }
     .live-toast .lt-x svg { width: 16px; height: 16px; }
     @media (max-width: 767px) { .live-toast { left: 12px; right: 12px; width: auto; top: 10px; } }
+
+/* Akun khusus pengelola platform: sembunyikan tombol yang hanya berlaku untuk toko */
+body.platform-mode .desktop-header .btn-primary,
+body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }

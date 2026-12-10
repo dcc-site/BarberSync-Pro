@@ -107,6 +107,18 @@
           try {
             user = await rpc('get_my_profile');
           } catch (e) {
+            // Akun khusus pengelola platform tidak terdaftar di toko mana pun.
+            if (/Sesi tidak valid/i.test(String(e && e.message))) {
+              var who = null;
+              try { who = await platformTenants({ action: 'whoami' }); } catch (e2) {}
+              if (who && who.platform_admin) {
+                var au = r.data.user || {};
+                return {
+                  token: r.data.session.access_token,
+                  user: { id: au.id, name: 'Pengelola Platform', email: au.email, role: 'platform', status: 'active', barberProfile: null }
+                };
+              }
+            }
             await client().auth.signOut();
             throw e;
           }
@@ -515,7 +527,8 @@
       document.getElementById('loginPage').classList.add('hidden');
       document.getElementById('appShell').classList.remove('hidden');
 
-      var roleLabel = user.role === 'owner' ? 'Owner' : (user.role === 'manager' ? 'Manager' : (user.role === 'admin' ? 'Kasir' : 'Barber'));
+      var roleLabel = user.role === 'platform' ? 'Pengelola Platform' : user.role === 'owner' ? 'Owner' : (user.role === 'manager' ? 'Manager' : (user.role === 'admin' ? 'Kasir' : 'Barber'));
+      document.body.classList.toggle('platform-mode', user.role === 'platform');
       document.getElementById('sidebarUserName').textContent = user.name;
       document.getElementById('sidebarUserRole').textContent = roleLabel;
       document.getElementById('mobileRoleBadge').textContent = roleLabel;
@@ -523,6 +536,14 @@
       var tav = document.getElementById('topbarAvatar'); if (tav) tav.textContent = user.name.charAt(0).toUpperCase();
       var hav = document.getElementById('headerAvatar'); if (hav) hav.textContent = user.name.charAt(0).toUpperCase();
 
+      if (user.role === 'platform') {
+        // Akun khusus pengelola: tidak memuat data toko apa pun, langsung ke Kelola Toko.
+        APP_STATE.isPlatformAdmin = true;
+        APP_STATE.platformTenants = null;
+        hideLoading();
+        navigateTo('platform');
+        return;
+      }
       APP_STATE.isPlatformAdmin = false;
       renderSidebarMenu();
         refreshAllData(true);
@@ -564,6 +585,7 @@
       APP_STATE.authToken = null;
       APP_STATE.isPlatformAdmin = false;
       APP_STATE.platformTenants = null;
+      document.body.classList.remove('platform-mode');
       try {
         window.localStorage.removeItem('barbersync_token');
         window.localStorage.removeItem('barbersync_user');
@@ -574,6 +596,7 @@
     }
 
     function refreshAllData(isInitial) {
+      if ((APP_STATE.currentUser || {}).role === 'platform') { APP_STATE.platformTenants = null; renderPlatformPage(); return; }
       showLoading('Menyinkronkan data BarberSync Pro...');
       google.script.run
         .withSuccessHandler(function(data) {
@@ -620,6 +643,7 @@
     function hasModule(id) {
       var u = APP_STATE.currentUser;
       if (!u) return false;
+      if (u.role === 'platform') return id === 'platform';
       if (id === 'platform') return !!APP_STATE.isPlatformAdmin;
       if (u.role === 'owner') return true;
       if (id === 'transactions') return hasModule('pos');
@@ -1729,6 +1753,11 @@
           if (APP_STATE.activePage === 'platform') renderPlatformPage();
         })
         .withFailureHandler(function(err) {
+          if (err && /Sesi (berakhir|tidak valid)/i.test(String(err.message || err))) {
+            handleLogout();
+            showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
+            return;
+          }
           APP_STATE.platformTenants = [];
           if (APP_STATE.activePage === 'platform') renderPlatformPage();
           handleServerError(err);
