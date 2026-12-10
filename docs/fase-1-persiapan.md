@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1–6 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **Fase 1 (langkah 1–7) terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
 
 > **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
 > fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
@@ -189,7 +189,18 @@ Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
    ke barber toko utama lewat slug B ditolak.
    **Catatan untuk pembuatan tenant baru:** isi `shop_settings.shop_name` tenant baru,
    karena `public_booking_options` memakai nama bawaan "BarberSync Pro" bila kosong.
-7. **Ubah edge function `admin-users`.**
+7. **Edge function `admin-users`.** **Staging: terpasang (versi 2, `verify_jwt` tetap aktif).**
+   Fungsi ini memakai `service_role` yang melewati RLS, jadi batas toko ditegakkan di kode:
+   - akun staf baru masuk tenant pemanggil (sebelumnya selalu tenant default);
+   - ubah/hapus akun hanya untuk profil di tenant yang sama; akun toko lain dijawab 404
+     "tidak ditemukan". **Sebelumnya hapus akun menerima ID akun mana pun**, sehingga owner
+     satu toko bisa menghapus atau mengganti password akun login toko lain;
+   - pemanggil dari tenant nonaktif ditolak (403).
+   Diuji dengan akun login sungguhan di staging (dibuat sementara, lalu dihapus): owner tenant
+   B membuat, mengubah, dan menghapus stafnya sendiri; ubah dan hapus akun "umpan" di toko
+   utama ditolak 404 dan sidik akun umpan (password, email, nama, role) tidak berubah; setelah
+   tenant B dinonaktifkan, `admin-users` (403) dan `get_all_app_data` lewat HTTP ditolak.
+   Kode diperiksa dengan `deno check`.
 
 Langkah 1–4 tidak mengubah perilaku aplikasi. Langkah 5–7 baru mengubah perilaku, dan
 untuk toko yang ada hasilnya harus sama persis dengan sekarang.
