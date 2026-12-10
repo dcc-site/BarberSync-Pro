@@ -3,7 +3,7 @@
 // Setiap rilis: naikkan CACHE di sini DAN "version" di version.json (nilainya sama),
 // lalu tulis catatan singkat di "note" version.json. Aplikasi yang sedang terbuka akan
 // menampilkan tawaran "Muat Ulang" begitu version.json berubah.
-const CACHE = 'barbersync-shell-v28';
+const CACHE = 'barbersync-shell-v29';
 const SHELL = ['./', './index.html', './config.js', './css/app.css', './js/sw-register.js', './js/logo.js', './js/app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -36,15 +36,15 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210163919`, 57 migrasi). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210220233`, 60 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 111 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 112 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
 column      263  ca40aaaa7b8be31a4edbf8200a66658a
 constraint   95  976958de7102dec9848afb655e0d4e9b
-func_grant  112  d8fc7aad4036ff042a909100cc06d790
-function    112  498aa0a01377a83f878533409566ed19   (verify.sh: 86c24b014fa2d162ca1e6ea4c748cd92)
+func_grant  113  2ce55b10df99b824d6bca200d4531713
+function    113  15f2cd57477397ef7d9096b58a9f8a71   (verify.sh: f797fd8655adab84cd4828123b3185a1)
 index        53  a50a6192b3e6f76a5c82b833ca0a88ce
 policy       26  5efc331cc57c9cc9de9b28dafeccb180
 rls          27  d894d892b906ab3731945fbfff3f9aef
@@ -104,6 +104,11 @@ Pemberitahuan versi baru: `barbersync-v2/version.json` berisi versi aplikasi dan
 Aplikasi yang terbuka memeriksanya setiap 5 menit dan saat layar dibuka kembali, lalu menawarkan
 "Muat Ulang" bila versinya berubah. Setiap rilis: naikkan `CACHE` di `sw.js` dan `version` di
 `version.json` (nilainya sama), dan tulis catatannya di `note`.
+
+Halaman penawaran `/mulai` (`barbersync-v2/mulai.html`): harga paket ada di `js/landing.js`
+(ubah di sana bila harga atau diskon berubah). Nomor WhatsApp tidak ditulis di kode; diambil dari
+`platform_settings.contact_wa` lewat `public_platform_contact()` (migrasi `20261210213029`).
+Gambar di `img/landing/` adalah tangkapan layar toko contoh di staging.
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
