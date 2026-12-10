@@ -10,8 +10,12 @@ create schema extensions;
 create extension pgcrypto schema extensions;
 create extension "uuid-ossp" schema extensions;
 create table auth.users (id uuid primary key, email text);
+-- Seperti auth.uid() asli Supabase: klaim kosong atau tanpa "sub" berarti tidak login (null).
 create function auth.uid() returns uuid language sql stable as $$
-  select nullif(current_setting('request.jwt.claims', true)::jsonb->>'sub', '')::uuid
+  select coalesce(
+    nullif(current_setting('request.jwt.claim.sub', true), ''),
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub'
+  )::uuid
 $$;
 grant usage on schema auth to anon, authenticated, service_role;
 alter database verify set search_path to "$user", public, extensions;

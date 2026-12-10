@@ -3,6 +3,15 @@
   var CFG = window.BARBERSYNC_CONFIG || {};
   var URL_BASE = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   var KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
+  // Toko tujuan dari link /booking?toko=<slug>. Tanpa ?toko= -> toko utama (link lama).
+  // null = format slug tidak valid.
+  var TOKO = (function () {
+    var v = '';
+    try { v = new URLSearchParams(location.search).get('toko') || ''; } catch (e) { v = ''; }
+    v = v.trim().toLowerCase();
+    if (!v) return '';
+    return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v) && v.length <= 40 ? v : null;
+  })();
   var DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
@@ -32,9 +41,11 @@
   function addDays(s, n) { var d = parseDate(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
   function rpc(name, args) {
+    var headers = { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY };
+    if (TOKO) headers['X-Barbersync-Toko'] = TOKO; // database memilih toko dari header ini
     return fetch(URL_BASE + '/rest/v1/rpc/' + name, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY },
+      headers: headers,
       body: JSON.stringify(args || {})
     }).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (body) {
@@ -271,8 +282,14 @@
   }
 
   if (!URL_BASE || !KEY) { fatal('Konfigurasi aplikasi belum lengkap. Hubungi barbershop.'); return; }
+  if (TOKO === null) { fatal('Link booking tidak valid. Periksa kembali link dari barbershop.'); return; }
 
-  rpc('public_booking_options').then(function (o) {
+  var NOT_FOUND = {};
+  (TOKO ? rpc('public_tenant_info').then(function (t) {
+    if (!t || !t.found) throw NOT_FOUND;
+  }) : Promise.resolve()).then(function () {
+    return rpc('public_booking_options');
+  }).then(function (o) {
     opts = o || {};
     opts.services = opts.services || [];
     opts.barbers = opts.barbers || [];
@@ -296,6 +313,10 @@
     $('loading').classList.add('hidden');
     $('form').classList.remove('hidden');
   }).catch(function (e) {
+    if (e === NOT_FOUND) {
+      fatal('Toko "' + TOKO + '" tidak ditemukan atau sedang tidak aktif. Periksa kembali link booking dari barbershop.');
+      return;
+    }
     fatal('Gagal memuat data booking: ' + e.message);
   });
 })();

@@ -1,6 +1,9 @@
 // Supabase Edge Function: admin-users
 // Membuat / mengubah / menghapus akun login (Supabase Auth) + profil role.
 // Hanya bisa dipanggil oleh pengguna login dengan role owner atau manager.
+// Multi-tenant: fungsi ini memakai service_role (melewati RLS), jadi batas toko ditegakkan
+// di sini. Akun baru masuk toko (tenant) pemanggil, dan akun dari toko lain diperlakukan
+// sebagai "tidak ditemukan" untuk ubah maupun hapus.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const cors = {
@@ -31,10 +34,21 @@ Deno.serve(async (req) => {
     if (!user) throw new HttpError(401, "Sesi berakhir, silakan masuk lagi");
 
     const admin = createClient(url, svc, { auth: { persistSession: false } });
-    const { data: me } = await admin.from("profiles").select("role,status").eq("id", user.id).maybeSingle();
+    const { data: me } = await admin.from("profiles").select("role,status,tenant_id").eq("id", user.id).maybeSingle();
     if (!me || String(me.status).toLowerCase() !== "active") throw new HttpError(403, "Akun tidak aktif atau tidak valid.");
+    const { data: tenant } = await admin.from("tenants").select("status").eq("id", me.tenant_id).maybeSingle();
+    if (!tenant || tenant.status !== "active") {
+      throw new HttpError(403, "Akses toko ini sedang dinonaktifkan. Hubungi pengelola BarberSync.");
+    }
     if (!["owner", "manager"].includes(me.role)) throw new HttpError(403, "Akses ditolak: Anda tidak memiliki izin untuk aksi ini.");
     const isOwner = me.role === "owner";
+    const tenantId: string = me.tenant_id;
+
+    // Profil target hanya dianggap ada bila satu toko dengan pemanggil.
+    const findTarget = async (id: string) => {
+      const { data } = await admin.from("profiles").select("role").eq("id", id).eq("tenant_id", tenantId).maybeSingle();
+      return data;
+    };
 
     const body = await req.json();
 
@@ -61,7 +75,7 @@ Deno.serve(async (req) => {
           throw new HttpError(400, /already|registered|exists/i.test(m) ? `Email "${email}" sudah digunakan oleh akun lain.` : m);
         }
         const { error: perr } = await admin.from("profiles").insert({
-          id: created.user.id, name, email, role, status: status || "active",
+          id: created.user.id, name, email, role, status: status || "active", tenant_id: tenantId,
         });
         if (perr) {
           await admin.auth.admin.deleteUser(created.user.id);
@@ -71,7 +85,7 @@ Deno.serve(async (req) => {
       }
 
       // Update akun yang sudah ada
-      const { data: target } = await admin.from("profiles").select("role").eq("id", id).maybeSingle();
+      const target = await findTarget(id);
       if (!target) throw new HttpError(404, "Akun pengguna tidak ditemukan.");
       if (!isOwner && !MANAGER_ALLOWED.includes(target.role)) {
         throw new HttpError(403, "Manager tidak boleh mengubah akun Owner atau Manager.");
@@ -89,7 +103,7 @@ Deno.serve(async (req) => {
       const prof: Record<string, unknown> = { name, role };
       if (email) prof.email = email;
       if (status) prof.status = status;
-      const { error: perr } = await admin.from("profiles").update(prof).eq("id", id);
+      const { error: perr } = await admin.from("profiles").update(prof).eq("id", id).eq("tenant_id", tenantId);
       if (perr) throw new HttpError(400, perr.message);
       return json({ success: true, id, message: "Data akun pengguna diperbarui." });
     }
@@ -99,6 +113,7 @@ Deno.serve(async (req) => {
       const id = String(body.id ?? "");
       if (!id) throw new HttpError(400, "ID akun wajib diisi.");
       if (id === user.id) throw new HttpError(400, "Anda tidak dapat menghapus akun Anda sendiri yang sedang login.");
+      if (!(await findTarget(id))) throw new HttpError(404, "Akun pengguna tidak ditemukan.");
       const { error: derr } = await admin.auth.admin.deleteUser(id);
       if (derr) throw new HttpError(400, derr.message);
       return json({ success: true, message: "Akun pengguna berhasil dihapus." });

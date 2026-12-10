@@ -9,6 +9,18 @@ sebagai migrasi di `migrations/`, sesuai riwayat yang tersimpan di Supabase
    dengan format `YYYYMMDDHHMMSS_nama_singkat.sql`. Jangan mengubah file lama.
 2. Uji dulu secara lokal (lihat di bawah), lalu di staging, baru di produksi.
 3. Nama dan versi migrasi di repo harus sama dengan yang tercatat di Supabase.
+4. **Multi-tenant (sejak Desember 2026).** Data tiap toko dipisah oleh Row Level Security
+   (lihat `docs/fase-1-persiapan.md`). Untuk setiap objek baru:
+   - Fungsi baru di schema `public`: tambahkan `alter function ... owner to barbersync_app;`.
+     Fungsi milik `postgres` melewati RLS dan bisa membocorkan data antar toko.
+     `tests/tenant_isolation_test.sql` gagal bila ada yang lupa.
+   - Tabel data toko baru: kolom `tenant_id text not null default coalesce(current_tenant_id(),
+     default_tenant_id()) references tenants(id)`, `grant select, insert, update, delete ...
+     to barbersync_app`, dan policy `tenant_isolation` seperti tabel lain.
+   - Menulis `shop_settings`/`permissions`: kuncinya `(tenant_id, key)` / `(tenant_id, role)`.
+   - Foreign key baru antar tabel toko: `foreign key (tenant_id, x_id) references induk(tenant_id, id)`,
+     dengan `on delete set null (x_id)` bila perlu dikosongkan (jangan sampai `tenant_id` ikut kosong).
+   - Jangan pernah memberi role `barbersync_app` ke `authenticator`, `anon`, atau `authenticated`.
 
 ## Menguji migrasi secara lokal
 Membangun ulang database dari nol di PostgreSQL lokal sementara, lalu mencetak
