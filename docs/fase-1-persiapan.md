@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1–3 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **langkah 1–4 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
 
 > **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
 > fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
@@ -130,7 +130,20 @@ Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
    toko utama. Kedua fungsi baru tidak bisa dipanggil langsung dari browser.
    Catatan: tiruan `auth.uid()` di `verify/supabase_stub.sql` diperbaiki agar sama dengan
    versi asli Supabase (klaim kosong = tidak login), karena booking publik kini memanggilnya.
-4. **Pecah kunci unik per tenant**: `shop_settings`, `permissions`, `invoice_no`.
+4. **Pecah kunci unik per tenant**: `shop_settings` (`tenant_id, key`), `permissions`
+   (`tenant_id, role`), `transactions` (`tenant_id, invoice_no`). Migrasi:
+   `20261210002526_tenant_unique_keys.sql`, tes: `tenant_unique_keys_test.sql`.
+   **Staging: terpasang.** Fungsi yang ikut diubah:
+   - `save_shop_settings`: `on conflict (tenant_id, key)`.
+   - `save_permissions`: dulu menghapus **seluruh** tabel `permissions` sebelum menyimpan;
+     kini hanya baris tenant pemanggil. Tanpa perbaikan ini, owner satu toko akan menghapus
+     hak akses semua toko lain.
+   - `create_transaction`: nomor urut invoice harian dihitung per tenant (tiap toko mulai 0001).
+   Di staging, isi pengaturan, hak akses, dan transaksi identik sebelum dan sesudah; uji
+   coba yang dibatalkan membuktikan simpan pengaturan/hak akses tenant B tidak mengubah toko
+   utama. Migrasi berikutnya yang menulis `shop_settings`/`permissions` harus memakai kunci baru.
+   Catatan: penomoran invoice berbasis `count(*)` bisa bentrok bila dua kasir menyimpan
+   bersamaan (sudah ada sebelum Fase 1); kunci unik menolak yang kedua, tidak menimpanya.
 5. **Ubah fungsi kelompok B**, lalu C, E, F, G. Satu kelompok per migrasi.
 6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
    pertama, supaya link booking lama tetap jalan.
