@@ -3746,7 +3746,9 @@
 
       var trxBranch = getMyBranchId();
       if (!trxBranch && APP_STATE.currentUser.role !== 'owner') {
-        if (getActiveBranches().length) {
+        // toko satu cabang: staf tanpa cabang tugas bekerja di cabang itu (sama dengan my_work_branch())
+        if (getActiveBranches().length === 1) trxBranch = getActiveBranches()[0].id;
+        else if (getActiveBranches().length) {
           showToast('warning', 'Akun Anda belum ditugaskan ke cabang. Hubungi Owner.');
           return;
         }
