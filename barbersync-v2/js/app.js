@@ -1320,9 +1320,10 @@
           '<span><strong>Buka booking online otomatis sesuai jadwal kerja</strong>' +
           '<span style="display:block;font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Berlaku untuk semua barber. Pelanggan bisa booking setiap hari kerja barber, pada jam dan kuota/hari di Jadwal Kerja Mingguan, sampai 30 hari ke depan. Hari libur mingguan dan tanggal di Libur / Tidak Tersedia tetap tertutup. Slot tanggal khusus di bawah tetap bisa dipakai untuk mengubah jam atau kuota hari tertentu.</span></span>' +
         '</label>' : '';
-      var autoNote = (autoOpen && u.role !== 'owner') ? '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 8px;">Booking online terbuka otomatis setiap hari kerja Anda sesuai jadwal mingguan. Buka slot di sini hanya bila jam atau kuota tanggal tertentu berbeda.</p>' : '';
       var slotFormHtml = canEditSlots ?
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Pelanggan hanya bisa booking online pada tanggal yang dibuka di sini. Tanpa slot booking, nama barber tetap tampil di halaman booking tetapi tidak bisa dipilih. Contoh: besok buka 2 slot antara jam 13:00 - 17:00; setelah 2 booking masuk, tanggal itu otomatis penuh.</p>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">' + (autoOpen
+            ? 'Booking online sudah terbuka otomatis sesuai jadwal mingguan. Buka slot tanggal tertentu di sini hanya bila jam atau kuota hari itu berbeda, misalnya besok hanya 2 slot antara jam 13:00 - 17:00.'
+            : 'Pelanggan hanya bisa booking online pada tanggal yang dibuka di sini. Tanpa slot booking, nama barber tetap tampil di halaman booking tetapi tidak bisa dipilih. Contoh: besok buka 2 slot antara jam 13:00 - 17:00; setelah 2 booking masuk, tanggal itu otomatis penuh.') + '</p>' +
           '<div class="sch-form">' +
           '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="sdDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
           '<div class="form-group"><label class="form-label">Jam buka - jam tutup slot</label>' +
@@ -1369,7 +1370,7 @@
             '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Libur Mendatang</h3>' + (offRows || emptyLine('Tidak ada jadwal libur mendatang.')) + '</div>' +
             (hasModule('booking_slots') && !canEditSlots ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking</h3>' + (slotRows || slotEmpty) + '</div>' : '') +
           '</div>' +
-          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + autoNote + slotFormHtml +
+          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + slotFormHtml +
             '<div style="margin-top:16px;">' + (slotRows || slotEmpty) + '</div></div>' : '');
         return;
       }
