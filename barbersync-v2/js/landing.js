@@ -38,7 +38,7 @@
         (p.top ? '<span class="tag">Paling populer</span>' : '') +
         '<h3>' + p.name + '</h3><p class="for">' + p.for + '</p>' +
         '<div class="was">Normal <s>' + rp(normal) + '</s><span class="disc">&minus;50%</span></div>' +
-        '<div><span class="price">' + rp(normal * D) + '</span> <span class="per">/ ' + (yearly ? 'tahun' : 'bulan') + '</span></div>' +
+        '<div><span class="price" data-v="' + (normal * D) + '">' + rp(normal * D) + '</span> <span class="per">/ ' + (yearly ? 'tahun' : 'bulan') + '</span></div>' +
         '<p class="eq">' + (yearly ? 'Setara ' + rp(yearPrice(p) / 12 * D) + ' per bulan' : 'Harga khusus 10 toko pertama') + '</p>' +
         '<div class="limits">' + p.lim.map(function (l) { return '<span>' + l + '</span>'; }).join('') + '</div>' +
         '<ul>' + (p.plus ? '<li class="plus">' + p.plus + '</li>' : '') +
@@ -49,11 +49,67 @@
     applyWa();
   }
 
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Angka harga "berjalan" dari harga lama ke harga baru saat ganti bulanan/tahunan.
+  function countPrices(from) {
+    var els = document.querySelectorAll('#plans .price');
+    if (reduceMotion || !window.requestAnimationFrame) return;
+    var t0 = null, dur = 550;
+    var to = Array.prototype.map.call(els, function (el) { return Number(el.getAttribute('data-v')); });
+    function step(ts) {
+      if (t0 === null) t0 = ts;
+      var k = Math.min(1, (ts - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      for (var i = 0; i < els.length; i++) els[i].textContent = rp(from[i] + (to[i] - from[i]) * e);
+      if (k < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
   function setYearly(y) {
+    if (yearly === y) return;
+    var from = Array.prototype.map.call(document.querySelectorAll('#plans .price'), function (el) { return Number(el.getAttribute('data-v')); });
     yearly = y;
     document.getElementById('bm').setAttribute('aria-pressed', String(!y));
     document.getElementById('by').setAttribute('aria-pressed', String(y));
     drawPlans();
+    var grid = document.getElementById('plans');
+    grid.classList.remove('swap'); void grid.offsetWidth; grid.classList.add('swap');
+    countPrices(from);
+  }
+
+  // Bagian halaman muncul perlahan saat digulir ke layar.
+  function setupReveal() {
+    if (reduceMotion || !('IntersectionObserver' in window)) return;
+    var groups = ['.sec', '.sub', '.toggle', '.why', '.feat-text', '.feat figure', '.steps li', '.plan', '.box', 'details', '.final .wrap'];
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (!en.isIntersecting) return;
+        var el = en.target;
+        el.classList.add('in'); io.unobserve(el);
+        // Setelah selesai muncul, kembalikan ke keadaan biasa agar efek hover tidak tertunda.
+        setTimeout(function () { el.classList.remove('reveal', 'in'); el.style.transitionDelay = ''; }, 1400);
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+    groups.forEach(function (sel) {
+      var els = document.querySelectorAll(sel);
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el.closest('.hero')) continue;
+        var idx = Array.prototype.indexOf.call(el.parentNode.children, el);
+        el.classList.add('reveal');
+        if (/why|steps|plan|box|details/.test(sel)) el.style.transitionDelay = Math.min(idx, 5) * 90 + 'ms';
+        io.observe(el);
+      }
+    });
+  }
+
+  function setupHeader() {
+    var top = document.querySelector('.top');
+    if (!top) return;
+    var on = function () { top.classList.toggle('scrolled', window.scrollY > 8); };
+    window.addEventListener('scroll', on, { passive: true });
+    on();
   }
 
   function loadContact() {
@@ -84,6 +140,8 @@
     var yr = document.getElementById('yr');
     if (yr) yr.textContent = new Date().getFullYear();
     drawPlans();
+    setupReveal();
+    setupHeader();
     loadContact();
   });
 })();
