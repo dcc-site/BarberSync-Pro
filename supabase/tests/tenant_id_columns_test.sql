@@ -9,12 +9,13 @@ declare
     'transactions', 'user_permissions'];
   t text; n int;
 begin
-  -- 1. semua 22 tabel punya tenant_id wajib, bawaan TNT-UTAMA, dan merujuk ke tenants
+  -- 1. semua 22 tabel punya tenant_id wajib berisi nilai bawaan, dan merujuk ke tenants
+  --    (isi nilai bawaannya diuji di tenant_id_default_test.sql)
   foreach t in array v_tables loop
     if not exists (
       select 1 from information_schema.columns
        where table_schema = 'public' and table_name = t and column_name = 'tenant_id'
-         and is_nullable = 'NO' and column_default like '%TNT-UTAMA%') then
+         and is_nullable = 'NO' and column_default is not null) then
       raise exception 'TES GAGAL 1: kolom tenant_id di % tidak sesuai', t;
     end if;
     if not exists (

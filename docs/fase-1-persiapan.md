@@ -1,6 +1,9 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1–2 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **langkah 1–3 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+
+> **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
+> fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
 
 ## Ringkasan untuk pemilik
 
@@ -119,9 +122,14 @@ Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
    menghitung ulang harga booking setiap kali barisnya diubah. Di staging, sidik data
    booking (harga, durasi, cabang) dan jumlah baris semua tabel sama sebelum dan sesudah.
    Karena kolom bisa langsung diwajibkan, bagian "not null" dari langkah 4 sudah selesai.
-3. **Ganti nilai bawaan `tenant_id`** dengan tenant milik user yang login (tenant utama
-   untuk booking publik tanpa login), supaya data baru dari tenant kedua masuk ke
-   tenantnya sendiri.
+3. **Ganti nilai bawaan `tenant_id`** menjadi `coalesce(current_tenant_id(), default_tenant_id())`:
+   tenant dari profil user yang login, atau toko utama bila tidak login (booking publik,
+   edge function `admin-users`). Migrasi: `20261210001109_tenant_id_default_from_login.sql`,
+   tes: `tenant_id_default_test.sql`. **Staging: terpasang.** Uji coba yang dibatalkan di
+   staging membuktikan cabang dari owner tenant B masuk tenant B dan data tanpa login masuk
+   toko utama. Kedua fungsi baru tidak bisa dipanggil langsung dari browser.
+   Catatan: tiruan `auth.uid()` di `verify/supabase_stub.sql` diperbaiki agar sama dengan
+   versi asli Supabase (klaim kosong = tidak login), karena booking publik kini memanggilnya.
 4. **Pecah kunci unik per tenant**: `shop_settings`, `permissions`, `invoice_no`.
 5. **Ubah fungsi kelompok B**, lalu C, E, F, G. Satu kelompok per migrasi.
 6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
