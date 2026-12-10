@@ -1669,7 +1669,7 @@
       var head =
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">' +
           '<div>' +
-            '<h2 style="font-size:1.25rem;font-weight:800;">Kelola Toko</h2>' +
+            '<h2 style="font-size:1.25rem;font-weight:800;">Daftar Toko</h2>' +
             '<p style="font-size:0.85rem;color:var(--text-muted);">Semua toko yang memakai BarberSync. Data tiap toko tetap terpisah.</p>' +
           '</div>' +
           '<div style="display:flex;gap:8px;">' +
@@ -1750,7 +1750,7 @@
         '<form id="platformTenantForm" onsubmit="submitPlatformTenantForm(event)">' +
           '<div style="font-weight:700;font-size:0.85rem;margin:4px 0 8px;">Data toko</div>' +
           field('ptName', 'Nama Toko', 'text', '', 'required maxlength="80" oninput="suggestPlatformSlug()"') +
-          field('ptSlug', 'Alamat Booking', 'text', 'Huruf kecil, angka, dan tanda minus; 3–40 karakter. Link booking: <span id="ptSlugPreview">-</span>', 'required minlength="3" maxlength="40" pattern="[a-z0-9]([a-z0-9-]*[a-z0-9])?" oninput="this.dataset.touched=1;updatePlatformSlugPreview()"') +
+          field('ptSlug', 'Alamat Booking', 'text', 'Huruf kecil, angka, dan tanda minus; 3–40 karakter. Link booking: <span id="ptSlugPreview">-</span>', 'required minlength="3" maxlength="40" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" oninput="this.dataset.touched=1;updatePlatformSlugPreview()"') +
           field('ptPhone', 'Telepon Toko', 'text', '', 'maxlength="30"') +
           field('ptAddress', 'Alamat Toko', 'text', '', 'maxlength="200"') +
           field('ptBranch', 'Nama Cabang Pertama', 'text', 'Kosongkan untuk "Cabang Utama".', 'maxlength="80"') +
