@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1–5 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **langkah 1–6 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
 
 > **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
 > fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
@@ -173,8 +173,22 @@ Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
      `transactions.customer_id`, `stock_logs.product_id`). Fungsi membaca rujukan itu lewat
      RLS, jadi ID toko lain tidak menampilkan data apa pun, tetapi bisa tersimpan sebagai
      rujukan yatim. Menambah foreign key untuk kolom-kolom ini bisa dilakukan setelah Fase 1.
-6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
-   pertama, supaya link booking lama tetap jalan.
+6. **Booking publik per toko.** Link: `/booking?toko=<slug>`. Migrasi:
+   `20261210004633_tenant_public_booking_slug.sql`, tes: `tenant_public_booking_test.sql`.
+   **Staging: terpasang.** `booking.js` mengirim slug lewat header `X-Barbersync-Toko`;
+   `app_tenant_id()` memakainya **hanya bila tidak ada user login** (staf yang login tetap
+   terkunci ke tokonya). Keenam fungsi `public_*` tidak diubah. Tanpa header -> toko utama
+   (link lama tetap jalan); slug tidak dikenal/toko nonaktif -> tidak ada data dan
+   penyimpanan ditolak. Nilai bawaan `tenant_id` di 22 tabel kini `app_tenant_id()`.
+   Fungsi baru `public_tenant_info()` dipakai `booking.js` untuk menampilkan
+   "Toko tidak ditemukan". Hanya 6 fungsi `public_*` + `public_tenant_info` yang bisa
+   dipanggil tanpa login. CORS Supabase mengizinkan header ini (diuji dengan preflight).
+   Bukti di staging lewat HTTP: tanpa header dan dengan slug `utama` hasilnya identik dengan
+   sebelum migrasi; slug tidak dikenal -> 0 cabang/layanan. Uji coba yang dibatalkan sebagai
+   `anon`: booking lewat slug tenant B tercatat di tenant B (booking dan pelanggan), booking
+   ke barber toko utama lewat slug B ditolak.
+   **Catatan untuk pembuatan tenant baru:** isi `shop_settings.shop_name` tenant baru,
+   karena `public_booking_options` memakai nama bawaan "BarberSync Pro" bila kosong.
 7. **Ubah edge function `admin-users`.**
 
 Langkah 1–4 tidak mengubah perilaku aplikasi. Langkah 5–7 baru mengubah perilaku, dan

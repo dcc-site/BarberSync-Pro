@@ -16,7 +16,7 @@ begin
             where table_schema = 'public' and column_name = 'tenant_id' loop
     if (select column_default from information_schema.columns
          where table_schema = 'public' and table_name = t and column_name = 'tenant_id')
-       not like '%current_tenant_id()%default_tenant_id()%' then
+       not like '%app_tenant_id()%' then
       raise exception 'TES GAGAL 1: nilai bawaan tenant_id di % tidak memakai login', t;
     end if;
   end loop;
