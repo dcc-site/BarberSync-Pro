@@ -1,6 +1,6 @@
 /* Service worker BarberSync Pro — jaringan dulu, cache hanya sebagai cadangan.
    Permintaan ke Supabase dan CDN tidak disentuh, jadi data selalu terbaru. */
-const CACHE = 'barbersync-shell-v19';
+const CACHE = 'barbersync-shell-v21';
 const SHELL = ['./', './index.html', './config.js', './css/app.css', './js/sw-register.js', './js/logo.js', './js/app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

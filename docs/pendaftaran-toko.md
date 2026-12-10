@@ -126,3 +126,8 @@ pengelola tetap ditolak. Tampilan HP rapi. Semua akun dan data uji sudah dihapus
 4. Akun khusus pengelola: dibuat pemilik di Supabase Dashboard, lalu didaftarkan ke
    `platform_admins` (1 pengelola, tanpa profil toko).
 5. Pemilik mencoba masuk dengan akun khusus di produksi: berhasil, dinyatakan aman.
+6. Link booking pendek `/t/<alamat-toko>` dan perbaikan tombol Link Pelanggan dipasang lewat
+   PR #45 (merge `6eb8d05`).
+   - `/t/utama` (dengan atau tanpa `/` di akhir) diteruskan ke booking toko utama.
+   - Toko yang tidak ada menampilkan pesan "tidak ditemukan", dan link lama `/booking` tetap normal.
+   - Tidak ada error JavaScript.
