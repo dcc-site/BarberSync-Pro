@@ -11,6 +11,8 @@
 //   { action: "set_status", tenant_id, status: "active" | "suspended" }
 //   { action: "set_plan", tenant_id, plan, plan_until?, is_trial?, extra_branches?, extra_staff?,
 //     discount_pct?, plan_note? }   -> paket & masa aktif toko (platform_set_tenant_plan)
+//   { action: "set_announcement", text, level?: "info" | "warning", until?: "YYYY-MM-DD" }
+//     -> pengumuman untuk semua toko (platform_set_announcement); text kosong = hapus
 //
 // "create" membuat akun login Owner (Auth Admin API) lalu memanggil platform_create_tenant,
 // yang membuat toko dan isi awalnya dalam satu transaksi. Bila langkah kedua gagal, akun login
@@ -58,6 +60,7 @@ Deno.serve(async (req) => {
         success: true,
         tenants: await rpc("platform_list_tenants", {}),
         plans: await rpc("platform_list_plans", {}),
+        announcement: await rpc("public_announcement", {}),
       });
     }
 
@@ -74,6 +77,14 @@ Deno.serve(async (req) => {
           plan_until: body.plan_until ?? "", is_trial: !!body.is_trial,
           extra_branches: body.extra_branches ?? 0, extra_staff: body.extra_staff ?? 0,
           discount_pct: body.discount_pct ?? 0, plan_note: String(body.plan_note ?? ""),
+        },
+      }));
+    }
+
+    if (body.action === "set_announcement") {
+      return json(await rpc("platform_set_announcement", {
+        payload: {
+          text: String(body.text ?? ""), level: String(body.level ?? "info"), until: String(body.until ?? ""),
         },
       }));
     }
