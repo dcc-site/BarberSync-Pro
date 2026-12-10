@@ -1,6 +1,6 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **langkah 1–4 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **langkah 1–4 dan langkah 5 bagian 1 terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
 
 > **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
 > fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
@@ -29,10 +29,13 @@ Status: **langkah 1–4 terpasang di staging dan lulus tes; belum diterapkan ke 
 
 1. **Satu database bersama**, setiap baris data diberi kolom `tenant_id`.
    Database terpisah per tenant ditolak karena biaya dan beban operasionalnya.
-2. **Isolasi ditegakkan di fungsi database.** Aplikasi mengakses data lewat fungsi
-   `security definer`, bukan lewat policy RLS per tabel (tidak ada `create policy` di
-   migrasi). Maka setiap fungsi wajib memfilter `tenant_id`. Sebagai pengaman kedua,
-   tabel tetap tertutup untuk akses langsung.
+2. **Isolasi ditegakkan oleh database (Row Level Security)**, bukan filter manual di tiap
+   fungsi. *(Diubah 10 Desember 2026; rencana awal adalah filter manual di ~80 fungsi.)*
+   Aplikasi mengakses data lewat fungsi `security definer`. Dulu fungsi itu dimiliki
+   `postgres`, yang melewati RLS. Kini semua fungsi dimiliki role `barbersync_app` (tanpa
+   BYPASSRLS), dan tiap tabel punya policy `tenant_id = app_tenant_id()`. Alasan: filter
+   manual yang terlewat membocorkan data tanpa ketahuan; dengan RLS, kesalahan muncul
+   sebagai error yang terlihat. Tabel tetap tertutup untuk akses langsung dari browser.
 3. **Satu user milik satu tenant.** User yang bekerja di beberapa tenant ditunda.
 4. **Tenant diketahui dari akun yang login**, bukan dari parameter yang dikirim browser.
    Browser tidak boleh bisa memilih tenant lain.
@@ -144,7 +147,23 @@ Setiap langkah adalah migrasi terpisah, diuji di staging, lalu produksi.
    utama. Migrasi berikutnya yang menulis `shop_settings`/`permissions` harus memakai kunci baru.
    Catatan: penomoran invoice berbasis `count(*)` bisa bentrok bila dua kasir menyimpan
    bersamaan (sudah ada sebelum Fase 1); kunci unik menolak yang kedua, tidak menimpanya.
-5. **Ubah fungsi kelompok B**, lalu C, E, F, G. Satu kelompok per migrasi.
+5. **Isolasi data antar tenant.**
+   - **Bagian 1 — RLS untuk semua fungsi.** Migrasi: `20261210003347_tenant_rls_isolation.sql`,
+     tes: `tenant_isolation_test.sql`. **Staging: terpasang.**
+     Role `barbersync_app` memiliki 94 fungsi; `current_tenant_id`, `default_tenant_id`,
+     `app_tenant_id` tetap milik `postgres`. 22 tabel punya policy `tenant_isolation`.
+     `barbersync_app` mewarisi `authenticated` hanya untuk `auth.uid()` (postgres tidak
+     berwenang memberi akses schema `auth`). `app_assert` menolak tenant nonaktif.
+     Bukti di staging: hasil `get_all_app_data`, `get_my_profile`, `public_booking_options`,
+     dan `get_live_updates` identik sebelum dan sesudah. Uji coba yang dibatalkan (sebagai
+     role `authenticated`/`anon`, seperti aplikasi): owner tenant B melihat 0 baris toko
+     utama, gagal mengubah cabang toko utama, dan tenant nonaktif ditolak. Catatan
+     "RLS aktif tanpa policy" di Supabase Advisor hilang.
+   - **Bagian 2 — rujukan lintas tenant.** Pemeriksaan foreign key di PostgreSQL tidak
+     melewati RLS, jadi fungsi yang menyimpan ID dari kiriman browser tanpa membacanya dulu
+     bisa merujuk data tenant lain (misalnya `barber_id` milik toko lain di item transaksi).
+     Rencana: kunci gabungan `(tenant_id, id)` di tabel induk dan foreign key
+     `(tenant_id, ..._id)` di tabel anak, sehingga database menolak rujukan lintas tenant.
 6. **Ubah booking publik (D)** dan `booking.js`. Tanpa slug, booking memakai tenant
    pertama, supaya link booking lama tetap jalan.
 7. **Ubah edge function `admin-users`.**

@@ -3,7 +3,7 @@ do $test$
 declare
   u_oa uuid := gen_random_uuid(); u_ob uuid := gen_random_uuid();  -- owner toko utama / tenant B
   u_ba uuid := gen_random_uuid(); u_bb uuid := gen_random_uuid();  -- barber toko utama / tenant B
-  v_items text := '[{"item_type":"service","item_id":"SRV-001","item_name":"Haircut","barber_id":"%s","qty":1,"unit_price":65000}]';
+  v_items text := '[{"item_type":"service","item_id":"%s","item_name":"Haircut","barber_id":"%s","qty":1,"unit_price":65000}]';
   v_today text := to_char(now() at time zone 'Asia/Jakarta', 'YYYYMMDD');
   v_perm_a int; v_inv_a1 text; v_inv_a2 text; v_inv_b1 text;
 begin
@@ -15,8 +15,12 @@ begin
     (u_ob, 'Owner B', 'kob@t', 'owner', 'active', 'TNT-KB'), (u_bb, 'Barber B', 'kbb@t', 'barber', 'active', 'TNT-KB');
   insert into barbers(id, user_id, name, commission_type, commission_value, status, staff_role, branch_id) values
     ('KB-A', u_ba, 'Barber A', 'percent', 40, 'available', 'barber', 'BRC-001');
+  -- tenant B punya cabang & layanan sendiri (data toko utama tidak terlihat olehnya)
+  insert into branches(id, name, address, phone, is_active, tenant_id) values ('BRC-KB', 'Cabang B', '', '', true, 'TNT-KB');
+  insert into services(id, name, category, duration_minutes, price, is_active, tenant_id) values
+    ('SRV-KB', 'Haircut B', 'Haircut', 45, 65000, true, 'TNT-KB');
   insert into barbers(id, user_id, name, commission_type, commission_value, status, staff_role, branch_id, tenant_id) values
-    ('KB-B', u_bb, 'Barber B', 'percent', 40, 'available', 'barber', 'BRC-001', 'TNT-KB');
+    ('KB-B', u_bb, 'Barber B', 'percent', 40, 'available', 'barber', 'BRC-KB', 'TNT-KB');
   select count(*) into v_perm_a from permissions where tenant_id = 'TNT-UTAMA';
   if v_perm_a = 0 then raise exception 'TES GAGAL 0: data awal hak akses toko utama kosong'; end if;
 
@@ -57,11 +61,11 @@ begin
   -- 3. nomor invoice dihitung per tenant
   perform set_config('request.jwt.claims', json_build_object('sub', u_ba)::text, true);
   perform shift_open('{"opening_cash":0}');
-  v_inv_a1 := create_transaction(format('{"payment_method":"QRIS","items":%s}', format(v_items, 'KB-A'))::jsonb)->'transaction'->>'invoice_no';
-  v_inv_a2 := create_transaction(format('{"payment_method":"QRIS","items":%s}', format(v_items, 'KB-A'))::jsonb)->'transaction'->>'invoice_no';
+  v_inv_a1 := create_transaction(format('{"payment_method":"QRIS","items":%s}', format(v_items, 'SRV-001', 'KB-A'))::jsonb)->'transaction'->>'invoice_no';
+  v_inv_a2 := create_transaction(format('{"payment_method":"QRIS","items":%s}', format(v_items, 'SRV-001', 'KB-A'))::jsonb)->'transaction'->>'invoice_no';
   perform set_config('request.jwt.claims', json_build_object('sub', u_bb)::text, true);
   perform shift_open('{"opening_cash":0}');
-  v_inv_b1 := create_transaction(format('{"payment_method":"QRIS","items":%s}', format(v_items, 'KB-B'))::jsonb)->'transaction'->>'invoice_no';
+  v_inv_b1 := create_transaction(format('{"payment_method":"QRIS","items":%s}', format(v_items, 'SRV-KB', 'KB-B'))::jsonb)->'transaction'->>'invoice_no';
   if v_inv_a1 is null or v_inv_b1 is null then
     raise exception 'TES GAGAL 3: nomor invoice tidak dikembalikan (a1=%, b1=%)', v_inv_a1, v_inv_b1;
   end if;
