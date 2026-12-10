@@ -1,10 +1,10 @@
 # Persiapan Fase 1: Fondasi Multi-Tenant
 
-Status: **Fase 1 (langkah 1–7) terpasang di staging dan lulus tes; belum diterapkan ke produksi.**
+Status: **Fase 1 (langkah 1–7) terpasang di staging dan di produksi (10 Desember 2026).**
 Rencana pemasangan ke produksi: `docs/fase-1-produksi.md`.
 
-> **Jangan membuat tenant kedua di produksi** sebelum langkah 5–7 selesai. Sampai saat itu
-> fungsi aplikasi belum memfilter tenant, sehingga user tenant kedua bisa melihat data toko utama.
+> Tenant kedua secara teknis sudah aman dibuat (data terpisah oleh RLS), tetapi cara membuatnya
+> beserta pengaturan awal (nama toko, hak akses) belum disiapkan. Lihat `docs/fase-1-produksi.md`.
 
 ## Ringkasan untuk pemilik
 

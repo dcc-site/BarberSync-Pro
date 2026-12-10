@@ -7,12 +7,23 @@ declare
   v_leaks text := '';
 begin
   -- 0. pengaman: semua fungsi aplikasi dimiliki barbersync_app, kecuali 3 penentu tenant
+  --    dan fungsi platform_* (khusus edge function platform-tenants)
   select string_agg(p.proname, ', ') into k from pg_proc p
    where p.pronamespace = 'public'::regnamespace
      and pg_get_userbyid(p.proowner) <> 'barbersync_app'
-     and p.proname not in ('current_tenant_id', 'default_tenant_id', 'app_tenant_id');
+     and p.proname not in ('current_tenant_id', 'default_tenant_id', 'app_tenant_id')
+     and p.proname not like 'platform\_%';
   if k is not null then
     raise exception 'TES GAGAL 0: fungsi bukan milik barbersync_app (tambahkan "alter function ... owner to barbersync_app"): %', k;
+  end if;
+  -- fungsi platform_* melewati RLS: tidak boleh bisa dipanggil pengguna aplikasi
+  select string_agg(p.proname, ', ') into k from pg_proc p
+   where p.pronamespace = 'public'::regnamespace and p.proname like 'platform\_%'
+     and (has_function_privilege('anon', p.oid, 'execute')
+          or has_function_privilege('authenticated', p.oid, 'execute')
+          or has_function_privilege('barbersync_app', p.oid, 'execute'));
+  if k is not null then
+    raise exception 'TES GAGAL 0: fungsi platform bisa dipanggil pengguna aplikasi: %', k;
   end if;
   if (select rolbypassrls or rolsuper from pg_roles where rolname = 'barbersync_app') then
     raise exception 'TES GAGAL 0: barbersync_app melewati RLS';

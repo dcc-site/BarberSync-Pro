@@ -72,6 +72,24 @@
         return res.data;
       }
 
+      // Pengelola platform (bukan pengguna toko): fungsi platform-tenants menolak akun lain.
+      async function platformTenants(body) {
+        await requireSession();
+        var res = await client().functions.invoke('platform-tenants', { body: body });
+        if (res.error) {
+          var m = res.error.message;
+          try {
+            if (res.error.context && typeof res.error.context.json === 'function') {
+              var j = await res.error.context.json();
+              if (j && j.error) m = j.error;
+            }
+          } catch (e) {}
+          throw new Error(m);
+        }
+        if (res.data && res.data.error) throw new Error(res.data.error);
+        return res.data;
+      }
+
       window.__sbSignOut = function() {
         try { return client().auth.signOut(); } catch (e) {}
       };
@@ -89,6 +107,18 @@
           try {
             user = await rpc('get_my_profile');
           } catch (e) {
+            // Akun khusus pengelola platform tidak terdaftar di toko mana pun.
+            if (/Sesi tidak valid/i.test(String(e && e.message))) {
+              var who = null;
+              try { who = await platformTenants({ action: 'whoami' }); } catch (e2) {}
+              if (who && who.platform_admin) {
+                var au = r.data.user || {};
+                return {
+                  token: r.data.session.access_token,
+                  user: { id: au.id, name: 'Pengelola Platform', email: au.email, role: 'platform', status: 'active', barberProfile: null }
+                };
+              }
+            }
             await client().auth.signOut();
             throw e;
           }
@@ -206,7 +236,12 @@
         },
         deleteUserAccount: function(t, id) { return adminUsers({ action: 'delete_user', id: id }); },
 
-        clearSampleData: function() { return rpc('clear_sample_data'); }
+        clearSampleData: function() { return rpc('clear_sample_data'); },
+
+        platformWhoami: function() { return platformTenants({ action: 'whoami' }); },
+        platformListTenants: function() { return platformTenants({ action: 'list' }); },
+        platformCreateTenant: function(p) { return platformTenants(Object.assign({ action: 'create' }, p || {})); },
+        platformSetTenantStatus: function(id, status) { return platformTenants({ action: 'set_status', tenant_id: id, status: status }); }
       };
 
       function createRunner(successCb, failureCb) {
@@ -301,7 +336,8 @@
       { id: 'expenses', section: 'Keuangan', label: 'Pengeluaran', icon: 'receipt', roles: ['owner', 'manager'], subtitle: 'Pencatatan biaya operasional harian dan bulanan' },
       { id: 'reports', section: 'Keuangan', label: 'Laporan', icon: 'bar-chart-3', roles: ['owner', 'manager'], subtitle: 'Laporan omzet, laba bersih, & export data keuangan' },
       { id: 'permissions', section: 'Pengaturan', label: 'Hak Akses', icon: 'shield-check', roles: ['owner'], subtitle: 'Atur izin akses modul untuk setiap peran pengguna' },
-      { id: 'settings', section: 'Pengaturan', label: 'Pengaturan Toko', icon: 'settings', roles: ['owner'], subtitle: 'Identitas barbershop, format struk, & manajemen akun' }
+      { id: 'settings', section: 'Pengaturan', label: 'Pengaturan Toko', icon: 'settings', roles: ['owner'], subtitle: 'Identitas barbershop, format struk, & manajemen akun' },
+      { id: 'platform', section: 'Platform', label: 'Kelola Toko', icon: 'store', roles: ['owner'], subtitle: 'Daftarkan toko baru & atur status toko pelanggan BarberSync' }
     ];
 
     /* =========================================================================
@@ -491,7 +527,8 @@
       document.getElementById('loginPage').classList.add('hidden');
       document.getElementById('appShell').classList.remove('hidden');
 
-      var roleLabel = user.role === 'owner' ? 'Owner' : (user.role === 'manager' ? 'Manager' : (user.role === 'admin' ? 'Kasir' : 'Barber'));
+      var roleLabel = user.role === 'platform' ? 'Pengelola Platform' : user.role === 'owner' ? 'Owner' : (user.role === 'manager' ? 'Manager' : (user.role === 'admin' ? 'Kasir' : 'Barber'));
+      document.body.classList.toggle('platform-mode', user.role === 'platform');
       document.getElementById('sidebarUserName').textContent = user.name;
       document.getElementById('sidebarUserRole').textContent = roleLabel;
       document.getElementById('mobileRoleBadge').textContent = roleLabel;
@@ -499,8 +536,32 @@
       var tav = document.getElementById('topbarAvatar'); if (tav) tav.textContent = user.name.charAt(0).toUpperCase();
       var hav = document.getElementById('headerAvatar'); if (hav) hav.textContent = user.name.charAt(0).toUpperCase();
 
+      if (user.role === 'platform') {
+        // Akun khusus pengelola: tidak memuat data toko apa pun, langsung ke Kelola Toko.
+        APP_STATE.isPlatformAdmin = true;
+        APP_STATE.platformTenants = null;
+        hideLoading();
+        navigateTo('platform');
+        return;
+      }
+      APP_STATE.isPlatformAdmin = false;
       renderSidebarMenu();
         refreshAllData(true);
+      checkPlatformAdmin();
+    }
+
+    // Menu "Kelola Toko" hanya muncul untuk pengelola platform (tabel platform_admins).
+    function checkPlatformAdmin() {
+      var u = APP_STATE.currentUser;
+      if (!u || u.role !== 'owner') return;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (APP_STATE.currentUser !== u) return;
+          APP_STATE.isPlatformAdmin = !!(res && res.platform_admin);
+          if (APP_STATE.isPlatformAdmin) renderSidebarMenu();
+        })
+        .withFailureHandler(function() { APP_STATE.isPlatformAdmin = false; })
+        .platformWhoami();
     }
 
     // Auto-restore session on page load without calling private functions
@@ -522,6 +583,9 @@
       try { if (window.__sbSignOut) window.__sbSignOut(); } catch (e) {}
       APP_STATE.currentUser = null;
       APP_STATE.authToken = null;
+      APP_STATE.isPlatformAdmin = false;
+      APP_STATE.platformTenants = null;
+      document.body.classList.remove('platform-mode');
       try {
         window.localStorage.removeItem('barbersync_token');
         window.localStorage.removeItem('barbersync_user');
@@ -532,6 +596,7 @@
     }
 
     function refreshAllData(isInitial) {
+      if ((APP_STATE.currentUser || {}).role === 'platform') { APP_STATE.platformTenants = null; renderPlatformPage(); return; }
       showLoading('Menyinkronkan data BarberSync Pro...');
       google.script.run
         .withSuccessHandler(function(data) {
@@ -578,6 +643,8 @@
     function hasModule(id) {
       var u = APP_STATE.currentUser;
       if (!u) return false;
+      if (u.role === 'platform') return id === 'platform';
+      if (id === 'platform') return !!APP_STATE.isPlatformAdmin;
       if (u.role === 'owner') return true;
       if (id === 'transactions') return hasModule('pos');
       if (id === 'shifts') return u.role === 'manager' || !!getMyStaffRow();
@@ -1009,6 +1076,7 @@
       else if (page === 'reports') renderReportsPage();
       else if (page === 'permissions') renderPermissionsPage();
       else if (page === 'settings') renderSettingsPage();
+      else if (page === 'platform') renderPlatformPage();
 
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
@@ -1610,6 +1678,207 @@
           showToast('error', typeof errStr === 'object' ? JSON.stringify(errStr) : errStr);
         })
         .saveBranch(APP_STATE.authToken, payload);
+    }
+
+
+    /* =========================================================================
+       KELOLA TOKO (khusus pengelola platform BarberSync)
+       ========================================================================= */
+    function platformBookingLink(slug) {
+      return location.href.replace(/[#?].*$/, '').replace(/[^\/]*$/, '') + 'booking.html?toko=' + encodeURIComponent(slug);
+    }
+
+    function renderPlatformPage() {
+      var list = APP_STATE.platformTenants;
+      var head =
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">' +
+          '<div>' +
+            '<h2 style="font-size:1.25rem;font-weight:800;">Daftar Toko</h2>' +
+            '<p style="font-size:0.85rem;color:var(--text-muted);">Semua toko yang memakai BarberSync. Data tiap toko tetap terpisah.</p>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="loadPlatformTenants()"><i data-lucide="refresh-cw" style="width:16px;height:16px;"></i> Muat Ulang</button>' +
+            '<button type="button" class="btn btn-primary" onclick="openPlatformTenantModal()"><i data-lucide="plus" style="width:16px;height:16px;"></i> Daftarkan Toko Baru</button>' +
+          '</div>' +
+        '</div>';
+
+      var rows;
+      if (!list) {
+        rows = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">Memuat daftar toko...</td></tr>';
+      } else if (!list.length) {
+        rows = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">Belum ada toko.</td></tr>';
+      } else {
+        rows = list.map(function(t) {
+          var active = t.status === 'active';
+          var badge = active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-red">Nonaktif</span>';
+          var owners = (t.owners || []).map(function(o) {
+            return '<div>' + escapeHtml(o.name) + '</div><div style="font-size:0.78rem;color:var(--text-muted);">' + escapeHtml(o.email) + '</div>';
+          }).join('') || '<span style="color:var(--text-muted);">-</span>';
+          var link = platformBookingLink(t.slug);
+          var action;
+          if (t.is_default) action = '<span class="badge badge-gray">Toko utama</span>';
+          else if (active) action = '<button type="button" class="btn btn-secondary btn-sm" onclick="confirmPlatformTenantStatus(\'' + escapeHtml(t.id) + '\', \'suspended\')">Nonaktifkan</button>';
+          else action = '<button type="button" class="btn btn-primary btn-sm" onclick="confirmPlatformTenantStatus(\'' + escapeHtml(t.id) + '\', \'active\')">Aktifkan</button>';
+          return '<tr data-tenant="' + escapeHtml(t.slug) + '">' +
+            '<td><strong>' + escapeHtml(t.name) + '</strong><div style="font-size:0.78rem;color:var(--text-muted);">' + escapeHtml(t.id) + '</div></td>' +
+            '<td><a href="' + escapeHtml(link) + '" target="_blank" rel="noopener">' + escapeHtml(t.slug) + '</a></td>' +
+            '<td>' + owners + '</td>' +
+            '<td style="text-align:center;">' + Number(t.branches || 0) + '</td>' +
+            '<td style="text-align:center;">' + Number(t.staff || 0) + '</td>' +
+            '<td style="text-align:center;">' + Number(t.transactions_30d || 0) + '</td>' +
+            '<td>' + badge + '</td>' +
+            '<td style="text-align:right;white-space:nowrap;">' + action + '</td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      document.getElementById('mainContent').innerHTML = head +
+        '<div class="card">' +
+          '<div class="table-responsive">' +
+            '<table class="data-table">' +
+              '<thead><tr><th>Toko</th><th>Alamat Booking</th><th>Owner</th><th style="text-align:center;">Cabang</th><th style="text-align:center;">Staf</th><th style="text-align:center;">Transaksi 30 Hari</th><th>Status</th><th style="text-align:right;">Aksi</th></tr></thead>' +
+              '<tbody>' + rows + '</tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-top:10px;">Toko nonaktif: penggunanya tidak bisa masuk dan halaman booking-nya ditutup. Datanya tetap tersimpan dan kembali seperti semula bila diaktifkan lagi.</p>';
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      if (!list) loadPlatformTenants();
+    }
+
+    function loadPlatformTenants() {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          APP_STATE.platformTenants = (res && res.tenants) || [];
+          if (APP_STATE.activePage === 'platform') renderPlatformPage();
+        })
+        .withFailureHandler(function(err) {
+          if (err && /Sesi (berakhir|tidak valid)/i.test(String(err.message || err))) {
+            handleLogout();
+            showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
+            return;
+          }
+          APP_STATE.platformTenants = [];
+          if (APP_STATE.activePage === 'platform') renderPlatformPage();
+          handleServerError(err);
+        })
+        .platformListTenants();
+    }
+
+    function openPlatformTenantModal() {
+      var field = function(id, label, type, hint, attrs) {
+        return '<div class="form-group" style="margin-bottom:12px;">' +
+          '<label class="form-label" for="' + id + '">' + label + '</label>' +
+          '<input type="' + type + '" id="' + id + '" class="form-control" ' + (attrs || '') + '>' +
+          (hint ? '<div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">' + hint + '</div>' : '') +
+        '</div>';
+      };
+      var content =
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Daftarkan Toko Baru</h3>' +
+        '<p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Toko baru langsung punya satu cabang, akun Owner, dan hak akses bawaan. Layanan dan staf diisi sendiri oleh Owner-nya.</p>' +
+        '<form id="platformTenantForm" onsubmit="submitPlatformTenantForm(event)">' +
+          '<div style="font-weight:700;font-size:0.85rem;margin:4px 0 8px;">Data toko</div>' +
+          field('ptName', 'Nama Toko', 'text', '', 'required maxlength="80" oninput="suggestPlatformSlug()"') +
+          field('ptSlug', 'Alamat Booking', 'text', 'Huruf kecil, angka, dan tanda minus; 3–40 karakter. Link booking: <span id="ptSlugPreview">-</span>', 'required minlength="3" maxlength="40" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" oninput="this.dataset.touched=1;updatePlatformSlugPreview()"') +
+          field('ptPhone', 'Telepon Toko', 'text', '', 'maxlength="30"') +
+          field('ptAddress', 'Alamat Toko', 'text', '', 'maxlength="200"') +
+          field('ptBranch', 'Nama Cabang Pertama', 'text', 'Kosongkan untuk "Cabang Utama".', 'maxlength="80"') +
+          '<div style="font-weight:700;font-size:0.85rem;margin:14px 0 8px;">Akun Owner toko</div>' +
+          field('ptOwnerName', 'Nama Owner', 'text', '', 'required maxlength="80"') +
+          field('ptOwnerEmail', 'Email Owner', 'email', 'Dipakai Owner untuk masuk aplikasi.', 'required autocomplete="off"') +
+          field('ptOwnerPass', 'Password Awal Owner', 'text', 'Minimal 8 karakter. Sampaikan ke Owner dan minta ia menggantinya.', 'required minlength="8" autocomplete="new-password"') +
+          '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Daftarkan Toko</button>' +
+          '</div>' +
+        '</form>';
+      openModal(content);
+      updatePlatformSlugPreview();
+    }
+
+    function suggestPlatformSlug() {
+      var slugEl = document.getElementById('ptSlug');
+      if (!slugEl || slugEl.dataset.touched) return;
+      slugEl.value = String(document.getElementById('ptName').value || '').toLowerCase()
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+      updatePlatformSlugPreview();
+    }
+
+    function updatePlatformSlugPreview() {
+      var el = document.getElementById('ptSlugPreview');
+      var slug = (document.getElementById('ptSlug') || {}).value || '';
+      if (el) el.textContent = slug ? platformBookingLink(slug.trim().toLowerCase()) : '-';
+    }
+
+    function submitPlatformTenantForm(event) {
+      event.preventDefault();
+      var v = function(id) { return String(document.getElementById(id).value || '').trim(); };
+      var payload = {
+        name: v('ptName'),
+        slug: v('ptSlug').toLowerCase(),
+        phone: v('ptPhone'),
+        address: v('ptAddress'),
+        branch_name: v('ptBranch'),
+        owner_name: v('ptOwnerName'),
+        owner_email: v('ptOwnerEmail').toLowerCase(),
+        owner_password: v('ptOwnerPass')
+      };
+      if (payload.owner_password.length < 8) { showToast('warning', 'Password Owner minimal 8 karakter.'); return; }
+
+      showLoading('Mendaftarkan toko baru...');
+      google.script.run
+        .withSuccessHandler(function(res) {
+          hideLoading();
+          closeModal();
+          APP_STATE.platformTenants = null;
+          if (APP_STATE.activePage === 'platform') renderPlatformPage();
+          var link = platformBookingLink(res && res.slug ? res.slug : payload.slug);
+          var appLink = location.href.replace(/[#?].*$/, '');
+          Swal.fire({
+            icon: 'success',
+            title: 'Toko berhasil didaftarkan',
+            html: '<div style="text-align:left;font-size:0.9rem;line-height:1.6;">' +
+              '<p><b>' + escapeHtml(payload.name) + '</b> sudah aktif. Kirimkan info ini ke Owner-nya:</p>' +
+              '<p style="margin-top:8px;">Masuk aplikasi: ' + escapeHtml(appLink) + '<br>' +
+              'Email: ' + escapeHtml(payload.owner_email) + '<br>' +
+              'Password awal: ' + escapeHtml(payload.owner_password) + '<br>' +
+              'Link booking pelanggan: ' + escapeHtml(link) + '</p>' +
+              '<p style="margin-top:8px;color:var(--text-muted);">Password ini tidak bisa dilihat lagi setelah jendela ini ditutup.</p>' +
+            '</div>',
+            confirmButtonText: 'Selesai'
+          });
+        })
+        .withFailureHandler(handleServerError)
+        .platformCreateTenant(payload);
+    }
+
+    function confirmPlatformTenantStatus(tenantId, status) {
+      var t = (APP_STATE.platformTenants || []).find(function(x) { return x.id === tenantId; });
+      if (!t) return;
+      var off = status === 'suspended';
+      Swal.fire({
+        icon: off ? 'warning' : 'question',
+        title: (off ? 'Nonaktifkan ' : 'Aktifkan kembali ') + t.name + '?',
+        text: off
+          ? 'Semua pengguna toko ini tidak bisa masuk dan halaman booking-nya ditutup. Data tidak dihapus.'
+          : 'Pengguna toko ini bisa masuk lagi dan halaman booking-nya dibuka kembali.',
+        showCancelButton: true,
+        confirmButtonText: off ? 'Ya, nonaktifkan' : 'Ya, aktifkan',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: off ? '#DC2626' : undefined
+      }).then(function(r) {
+        if (!r.isConfirmed) return;
+        showLoading(off ? 'Menonaktifkan toko...' : 'Mengaktifkan toko...');
+        google.script.run
+          .withSuccessHandler(function() {
+            hideLoading();
+            showToast('success', off ? 'Toko dinonaktifkan.' : 'Toko aktif kembali.');
+            loadPlatformTenants();
+          })
+          .withFailureHandler(handleServerError)
+          .platformSetTenantStatus(tenantId, status);
+      });
     }
 
     /* =========================================================================

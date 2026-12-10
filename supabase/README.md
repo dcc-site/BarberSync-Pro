@@ -13,7 +13,8 @@ sebagai migrasi di `migrations/`, sesuai riwayat yang tersimpan di Supabase
    (lihat `docs/fase-1-persiapan.md`). Untuk setiap objek baru:
    - Fungsi baru di schema `public`: tambahkan `alter function ... owner to barbersync_app;`.
      Fungsi milik `postgres` melewati RLS dan bisa membocorkan data antar toko.
-     `tests/tenant_isolation_test.sql` gagal bila ada yang lupa.
+     `tests/tenant_isolation_test.sql` gagal bila ada yang lupa. Pengecualian: fungsi `platform_*`
+     (khusus pengelola platform) sengaja milik `postgres`, dan EXECUTE-nya hanya untuk `service_role`.
    - Tabel data toko baru: kolom `tenant_id text not null default coalesce(current_tenant_id(),
      default_tenant_id()) references tenants(id)`, `grant select, insert, update, delete ...
      to barbersync_app`, dan policy `tenant_isolation` seperti tabel lain.
@@ -35,17 +36,20 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 3 Desember 2026 (setelah migrasi `20261203072304`):
+Sidik jari produksi per 10 Desember 2026 (setelah Fase 1, migrasi `20261210004633`). Semua sama
+dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
+tidak ada (logika sama).
 
 ```
-column      182  2820011229480df14e2770b2d01181e4
-constraint   36  4af2df3124cb152ea04489fcbbcbe129
-func_grant   68  45d4243c22a8c0ebaee6a0f9b8529de2
-function     68  73f03ccb2463a9ca8db87d8727a5bb7e
-index        35  51cefeab15d858f7b592cd915e94fe47
-rls          22  c4f8893e7fe868cc345c98959fd97dca
-table_grant 154  de4573ef8133f22f5bfa7cab73938b8b
-trigger       1  edc22d7fd0bdbda1f326cec53216063a
+column      241  97eae7924f1822ef049df73c0014d195
+constraint   74  0b446062f3e8bc64c9c34bf11d67f3c7
+func_grant   98  9c49fcddbfcda418ee965b09d1c23cb5
+function     98  9d230149306ab7293a9fa60b07d2f5a6
+index        46  3bb1d9cae518960af9e5bffb083dd331
+policy       24  458c9d9bca7e70a433e2ad96e3b0c07a
+rls          24  30fe725ca54c6311d18fd6b33767da43
+table_grant 168  ef3718813a56e23c14e0f9fff496f3e2
+trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
@@ -54,6 +58,9 @@ Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 ## Edge Functions
 - `functions/admin-users/` — membuat/mengubah/menghapus akun login staf (dipanggil dari
   menu pengguna di aplikasi). Kunci rahasia dibaca dari environment Supabase, tidak ada di kode.
+  Batas toko ditegakkan di kode fungsi ini (fungsi memakai `service_role` yang melewati RLS).
+- `functions/platform-tenants/` — mendaftarkan, menampilkan, dan menonaktifkan toko (tenant).
+  Hanya untuk akun yang terdaftar di tabel `platform_admins` (diisi manual lewat SQL Editor).
 
 ## Lingkungan staging
 | | Produksi | Staging |
