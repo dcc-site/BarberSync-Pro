@@ -36,7 +36,7 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210154218`, 55 migrasi). Semua
+Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210162300`, 56 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 109 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
@@ -44,7 +44,7 @@ tidak ada (logika sama; 109 fungsi lainnya identik). Staging identik dengan prod
 column      263  ca40aaaa7b8be31a4edbf8200a66658a
 constraint   95  976958de7102dec9848afb655e0d4e9b
 func_grant  110  07bb5630b776641b03fa9a16eeb391aa
-function    110  36ac6f90866b3ebfba59dac32ce96ad4   (verify.sh: d4cf64059841c5f2398c576a82dc46a0)
+function    110  49970a3817474a21a394b420e43ca208   (verify.sh: 65dedc7b2dcd24152efc6567c17f440f)
 index        53  a50a6192b3e6f76a5c82b833ca0a88ce
 policy       26  5efc331cc57c9cc9de9b28dafeccb180
 rls          27  d894d892b906ab3731945fbfff3f9aef
@@ -83,6 +83,15 @@ semua data uji sudah dihapus), dipasang di produksi hari yang sama.
 
 Aturan password (edge function `admin-users` dan `platform-tenants`, juga di aplikasi): password baru
 minimal 8 karakter dan berisi huruf dan angka. Password akun yang sudah ada tidak diubah.
+
+Slot booking otomatis (migrasi `20261210162300`): pengaturan toko `booking_auto_open` (diatur Owner
+di halaman Jadwal Kerja). Bila `'true'`, `barber_booking_open()` juga menganggap terbuka setiap hari
+kerja barber menurut jadwal mingguan (`barber_window`), dengan jam dan kuota/hari dari jadwal itu.
+Slot tanggal khusus tetap mengalahkan; libur mingguan dan libur seharian tetap tertutup. Bawaannya
+mati. Dipasang di produksi 11 Desember 2026.
+
+Halaman Syarat & Ketentuan (`barbersync-v2/syarat.html`) dan Kebijakan Privasi
+(`barbersync-v2/privasi.html`), ditautkan dari halaman masuk dan halaman booking.
 
 Catatan: data awal (`*_barbersync_seed_data.sql`) hanya contoh dan memakai
 `on conflict do nothing`, sehingga aman di database yang sudah berisi.
