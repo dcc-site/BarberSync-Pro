@@ -65,6 +65,15 @@
   }
 
   function svcPrice(s) { return has(s.booking_price) ? Number(s.booking_price) : Number(s.price); }
+  // DP (uang muka) mengikuti pengaturan toko; server tetap menghitung ulang saat booking dikirim.
+  function dpFor(price) {
+    var d = opts && opts.dp;
+    if (!d || !d.enabled || !(price > 0)) return 0;
+    var v = Number(d.high_price) > 0 && Number(d.high_percent) > 0 && price >= Number(d.high_price)
+      ? Math.ceil(price * Number(d.high_percent) / 100 / 1000) * 1000
+      : Number(d.amount || 0);
+    return Math.max(0, Math.min(v, price));
+  }
   function svcDur(s) { return has(s.booking_duration_minutes) ? Number(s.booking_duration_minutes) : Number(s.duration_minutes || 30); }
 
   function renderServices() {
@@ -189,7 +198,10 @@
       ? '<div><b>Layanan</b> ' + esc(s.service.name) + ' (' + rupiah(svcPrice(s.service)) + ')</div>' +
         (s.branch ? '<div><b>Cabang</b> ' + esc(s.branch.name) + '</div>' : '') +
         '<div><b>Barber</b> ' + esc(s.barber.name) + '</div>' +
-        '<div><b>Jadwal</b> ' + esc(fmtDate(s.date)) + ', pukul ' + esc(s.time) + '</div>'
+        '<div><b>Jadwal</b> ' + esc(fmtDate(s.date)) + ', pukul ' + esc(s.time) + '</div>' +
+        (dpFor(svcPrice(s.service)) > 0
+          ? '<div><b>DP</b> <span class="dp-amt">' + rupiah(dpFor(svcPrice(s.service))) + '</span> <span class="muted">dibayar setelah booking, dipotong dari tagihan</span></div>'
+          : '')
       : 'Lengkapi pilihan layanan, ' + (useBranches() ? 'cabang, ' : '') + 'tanggal, barber, dan jam.';
     $('summary').classList.toggle('muted', !ready);
     $('submitBtn').disabled = !ready;
@@ -265,6 +277,17 @@
     var waText = 'Halo ' + (opts.shop_name || '') + ', saya ' + name + ' sudah booking online.\n' +
       'Kode: ' + r.code + '\nLayanan: ' + state.service.name + (state.branch ? '\nCabang: ' + state.branch.name : '') + '\nBarber: ' + state.barber.name +
       '\nJadwal: ' + fmtDate(state.date) + ' pukul ' + state.time;
+    var dp = Number(r.dp_amount || 0), dpBox = '';
+    if (dp > 0) {
+      waText += '\n\nSaya sudah membayar DP ' + rupiah(dp) + '. Bukti pembayaran saya lampirkan.';
+      dpBox = '<div class="dp-box">' +
+        '<div class="dp-title">Bayar DP ' + rupiah(dp) + '</div>' +
+        '<div>Jadwal Anda kami tahan sampai pukul <b>' + esc(r.dp_due || '') + ' WIB</b> (' + esc(r.dp_hold_minutes || 30) + ' menit). ' +
+          'Jika DP belum dibayar sampai batas itu, booking batal otomatis.</div>' +
+        (r.payment_info ? '<div class="dp-pay"><div class="muted">Cara pembayaran</div>' + esc(r.payment_info).replace(/\n/g, '<br>') + '</div>' : '') +
+        '<div class="muted" style="margin-top:6px;">Setelah membayar, kirim bukti lewat tombol WhatsApp di bawah. DP dipotong dari tagihan saat Anda datang.</div>' +
+      '</div>';
+    }
     $('success').innerHTML =
       '<div class="muted">Kode booking Anda</div>' +
       '<div class="code">' + esc(r.code) + '</div>' +
@@ -275,8 +298,9 @@
         '<div><b>Barber</b> ' + esc(state.barber.name) + '</div>' +
         '<div><b>Jadwal</b> ' + esc(fmtDate(state.date)) + ', pukul ' + esc(state.time) + '</div>' +
       '</div>' +
-      '<div class="msg info">Simpan kode ini dan tunjukkan saat datang. Status booking: menunggu konfirmasi.</div>' +
-      (shopPhone.length >= 9 ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + shopPhone + '?text=' + encodeURIComponent(waText) + '">Kirim ke WhatsApp Barbershop</a>' : '') +
+      (dp > 0 ? dpBox : '<div class="msg info">Simpan kode ini dan tunjukkan saat datang. Status booking: menunggu konfirmasi.</div>') +
+      (shopPhone.length >= 9 ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + shopPhone + '?text=' + encodeURIComponent(waText) + '">' +
+        (dp > 0 ? 'Kirim Bukti DP lewat WhatsApp' : 'Kirim ke WhatsApp Barbershop') + '</a>' : '') +
       '<button type="button" class="btn ghost" onclick="location.reload()">Booking Lagi</button>';
     $('success').classList.remove('hidden');
     window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -164,6 +164,7 @@
         saveAppointment: function(t, payload) { return rpc('save_appointment', { payload: payload }); },
         getBarberSlots: function(t, barberId, date, serviceId) { return rpc('staff_barber_slots', { p_barber_id: barberId, p_date: date, p_service_id: serviceId }); },
         updateAppointmentStatus: function(t, id, status) { return rpc('update_appointment_status', { p_id: id, p_status: status }); },
+        updateBookingDp: function(t, id, action, method) { return rpc('update_booking_dp', { p_id: id, p_action: action, p_method: method || '' }); },
         deleteAppointment: function(t, id) { return rpc('delete_appointment', { p_id: id }); },
 
         saveCustomer: function(t, payload) { return rpc('save_customer', { payload: payload }); },
@@ -3356,7 +3357,8 @@
       var tipBarbers = posTipBarbers();
       var tipList = posTipList();
       var tipAmount = posTipTotal();
-      var payTotal = grandTotal + tipAmount;
+      var dpAmt = Math.min(posBookingDp(), grandTotal);
+      var payTotal = grandTotal + tipAmount - dpAmt;
       var changeAmount = pos.paymentMethod === 'Tunai' ? Math.max(0, Number(pos.cashReceived || 0) - payTotal) : 0;
 
       var customerOptions = '<option value="">Pelanggan Umum (Walk-in)</option>' +
@@ -3515,7 +3517,10 @@
               '<div style="display:flex;justify-content:space-between;font-size:1.15rem;font-weight:800;color:var(--primary);border-top:1px dashed var(--border);padding-top:6px;"><span>Total Bayar</span><span>' + formatRupiah(grandTotal) + '</span></div>' +
               (tipAmount > 0 ?
                 tipList.map(function(t, k) { return '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-top:' + (k ? 2 : 6) + 'px;color:#1F7A4D;"><span>Tip untuk ' + escapeHtml(getBarberName(t.barber_id)) + '</span><span>+' + formatRupiah(t.amount) + '</span></div>'; }).join('') +
-                '<div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;"><span>Dibayar pelanggan</span><span>' + formatRupiah(payTotal) + '</span></div>' : '') +
+                '<div style="display:flex;justify-content:space-between;font-size:0.95rem;font-weight:800;"><span>Dibayar pelanggan</span><span>' + formatRupiah(grandTotal + tipAmount) + '</span></div>' : '') +
+              (dpAmt > 0 ?
+                '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-top:6px;color:#1F7A4D;"><span>DP booking (sudah dibayar)</span><span>-' + formatRupiah(dpAmt) + '</span></div>' +
+                '<div style="display:flex;justify-content:space-between;font-size:1.05rem;font-weight:800;color:var(--primary);"><span>Sisa bayar</span><span>' + formatRupiah(payTotal) + '</span></div>' : '') +
               (pos.paymentMethod === 'Tunai' ?
                 '<div style="display:flex;justify-content:space-between;font-size:0.875rem;font-weight:700;margin-top:6px;"><span>Kembalian</span><span>' + formatRupiah(changeAmount) + '</span></div>' : '') +
             '</div>' +
@@ -3530,7 +3535,7 @@
         '<div class="mobile-pos-bar' + (pos.cart.length ? '' : ' empty') + '">' +
           '<div>' +
             '<div style="font-size:0.72rem;color:var(--text-muted);font-weight:600;display:flex;align-items:center;gap:6px;"><i data-lucide="shopping-cart" style="width:15px;height:15px;"></i> Keranjang (' + pos.cart.length + ' item)</div>' +
-            '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal) + '</div>' +
+            '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal - dpAmt) + '</div>' +
           '</div>' +
           '<button type="button" class="btn btn-primary btn-sm" onclick="scrollToCart()">Bayar</button>' +
         '</div>';
@@ -3774,6 +3779,14 @@
     function removeCartItem(index) {
       APP_STATE.pos.cart.splice(index, 1);
       renderPosPage();
+    }
+
+    // DP booking yang sudah dibayar untuk booking yang sedang dibayar di kasir
+    function posBookingDp() {
+      var id = APP_STATE.pos.linkedAppointmentId;
+      if (!id) return 0;
+      var apt = (APP_STATE.data.appointments || []).find(function(a) { return a.id === id; });
+      return apt && apt.dp_status === 'paid' ? Number(apt.dp_amount || 0) : 0;
     }
 
     function clearPosCart() {
@@ -4079,8 +4092,9 @@
       var total = Math.max(0, subtotal - orderDisc - redeemRp);
 
       var tip = posTipTotal();
-      if (pos.paymentMethod === 'Tunai' && Number(pos.cashReceived || 0) < total + tip) {
-        Swal.fire({ icon: 'warning', title: 'Uang Tunai Kurang', text: 'Nominal tunai diterima kurang dari total tagihan' + (tip ? ' + tip' : '') + ' (' + formatRupiah(total + tip) + ').', confirmButtonColor: '#1D4FCB' });
+      var due = total + tip - Math.min(posBookingDp(), total); // DP booking yang sudah dibayar memotong tagihan
+      if (pos.paymentMethod === 'Tunai' && Number(pos.cashReceived || 0) < due) {
+        Swal.fire({ icon: 'warning', title: 'Uang Tunai Kurang', text: 'Nominal tunai diterima kurang dari total tagihan' + (tip ? ' + tip' : '') + (due < total + tip ? ' setelah dipotong DP' : '') + ' (' + formatRupiah(due) + ').', confirmButtonColor: '#1D4FCB' });
         return;
       }
 
@@ -4108,7 +4122,7 @@
         discount_total: orderDisc + redeemRp,
         redeem_points_rp: redeemRp,
         payment_method: pos.paymentMethod,
-        cash_received: pos.paymentMethod === 'Tunai' ? Number(pos.cashReceived || 0) : total + tip,
+        cash_received: pos.paymentMethod === 'Tunai' ? Number(pos.cashReceived || 0) : due,
         tips: posTipList()
       };
 
@@ -4123,8 +4137,8 @@
           .withFailureHandler(handleServerError)
           .createTransaction(APP_STATE.authToken, payload);
       };
-      if (pos.paymentMethod === 'QRIS' && total + tip > 0 && branchQris(trxBranch)) {
-        showPosQris(trxBranch, total + tip, submit);
+      if (pos.paymentMethod === 'QRIS' && due > 0 && branchQris(trxBranch)) {
+        showPosQris(trxBranch, due, submit);
         return;
       }
       submit();
@@ -4271,7 +4285,8 @@
       var tip = Number(trx.tip_amount || 0), total = Number(trx.total || 0);
       var tips = Array.isArray(trx.tips) && trx.tips.length ? trx.tips
         : (tip > 0 && trx.tip_barber_id ? [{ barber_id: trx.tip_barber_id, amount: tip }] : []);
-      return { tip: tip, tips: tips, total: total, paid: total + tip, cash: trx.payment_method === 'Tunai' };
+      var dp = Number(trx.dp_amount || 0);
+      return { tip: tip, tips: tips, total: total, gross: total + tip, dp: dp, paid: total + tip - dp, cash: trx.payment_method === 'Tunai' };
     }
     function buildReceiptHtml(trx, items, cfg) {
       cfg = cfg || receiptSettings();
@@ -4308,7 +4323,8 @@
         row('Subtotal', formatRupiah(trx.subtotal)) +
         (Number(trx.discount_total) > 0 ? row('Diskon / poin', '-' + formatRupiah(trx.discount_total)) : '') +
         row('TOTAL', formatRupiah(a.total), 'rc-big') +
-        (a.tip > 0 ? a.tips.map(function(t) { return row('Tip ' + escapeHtml(getBarberName(t.barber_id)), formatRupiah(t.amount)); }).join('') + row('Total dibayar', formatRupiah(a.paid), 'rc-big') : '') +
+        (a.tip > 0 ? a.tips.map(function(t) { return row('Tip ' + escapeHtml(getBarberName(t.barber_id)), formatRupiah(t.amount)); }).join('') + row('Total dibayar', formatRupiah(a.gross), 'rc-big') : '') +
+        (a.dp > 0 ? row('DP booking (sudah dibayar)', '-' + formatRupiah(a.dp)) + row('Sisa dibayar', formatRupiah(a.paid), 'rc-big') : '') +
         '<hr class="rc-hr">' +
         (a.cash
           ? row('Tunai', formatRupiah(trx.cash_received)) + row('Kembali', formatRupiah(trx.change_amount))
@@ -4336,8 +4352,9 @@
       L.push('*Total: ' + formatRupiah(a.total) + '*');
       if (a.tip > 0) {
         a.tips.forEach(function(t) { L.push('Tip ' + getBarberName(t.barber_id) + ': ' + formatRupiah(t.amount)); });
-        L.push('*Total dibayar: ' + formatRupiah(a.paid) + '*');
+        L.push('*Total dibayar: ' + formatRupiah(a.gross) + '*');
       }
+      if (a.dp > 0) L.push('DP booking (sudah dibayar): -' + formatRupiah(a.dp), '*Sisa dibayar: ' + formatRupiah(a.paid) + '*');
       if (a.cash) L.push('Tunai: ' + formatRupiah(trx.cash_received) + ' | Kembali: ' + formatRupiah(trx.change_amount));
       else L.push('Pembayaran: ' + trx.payment_method);
       L.push('', cfg.footer || 'Terima kasih!');
@@ -4470,6 +4487,9 @@
       }).join('');
       var emptyMsg = { upcoming: 'Tidak ada booking mendatang.', today: 'Tidak ada booking untuk hari ini.', history: 'Belum ada riwayat booking.', all: 'Belum ada data booking.' }[bookingFilter];
       var multiBranch = getActiveBranches().length > 1;
+      var role = APP_STATE.currentUser.role;
+      var canDp = ['owner', 'manager', 'admin'].indexOf(role) !== -1;
+      var dpCfg = dpSettings();
 
       var itemHtml = function(b) {
         var cust = findCustomerAny(b.customer_id);
@@ -4480,6 +4500,9 @@
           (b.price != null && b.price !== '' ? 'Harga booking: ' + formatRupiah(b.price) + '\n' : '') +
           'Barber: ' + getBarberName(b.barber_id) + '\n' +
           (multiBranch && b.branch_id ? 'Cabang: ' + getBranchName(b.branch_id) + '\n' : '') +
+          (b.dp_status === 'unpaid' ? '\nMohon bayar DP ' + formatRupiah(b.dp_amount) + ' sebelum pukul ' + dpDueTime(b) + ' WIB agar jadwal tidak batal otomatis.\n' +
+            (dpCfg.payment_info ? 'Pembayaran: ' + dpCfg.payment_info + '\n' : '') + 'Setelah membayar, kirim bukti ke chat ini ya.\n' : '') +
+          (b.dp_status === 'paid' ? 'DP ' + formatRupiah(b.dp_amount) + ' sudah kami terima (dipotong dari tagihan).\n' : '') +
           'Kami tunggu kedatangannya!';
         var waLink = 'https://wa.me/' + (cust ? waPhone(cust.phone) : '') + '?text=' + encodeURIComponent(waMsg);
         var badgeCls = b.status === 'confirmed' ? 'badge-green' : (b.status === 'done' ? 'badge-blue' : (b.status === 'cancelled' || b.status === 'skipped' ? 'badge-red' : 'badge-amber'));
@@ -4488,14 +4511,21 @@
         var meta = [
           '<span><i data-lucide="scissors"></i>' + escapeHtml(getBarberName(b.barber_id)) + '</span>',
           (multiBranch && b.branch_id ? '<span><i data-lucide="map-pin"></i>' + escapeHtml(getBranchName(b.branch_id)) + '</span>' : ''),
-          (b.source === 'website' ? '<span><i data-lucide="globe"></i>Website</span>' : '')
+          (b.source === 'website' ? '<span><i data-lucide="globe"></i>Website</span>' : ''),
+          dpBadgeHtml(b)
         ].join('');
+        var dpUnpaid = b.dp_status === 'unpaid' && isActionable;
+        var dpPaid = b.dp_status === 'paid' && isActionable;
         var acts =
           (isActionable ? '<button type="button" class="btn btn-primary btn-sm" onclick="checkoutFromBooking(\'' + b.id + '\')"><i data-lucide="shopping-bag" style="width:14px;height:14px;"></i> Bayar</button>' : '') +
-          (isActionable && b.status === 'pending' ? '<button type="button" class="btn btn-soft btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')"><i data-lucide="check" style="width:14px;height:14px;"></i> Konfirmasi</button>' : '') +
+          (dpUnpaid && canDp ? '<button type="button" class="btn btn-soft btn-sm" onclick="openDpConfirmModal(\'' + b.id + '\')"><i data-lucide="wallet" style="width:14px;height:14px;"></i> DP Diterima</button>' : '') +
+          (isActionable && !dpUnpaid && b.status === 'pending' ? '<button type="button" class="btn btn-soft btn-sm" onclick="changeAptStatus(\'' + b.id + '\', \'confirmed\')"><i data-lucide="check" style="width:14px;height:14px;"></i> Konfirmasi</button>' : '') +
           (isActionable && isToday && b.status !== 'waiting' && b.status !== 'in_progress' ? '<button type="button" class="btn btn-soft btn-sm" onclick="moveBookingToQueue(\'' + b.id + '\')"><span class="bk-lbl">Masuk </span>Antrean</button>' : '') +
+          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm bk-ic" title="Ubah jadwal" onclick="openRescheduleModal(\'' + b.id + '\')"><i data-lucide="calendar-clock" style="width:14px;height:14px;"></i><span class="bk-lbl"> Ubah</span></button>' : '') +
           '<a href="' + waLink + '" target="_blank" rel="noopener" class="btn btn-wa btn-sm bk-ic" title="Kirim konfirmasi WA"><i data-lucide="message-circle" style="width:14px;height:14px;"></i><span class="bk-lbl"> WA</span></a>' +
-          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm bk-ic" title="Batalkan booking" onclick="changeAptStatus(\'' + b.id + '\', \'cancelled\')"><i data-lucide="x" style="width:14px;height:14px;"></i><span class="bk-lbl"> Batal</span></button>' : '');
+          (isActionable ? '<button type="button" class="btn btn-secondary btn-sm bk-ic" title="Batalkan booking" onclick="' +
+            (dpPaid && canDp ? 'openDpCloseModal(\'' + b.id + '\')' : 'changeAptStatus(\'' + b.id + '\', \'cancelled\')') +
+            '"><i data-lucide="x" style="width:14px;height:14px;"></i><span class="bk-lbl"> Batal</span></button>' : '');
         return '<div class="bk-item' + (isActionable ? '' : ' closed') + (b.status === 'pending' ? ' pending' : '') + '">' +
           '<div class="bk-time"><b>' + escapeHtml(b.appointment_time || '-') + '</b><span>' + escapeHtml(b.queue_number || '') + '</span></div>' +
           '<div class="bk-body">' +
@@ -4535,6 +4565,7 @@
             '</div>' +
             '<div class="bk-head-acts">' +
               '<button type="button" class="btn btn-primary btn-sm" onclick="openBookingModal()"><i data-lucide="plus" style="width:14px;height:14px;"></i> Tambah Booking</button>' +
+              (role === 'owner' ? '<button type="button" class="btn btn-secondary btn-sm" onclick="openDpSettingsModal()" title="Atur uang muka (DP) booking online"><i data-lucide="wallet" style="width:14px;height:14px;"></i> DP<span class="bk-lbl"> ' + (dpCfg.enabled ? 'Aktif' : 'Mati') + '</span></button>' : '') +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="copyBookingLink()" title="Salin link booking untuk pelanggan"><i data-lucide="link" style="width:14px;height:14px;"></i> Link<span class="bk-lbl"> Pelanggan</span></button>' +
               '<button type="button" class="btn btn-secondary btn-sm bk-icon-btn" onclick="refreshAllData()" title="Muat ulang"><i data-lucide="refresh-cw" style="width:14px;height:14px;"></i></button>' +
             '</div>' +
@@ -4544,6 +4575,174 @@
         '</div>';
 
       document.getElementById('mainContent').innerHTML = html;
+    }
+
+    /* ---- Booking: uang muka (DP) ---- */
+    function dpSettings() {
+      var st = APP_STATE.data.settings || {};
+      var num = function(k, d) { var v = String(st[k] == null ? '' : st[k]).trim(); return /^[0-9]+(\.[0-9]+)?$/.test(v) ? Number(v) : d; };
+      return {
+        enabled: st.dp_enabled === 'true',
+        amount: num('dp_amount', 20000),
+        high_price: num('dp_high_price', 100000),
+        high_percent: Math.min(num('dp_high_percent', 50), 100),
+        hold_minutes: Math.max(num('dp_hold_minutes', 30), 5),
+        payment_info: st.dp_payment_info || ''
+      };
+    }
+    function dpForPrice(price, cfg) {
+      cfg = cfg || dpSettings();
+      if (!cfg.enabled || !(price > 0)) return 0;
+      var v = cfg.high_price > 0 && cfg.high_percent > 0 && price >= cfg.high_price
+        ? Math.ceil(price * cfg.high_percent / 100 / 1000) * 1000 : cfg.amount;
+      return Math.max(0, Math.min(v, price));
+    }
+    function dpDueTime(b) {
+      if (!b.dp_due_at) return '-';
+      try { return new Date(b.dp_due_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace('.', ':'); }
+      catch (e) { return '-'; }
+    }
+    function dpBadgeHtml(b) {
+      var st = b.dp_status || 'none';
+      if (st === 'none') return '';
+      var amt = formatRupiah(b.dp_amount);
+      var map = {
+        unpaid: ['due', 'DP ' + amt + ' belum dibayar' + (b.status === 'pending' ? ' · s/d ' + dpDueTime(b) : '')],
+        paid: ['ok', 'DP ' + amt + ' diterima' + (b.dp_method ? ' (' + b.dp_method + ')' : '')],
+        used: ['ok', 'DP ' + amt + ' terpakai'],
+        waived: ['muted', 'Tanpa DP'],
+        forfeited: ['lost', 'DP ' + amt + ' hangus'],
+        refunded: ['muted', 'DP ' + amt + ' dikembalikan']
+      }[st];
+      return map ? '<span class="bk-dp ' + map[0] + '"><i data-lucide="wallet"></i>' + escapeHtml(map[1]) + '</span>' : '';
+    }
+    function runBookingDp(aptId, action, method, loadingText) {
+      closeModal();
+      showLoading(loadingText || 'Menyimpan...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message || 'Tersimpan.'); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .updateBookingDp(APP_STATE.authToken, aptId, action, method);
+    }
+    function dpAptHead(b) {
+      return '<div style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin-bottom:14px;font-size:0.85rem;line-height:1.6;">' +
+        '<div><b>' + escapeHtml(getCustomerName(b.customer_id)) + '</b> &middot; ' + escapeHtml(b.queue_number || '') + '</div>' +
+        '<div>' + escapeHtml(getServiceName(b.service_id)) + ' &middot; ' + escapeHtml(String(b.appointment_date).slice(0, 10)) + ' ' + escapeHtml(b.appointment_time || '') + '</div>' +
+        '<div>DP: <b>' + formatRupiah(b.dp_amount) + '</b></div>' +
+      '</div>';
+    }
+    function openDpConfirmModal(aptId) {
+      var b = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
+      if (!b) return;
+      var btn = function(m, icon, note) {
+        return '<button type="button" class="btn btn-secondary dp-pick" onclick="runBookingDp(\'' + b.id + '\', \'paid\', \'' + m + '\', \'Mencatat DP...\')">' +
+          '<i data-lucide="' + icon + '"></i><span><b>' + m + '</b><small>' + note + '</small></span></button>';
+      };
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Konfirmasi DP Diterima</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">Pastikan uangnya sudah masuk (cek mutasi rekening/QRIS atau terima tunai) sebelum menekan tombol.</p>' +
+        dpAptHead(b) +
+        '<div class="dp-picks">' +
+          btn('Transfer', 'landmark', 'Masuk rekening toko') +
+          btn('QRIS', 'qr-code', 'Masuk QRIS toko') +
+          btn('Tunai', 'banknote', 'Masuk laci kas shift Anda') +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:space-between;margin-top:14px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn btn-soft btn-sm" onclick="runBookingDp(\'' + b.id + '\', \'waive\', \'\', \'Mengonfirmasi...\')">Konfirmasi tanpa DP</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Tutup</button>' +
+        '</div>');
+    }
+    function openDpCloseModal(aptId) {
+      var b = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
+      if (!b) return;
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Batalkan Booking ber-DP</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">Booking ini sudah dibayar DP. Pilih yang terjadi pada DP-nya.</p>' +
+        dpAptHead(b) +
+        '<div class="dp-picks">' +
+          '<button type="button" class="btn btn-secondary dp-pick" onclick="runBookingDp(\'' + b.id + '\', \'refund\', \'\', \'Membatalkan...\')">' +
+            '<i data-lucide="undo-2"></i><span><b>Batal, DP dikembalikan</b><small>Pelanggan membatalkan jauh hari / toko yang membatalkan' + (b.dp_method === 'Tunai' ? '. Uang diambil dari laci kas shift Anda' : '') + '</small></span></button>' +
+          '<button type="button" class="btn btn-secondary dp-pick" onclick="runBookingDp(\'' + b.id + '\', \'forfeit\', \'\', \'Menyimpan...\')">' +
+            '<i data-lucide="user-x"></i><span><b>Tidak datang, DP hangus</b><small>Pelanggan tidak datang atau batal mendadak</small></span></button>' +
+        '</div>' +
+        '<p style="font-size:0.75rem;color:var(--text-muted);margin-top:12px;">Ingin pindah jadwal saja? Tutup jendela ini dan pilih <b>Ubah Jadwal</b> — DP tetap tersimpan.</p>' +
+        '<div style="display:flex;justify-content:flex-end;margin-top:10px;"><button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Tutup</button></div>');
+    }
+    function openDpSettingsModal() {
+      var c = dpSettings();
+      var holdOpts = [15, 30, 60, 120].map(function(m) {
+        return '<option value="' + m + '"' + (c.hold_minutes === m ? ' selected' : '') + '>' + (m < 60 ? m + ' menit' : (m / 60) + ' jam') + '</option>';
+      }).join('');
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Uang Muka (DP) Booking Online</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:14px;">Pelanggan yang booking lewat link wajib membayar DP. DP dipotong dari tagihan saat pelanggan datang.</p>' +
+        '<form onsubmit="submitDpSettings(event)">' +
+          '<label class="dp-switch"><input type="checkbox" id="dpOn"' + (c.enabled ? ' checked' : '') + ' onchange="updateDpPreview()"><span><b>Wajibkan DP untuk booking online</b><small>Matikan kapan saja; booking yang sudah ada tidak berubah.</small></span></label>' +
+          '<div id="dpFields">' +
+            '<div class="form-group"><label class="form-label">Nominal DP (Rp)</label><input type="number" id="dpAmount" class="form-control" min="1000" step="1000" inputmode="numeric" value="' + c.amount + '" oninput="updateDpPreview()" required></div>' +
+            '<label class="dp-switch"><input type="checkbox" id="dpHighOn"' + (c.high_price > 0 ? ' checked' : '') + ' onchange="updateDpPreview()"><span><b>Layanan mahal pakai persen</b><small>Untuk layanan dengan harga tertentu ke atas.</small></span></label>' +
+            '<div class="grid-2" id="dpHighWrap">' +
+              '<div class="form-group"><label class="form-label">Harga mulai (Rp)</label><input type="number" id="dpHighPrice" class="form-control" min="1000" step="1000" inputmode="numeric" value="' + (c.high_price > 0 ? c.high_price : 100000) + '" oninput="updateDpPreview()"></div>' +
+              '<div class="form-group"><label class="form-label">DP (%)</label><input type="number" id="dpHighPct" class="form-control" min="1" max="100" inputmode="numeric" value="' + c.high_percent + '" oninput="updateDpPreview()"></div>' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Batas waktu bayar DP</label><select id="dpHold" class="form-control">' + holdOpts + '</select>' +
+              '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Lewat batas ini, booking batal otomatis dan jamnya terbuka lagi.</div></div>' +
+            '<div class="form-group"><label class="form-label">Cara pembayaran (ditampilkan ke pelanggan)</label><textarea id="dpPayInfo" class="form-control" rows="3" maxlength="300" placeholder="Contoh: Transfer BCA 1234567890 a.n. Nama Pemilik">' + escapeHtml(c.payment_info) + '</textarea></div>' +
+            '<div id="dpPreview" class="dp-preview"></div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan</button>' +
+          '</div>' +
+        '</form>');
+      updateDpPreview();
+    }
+    function readDpForm() {
+      var high = document.getElementById('dpHighOn').checked;
+      return {
+        enabled: document.getElementById('dpOn').checked,
+        amount: Math.max(0, Math.round(Number(document.getElementById('dpAmount').value || 0))),
+        high_price: high ? Math.max(0, Math.round(Number(document.getElementById('dpHighPrice').value || 0))) : 0,
+        high_percent: Math.min(100, Math.max(0, Math.round(Number(document.getElementById('dpHighPct').value || 0)))),
+        hold_minutes: Number(document.getElementById('dpHold').value || 30),
+        payment_info: document.getElementById('dpPayInfo').value.trim()
+      };
+    }
+    function updateDpPreview() {
+      if (!document.getElementById('dpOn')) return;
+      var f = readDpForm();
+      document.getElementById('dpFields').style.opacity = f.enabled ? '1' : '.5';
+      document.getElementById('dpHighWrap').style.display = document.getElementById('dpHighOn').checked ? '' : 'none';
+      var svcs = (APP_STATE.data.services || []).filter(function(x) { return x.is_active; }).slice(0, 5);
+      var cfg = Object.assign({}, f, { enabled: true });
+      var rows = svcs.map(function(x) {
+        var price = Number(x.booking_price != null && x.booking_price !== '' ? x.booking_price : x.price);
+        return '<div><span>' + escapeHtml(x.name) + ' (' + formatRupiah(price) + ')</span><b>' + formatRupiah(dpForPrice(price, cfg)) + '</b></div>';
+      }).join('');
+      document.getElementById('dpPreview').innerHTML = rows ? '<div class="dp-preview-t">Contoh DP per layanan</div>' + rows : '';
+    }
+    function submitDpSettings(event) {
+      event.preventDefault();
+      var f = readDpForm();
+      if (f.enabled && f.amount < 1000) { showToast('warning', 'Nominal DP minimal Rp1.000.'); return; }
+      if (f.enabled && f.high_price > 0 && (f.high_percent < 1 || f.high_percent > 100)) { showToast('warning', 'Persen DP harus 1–100.'); return; }
+      var payload = {
+        dp_enabled: f.enabled ? 'true' : 'false',
+        dp_amount: String(f.amount),
+        dp_high_price: String(f.high_price),
+        dp_high_percent: String(f.high_percent || 50),
+        dp_hold_minutes: String(f.hold_minutes),
+        dp_payment_info: f.payment_info
+      };
+      closeModal();
+      showLoading('Menyimpan pengaturan DP...');
+      google.script.run
+        .withSuccessHandler(function() {
+          showToast('success', f.enabled ? 'DP booking online aktif.' : 'DP booking online dimatikan.');
+          refreshAllData(false);
+        })
+        .withFailureHandler(handleServerError)
+        .saveShopSettings(APP_STATE.authToken, payload);
     }
 
     /* ---- Booking: tambah manual oleh staf & link booking pelanggan ---- */
@@ -4617,6 +4816,56 @@
       openModal(html);
       fillBookingBarbers();
       loadBookingSlots();
+    }
+
+    // Pindah jadwal booking (tanggal/barber/jam); DP dan data lain tetap.
+    function openRescheduleModal(aptId) {
+      var d = APP_STATE.data;
+      var b = d.appointments.find(function(a) { return a.id === aptId; });
+      if (!b) return;
+      var day = String(b.appointment_date).slice(0, 10);
+      if (day < d.serverDate) day = d.serverDate;
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Ubah Jadwal Booking</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">' + escapeHtml(getCustomerName(b.customer_id)) + ' &middot; ' + escapeHtml(b.queue_number || '') +
+          ' &middot; sekarang ' + escapeHtml(String(b.appointment_date).slice(0, 10)) + ' ' + escapeHtml(b.appointment_time || '') +
+          (b.dp_status === 'paid' ? '<br>DP ' + formatRupiah(b.dp_amount) + ' tetap tersimpan.' : '') + '</p>' +
+        '<form onsubmit="submitReschedule(event, \'' + b.id + '\')">' +
+          '<div class="form-group"><label class="form-label">Layanan</label><select id="bkSrv" class="form-control" disabled><option value="' + escapeHtml(b.service_id) + '">' + escapeHtml(getServiceName(b.service_id)) + '</option></select></div>' +
+          '<div class="form-group"><label class="form-label">Tanggal baru</label><input type="date" id="bkDate" class="form-control" min="' + d.serverDate + '" value="' + day + '" onchange="fillBookingBarbers(); loadBookingSlots()" required></div>' +
+          '<div class="form-group"><label class="form-label">Barber</label><select id="bkBrb" class="form-control" onchange="loadBookingSlots()" required></select>' +
+            '<div id="bkBrbInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
+          '<div class="form-group"><label class="form-label">Jam baru</label><select id="bkTime" class="form-control" required><option value="">Memuat jam tersedia...</option></select>' +
+            '<div id="bkTimeInfo" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;"></div></div>' +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Jadwal</button>' +
+          '</div>' +
+        '</form>');
+      fillBookingBarbers();
+      var sel = document.getElementById('bkBrb');
+      var opt = sel && Array.prototype.find.call(sel.options, function(o) { return o.value === b.barber_id && !o.disabled; });
+      if (opt) sel.value = b.barber_id;
+      loadBookingSlots();
+    }
+    function submitReschedule(event, aptId) {
+      event.preventDefault();
+      var b = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
+      if (!b) return;
+      var payload = {
+        id: b.id, type: 'booking', customer_id: b.customer_id, service_id: b.service_id,
+        barber_id: document.getElementById('bkBrb').value,
+        appointment_date: document.getElementById('bkDate').value,
+        appointment_time: document.getElementById('bkTime').value,
+        status: b.status, notes: b.notes || ''
+      };
+      if (!payload.barber_id || !payload.appointment_time) { showToast('warning', 'Pilih barber dan jam baru.'); return; }
+      closeModal();
+      showLoading('Menyimpan jadwal...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message || 'Jadwal diperbarui.'); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .saveAppointment(APP_STATE.authToken, payload);
     }
 
     // Pilihan barber di form booking mengikuti jadwal kerja pada tanggal terpilih (dan filter cabang).
@@ -4770,7 +5019,8 @@
         });
       }
       navigateTo('pos');
-      showToast('info', 'Data booking ' + apt.queue_number + ' masuk ke keranjang Kasir (POS).');
+      showToast('info', 'Data booking ' + apt.queue_number + ' masuk ke keranjang Kasir (POS).' +
+        (apt.dp_status === 'paid' ? ' DP ' + formatRupiah(apt.dp_amount) + ' otomatis dipotong dari tagihan.' : ''));
     }
 
     function changeAptStatus(aptId, status) {
