@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v31",
-  "note": "Kelola Toko kini punya tab terpisah untuk Daftar Toko dan Pengumuman."
+  "version": "barbersync-shell-v32",
+  "note": "Atur Paket di Kelola Toko kini memakai kartu pilihan paket dan menampilkan perkiraan tagihan."
 }
