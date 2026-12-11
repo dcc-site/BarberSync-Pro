@@ -3436,6 +3436,8 @@
               '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
             '</div>' +
 
+            posOwnerBranchHtml() +
+
             shiftBarberSelectorHtml +
 
             posCustomerBlockHtml() +
@@ -3980,6 +3982,35 @@
     }
 
     /* Yang memproses pembayaran wajib terdaftar sebagai staf & sedang buka shift */
+    // Owner boleh bertransaksi di cabang mana saja. Cabang transaksi: pilihan di keranjang ->
+    // filter Cabang di atas -> cabang shift Owner yang terbuka -> satu-satunya cabang aktif.
+    function isOwnerPos() { return !!(APP_STATE.currentUser && APP_STATE.currentUser.role === 'owner'); }
+    function posOwnerBranch() {
+      var act = getActiveBranches();
+      var ok = function(id) { return id && act.some(function(b) { return b.id === id; }); };
+      var pos = APP_STATE.pos;
+      if (ok(pos.ownerBranchId)) return pos.ownerBranchId;
+      if (ok(APP_STATE.branchFilter)) return APP_STATE.branchFilter;
+      var me = getMyStaffRow(), sh = me ? openShiftOf(me.id) : null;
+      if (sh && ok(sh.branch_id)) return sh.branch_id;
+      return act.length === 1 ? act[0].id : '';
+    }
+    function setPosOwnerBranch(v) { APP_STATE.pos.ownerBranchId = v || ''; renderActivePage(); }
+    function posOwnerBranchHtml() {
+      if (!isOwnerPos()) return '';
+      var act = getActiveBranches();
+      if (act.length < 2) return '';
+      var cur = posOwnerBranch();
+      return '<div class="form-group" style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--radius-sm);padding:10px;margin-bottom:12px;">' +
+        '<label class="form-label" for="posOwnerBranch" style="display:flex;align-items:center;gap:6px;color:var(--primary);font-size:0.78rem;">' +
+          '<i data-lucide="map-pin" style="width:14px;height:14px;"></i> Cabang transaksi</label>' +
+        '<select id="posOwnerBranch" class="form-control" style="min-height:36px;padding:4px 8px;font-size:0.85rem;" onchange="setPosOwnerBranch(this.value)">' +
+          (cur ? '' : '<option value="">-- Pilih cabang --</option>') + branchOptionsHtml(cur, false) +
+        '</select>' +
+        '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">Sebagai Owner, Anda bisa mencatat transaksi di cabang mana saja.</div>' +
+      '</div>';
+    }
+
     function posShiftBlock() {
       var me = getMyStaffRow();
       if (!me) return 'nostaff';
@@ -4006,7 +4037,7 @@
     }
 
     function posQrisHintHtml() {
-      var bid = getMyBranchId() || APP_STATE.branchFilter || '';
+      var bid = isOwnerPos() ? posOwnerBranch() : (getMyBranchId() || APP_STATE.branchFilter || '');
       if (!bid) { var act = getActiveBranches(); if (act.length === 1) bid = act[0].id; }
       var ok = bid && branchQris(bid);
       return '<div style="display:flex;gap:8px;align-items:flex-start;font-size:0.78rem;border-radius:10px;padding:8px 10px;margin:-4px 0 12px;' +
@@ -4062,11 +4093,10 @@
           return;
         }
       } else if (!trxBranch) trxBranch = APP_STATE.branchFilter || '';
-      if (!trxBranch && APP_STATE.currentUser.role === 'owner') {
-        var actB = getActiveBranches();
-        if (actB.length === 1) trxBranch = actB[0].id;
-        else if (actB.length > 1) {
-          showToast('warning', 'Pilih cabang terlebih dahulu pada pilihan "Cabang" di atas sebelum checkout.');
+      if (APP_STATE.currentUser.role === 'owner') {
+        trxBranch = posOwnerBranch();
+        if (!trxBranch && getActiveBranches().length > 1) {
+          showToast('warning', 'Pilih "Cabang transaksi" di keranjang sebelum checkout.');
           return;
         }
       }
