@@ -18,7 +18,20 @@
   // Harga tahunan normal: bila tidak ditulis, 10x harga bulanan.
   function yearPrice(p) { return p.year || p.price * 10; }
   function rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); }
-  function waLink(text) { return waNumber ? 'https://wa.me/' + waNumber + '?text=' + encodeURIComponent(text) : '#daftar'; }
+  // Format data pendaftaran yang ikut terkirim di pesan WhatsApp, sesuai kolom formulir
+  // "Daftarkan Toko Baru". Calon pelanggan tinggal mengisi di belakang tanda titik dua.
+  var FORM_DAFTAR = '\n\nBerikut data untuk pendaftaran toko saya:\n\n' +
+    '*DATA TOKO*\n' +
+    '1. Nama toko: \n' +
+    '2. Nomor WhatsApp toko: \n' +
+    '3. Alamat toko: \n' +
+    '4. Nama cabang pertama (boleh kosong): \n\n' +
+    '*DATA PEMILIK*\n' +
+    '5. Nama pemilik: \n' +
+    '6. Email pemilik (untuk masuk aplikasi): \n\n' +
+    '*LINK BOOKING (boleh kosong)*\n' +
+    '7. Nama link booking, contoh gentlemen-barbershop: ';
+  function waLink(text) { return waNumber ? 'https://wa.me/' + waNumber + '?text=' + encodeURIComponent(text + FORM_DAFTAR) : '#daftar'; }
 
   function applyWa() {
     var links = document.querySelectorAll('[data-wa]');
