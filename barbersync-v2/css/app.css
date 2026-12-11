@@ -1443,3 +1443,46 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
     .pp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--text-muted); }
     .pp-total { color: var(--text-main, #0F172A); font-weight: 800; border-top: 1px dashed #CBD5E1; margin-top: 4px; padding-top: 7px; }
     .pp-cap { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
+
+    /* ---------- Animasi halus aplikasi ---------- */
+    @keyframes bsFadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+    @keyframes bsFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes bsPop { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: none; } }
+    @keyframes bsFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+
+    /* Halaman login: logo melayang pelan, isi kartu muncul berurutan */
+    .login-card { animation: bsPop .55s cubic-bezier(.2,.7,.2,1) both; }
+    .login-card > * { animation: bsFadeUp .5s cubic-bezier(.2,.7,.2,1) both; }
+    .login-card > :nth-child(2) { animation-delay: .08s; }
+    .login-card > :nth-child(3) { animation-delay: .14s; }
+    .login-card > :nth-child(4) { animation-delay: .2s; }
+    .login-card > :nth-child(5) { animation-delay: .26s; }
+    .login-card > :nth-child(n+6) { animation-delay: .32s; }
+    .login-logo-img { animation: bsFloat 4.5s 1s ease-in-out infinite; }
+
+    /* Pindah menu: isi halaman muncul berurutan dari bawah */
+    #mainContent.page-enter > * { animation: bsFadeUp .38s cubic-bezier(.2,.7,.2,1) both; }
+    #mainContent.page-enter > :nth-child(2) { animation-delay: .04s; }
+    #mainContent.page-enter > :nth-child(3) { animation-delay: .08s; }
+    #mainContent.page-enter > :nth-child(4) { animation-delay: .12s; }
+    #mainContent.page-enter > :nth-child(5) { animation-delay: .16s; }
+    #mainContent.page-enter > :nth-child(n+6) { animation-delay: .2s; }
+
+    /* Jendela (modal): latar memudar, kotak muncul */
+    .modal-overlay:not(.hidden) { animation: bsFade .2s ease both; }
+    .modal-overlay:not(.hidden) .modal-box { animation: bsPop .3s cubic-bezier(.2,.7,.2,1) both; }
+
+    /* Tombol terasa ditekan */
+    .btn:active:not(:disabled), .pp-opt:active, .pr-tabs button:active { transform: scale(.97); }
+    .pr-tabs button { transition: background .2s, color .2s, box-shadow .2s; }
+
+    /* Kartu sedikit terangkat saat disorot (hanya perangkat dengan kursor) */
+    @media (hover: hover) {
+      .pp-opt:hover { transform: translateY(-2px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .login-card, .login-card > *, .login-logo-img, #mainContent.page-enter > *,
+      .modal-overlay:not(.hidden), .modal-overlay:not(.hidden) .modal-box { animation: none !important; }
+      .btn:active:not(:disabled), .pp-opt:active, .pr-tabs button:active, .pp-opt:hover { transform: none; }
+    }
