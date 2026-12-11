@@ -1923,8 +1923,30 @@
     }
     function platformBookingLink(slug) { return bookingLinkFor(slug); }
 
+    // Kelola Toko punya dua tab: Daftar Toko dan Pengumuman (dipisah agar tidak tercampur).
+    function setPlatformView(v) { APP_STATE.platformView = v; renderPlatformPage(); window.scrollTo(0, 0); }
+
+    function platformTabsHtml() {
+      var v = APP_STATE.platformView || 'tenants';
+      var hasAnn = !!APP_STATE.platformAnnouncement;
+      return '<div class="pr-tabs" style="margin-bottom:16px;">' +
+        '<button type="button" class="' + (v === 'tenants' ? 'on' : '') + '" onclick="setPlatformView(\'tenants\')">Daftar Toko</button>' +
+        '<button type="button" class="' + (v === 'announce' ? 'on' : '') + '" onclick="setPlatformView(\'announce\')">Pengumuman' +
+          (hasAnn ? ' <span title="Ada pengumuman yang sedang tampil" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#16A34A;margin-left:4px;vertical-align:middle;"></span>' : '') +
+        '</button>' +
+      '</div>';
+    }
+
     function renderPlatformPage() {
       var list = APP_STATE.platformTenants;
+      if ((APP_STATE.platformView || 'tenants') === 'announce') {
+        document.getElementById('mainContent').innerHTML = platformTabsHtml() +
+          (list ? platformAnnouncementCard()
+                : '<div class="card" style="text-align:center;color:var(--text-muted);padding:24px;">Memuat pengumuman...</div>');
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (!list) loadPlatformTenants();
+        return;
+      }
       var head =
         '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;">' +
           '<div>' +
@@ -1969,7 +1991,7 @@
         }).join('');
       }
 
-      document.getElementById('mainContent').innerHTML = head + platformAnnouncementCard() +
+      document.getElementById('mainContent').innerHTML = platformTabsHtml() + head +
         '<div class="card">' +
           '<div class="table-responsive">' +
             '<table class="data-table">' +
