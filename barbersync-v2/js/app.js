@@ -2142,27 +2142,31 @@
     }
 
     function openPlatformTenantModal() {
-      var field = function(id, label, type, hint, attrs) {
+      var field = function(id, label, type, hint, attrs, optional, extra) {
         return '<div class="form-group" style="margin-bottom:12px;">' +
-          '<label class="form-label" for="' + id + '">' + label + '</label>' +
-          '<input type="' + type + '" id="' + id + '" class="form-control" ' + (attrs || '') + '>' +
+          '<label class="form-label" for="' + id + '">' + label +
+            (optional ? ' <span style="font-weight:500;color:var(--text-muted);">(opsional)</span>' : '') + '</label>' +
+          (extra ? '<div style="display:flex;gap:8px;">' : '') +
+          '<input type="' + type + '" id="' + id + '" class="form-control" ' + (attrs || '') + (extra ? ' style="flex:1;min-width:0;"' : '') + '>' +
+          (extra ? extra + '</div>' : '') +
           (hint ? '<div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">' + hint + '</div>' : '') +
         '</div>';
       };
       var content =
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Daftarkan Toko Baru</h3>' +
-        '<p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Toko baru langsung punya satu cabang, akun Owner, dan hak akses bawaan. Layanan dan staf diisi sendiri oleh Owner-nya.</p>' +
+        '<p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Toko baru langsung punya satu cabang, akun Owner, dan hak akses bawaan, serta otomatis mendapat <b>masa coba Pro 14 hari</b>. Layanan dan staf diisi sendiri oleh Owner-nya.</p>' +
         '<form id="platformTenantForm" onsubmit="submitPlatformTenantForm(event)">' +
           '<div style="font-weight:700;font-size:0.85rem;margin:4px 0 8px;">Data toko</div>' +
-          field('ptName', 'Nama Toko', 'text', '', 'required maxlength="80" oninput="suggestPlatformSlug()"') +
-          field('ptSlug', 'Alamat Booking', 'text', 'Huruf kecil, angka, dan tanda minus; 3–40 karakter. Link booking: <span id="ptSlugPreview">-</span>', 'required minlength="3" maxlength="40" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" oninput="this.dataset.touched=1;updatePlatformSlugPreview()"') +
-          field('ptPhone', 'Telepon Toko', 'text', '', 'maxlength="30"') +
-          field('ptAddress', 'Alamat Toko', 'text', '', 'maxlength="200"') +
-          field('ptBranch', 'Nama Cabang Pertama', 'text', 'Kosongkan untuk "Cabang Utama".', 'maxlength="80"') +
+          field('ptName', 'Nama Toko', 'text', '', 'required maxlength="80" placeholder="Contoh: Gentlemen Barbershop" oninput="suggestPlatformSlug()"') +
+          field('ptSlug', 'Alamat Booking', 'text', 'Huruf kecil, angka, dan tanda minus; 3–40 karakter. Link booking: <span id="ptSlugPreview">-</span>', 'required minlength="3" maxlength="40" placeholder="Terisi otomatis dari nama toko" autocapitalize="off" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" oninput="this.dataset.touched=1;updatePlatformSlugPreview()"') +
+          field('ptPhone', 'Telepon / WhatsApp Toko', 'tel', 'Dipakai untuk mengirim info login ke Owner lewat WhatsApp.', 'maxlength="30" inputmode="tel" autocomplete="off" placeholder="Contoh: 081234567890"', true) +
+          field('ptAddress', 'Alamat Toko', 'text', '', 'maxlength="200" placeholder="Contoh: Jl. Kemang Raya No. 10, Jakarta"', true) +
+          field('ptBranch', 'Nama Cabang Pertama', 'text', 'Kosongkan untuk "Cabang Utama".', 'maxlength="80" placeholder="Contoh: Cabang Kemang"', true) +
           '<div style="font-weight:700;font-size:0.85rem;margin:14px 0 8px;">Akun Owner toko</div>' +
-          field('ptOwnerName', 'Nama Owner', 'text', '', 'required maxlength="80"') +
-          field('ptOwnerEmail', 'Email Owner', 'email', 'Dipakai Owner untuk masuk aplikasi.', 'required autocomplete="off"') +
-          field('ptOwnerPass', 'Password Awal Owner', 'text', PASS_RULE_TEXT + '. Sampaikan ke Owner dan minta ia menggantinya.', 'required minlength="8" autocomplete="new-password"') +
+          field('ptOwnerName', 'Nama Owner', 'text', '', 'required maxlength="80" placeholder="Contoh: Andi Pratama"') +
+          field('ptOwnerEmail', 'Email Owner', 'email', 'Dipakai Owner untuk masuk aplikasi.', 'required autocomplete="off" autocapitalize="off" inputmode="email" placeholder="Contoh: andi@gmail.com"') +
+          field('ptOwnerPass', 'Password Awal Owner', 'text', PASS_RULE_TEXT + '. Sampaikan ke Owner dan minta ia menggantinya.', 'required minlength="8" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="Ketik sendiri atau tekan Buat otomatis"', false,
+            '<button type="button" class="btn btn-soft" style="white-space:nowrap;" onclick="fillPlatformOwnerPassword()">Buat otomatis</button>') +
           '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
             '<button type="submit" class="btn btn-primary">Daftarkan Toko</button>' +
@@ -2170,6 +2174,28 @@
         '</form>';
       openModal(content);
       updatePlatformSlugPreview();
+    }
+
+    // Password acak 10 karakter: huruf dan angka (tanpa yang mirip: 0/O, 1/l/I), pasti ada huruf dan angka.
+    function generateOwnerPassword() {
+      var letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ', digits = '23456789', all = letters + digits;
+      var rnd = function(n) {
+        if (window.crypto && crypto.getRandomValues) { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; }
+        return Math.floor(Math.random() * n);
+      };
+      var pass;
+      do {
+        pass = '';
+        for (var i = 0; i < 10; i++) pass += all.charAt(rnd(all.length));
+      } while (passwordProblem(pass));
+      return pass;
+    }
+
+    function fillPlatformOwnerPassword() {
+      var el = document.getElementById('ptOwnerPass');
+      if (!el) return;
+      el.value = generateOwnerPassword();
+      el.focus();
     }
 
     function suggestPlatformSlug() {
@@ -2212,6 +2238,15 @@
           if (APP_STATE.activePage === 'platform') renderPlatformPage();
           var link = platformBookingLink(res && res.slug ? res.slug : payload.slug);
           var appLink = location.href.replace(/[#?].*$/, '');
+          var infoText = 'Halo ' + payload.owner_name + ', toko ' + payload.name + ' sudah aktif di BarberSync Pro ' +
+            '(masa coba Pro 14 hari).\n\n' +
+            'Masuk aplikasi: ' + appLink + '\n' +
+            'Email: ' + payload.owner_email + '\n' +
+            'Password awal: ' + payload.owner_password + '\n' +
+            'Link booking pelanggan: ' + link + '\n\n' +
+            'Mohon segera ganti password setelah masuk.';
+          APP_STATE.newTenantInfo = infoText;
+          var waUrl = 'https://wa.me/' + waPhone(payload.phone) + '?text=' + encodeURIComponent(infoText);
           Swal.fire({
             icon: 'success',
             title: 'Toko berhasil didaftarkan',
@@ -2221,6 +2256,11 @@
               'Email: ' + escapeHtml(payload.owner_email) + '<br>' +
               'Password awal: ' + escapeHtml(payload.owner_password) + '<br>' +
               'Link booking pelanggan: ' + escapeHtml(link) + '</p>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">' +
+                '<button type="button" class="btn btn-soft" onclick="copyNewTenantInfo(this)">Salin info</button>' +
+                '<a class="btn btn-soft" target="_blank" rel="noopener" href="' + escapeHtml(waUrl) + '">Kirim ke WhatsApp Owner</a>' +
+              '</div>' +
+              (payload.phone ? '' : '<p style="margin-top:6px;font-size:0.8rem;color:var(--text-muted);">Telepon toko kosong: WhatsApp akan meminta Anda memilih kontak.</p>') +
               '<p style="margin-top:8px;color:var(--text-muted);">Password ini tidak bisa dilihat lagi setelah jendela ini ditutup.</p>' +
             '</div>',
             confirmButtonText: 'Selesai'
@@ -2228,6 +2268,16 @@
         })
         .withFailureHandler(handleServerError)
         .platformCreateTenant(payload);
+    }
+
+    function copyNewTenantInfo(btn) {
+      var text = APP_STATE.newTenantInfo || '';
+      var done = function() { if (btn) btn.textContent = 'Tersalin ✓'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function() { window.prompt('Salin info ini:', text); });
+      } else {
+        window.prompt('Salin info ini:', text);
+      }
     }
 
     function confirmPlatformTenantStatus(tenantId, status) {
