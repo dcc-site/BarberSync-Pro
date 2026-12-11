@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v32",
-  "note": "Atur Paket di Kelola Toko kini memakai kartu pilihan paket dan menampilkan perkiraan tagihan."
+  "version": "barbersync-shell-v33",
+  "note": "Aplikasi kini punya animasi halus saat pindah menu, membuka jendela, dan di halaman masuk."
 }

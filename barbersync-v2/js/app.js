@@ -1238,6 +1238,20 @@
       renderSidebarMenu();
       closeMobileSidebar();
       renderActivePage();
+      playPageEnter();
+    }
+
+    // Animasi saat pindah menu. Kelasnya dilepas lagi agar render ulang biasa
+    // (mis. keranjang kasir berubah) tidak ikut beranimasi.
+    function playPageEnter() {
+      var main = document.getElementById('mainContent');
+      if (!main) return;
+      main.classList.remove('page-enter');
+      void main.offsetWidth;
+      main.classList.add('page-enter');
+      clearTimeout(playPageEnter._t);
+      playPageEnter._t = setTimeout(function() { main.classList.remove('page-enter'); }, 700);
+      window.scrollTo(0, 0);
     }
 
     function installBranchBars() {
