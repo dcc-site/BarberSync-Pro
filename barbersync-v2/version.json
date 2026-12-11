@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v29",
-  "note": "Halaman login kini punya tautan ke halaman paket BarberSync Pro."
+  "version": "barbersync-shell-v30",
+  "note": "Formulir pendaftaran toko kini lebih mudah: contoh isian, password otomatis, dan kirim info login lewat WhatsApp."
 }
