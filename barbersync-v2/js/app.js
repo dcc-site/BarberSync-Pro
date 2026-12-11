@@ -2092,19 +2092,29 @@
     function openPlatformPlanModal(tenantId) {
       var t = (APP_STATE.platformTenants || []).find(function(x) { return x.id === tenantId; });
       if (!t) return;
-      var opts = (APP_STATE.platformPlans || []).map(function(pl) {
-        return '<option value="' + escapeHtml(pl.id) + '"' + (pl.id === t.plan ? ' selected' : '') + '>' + escapeHtml(pl.name) +
-          (pl.is_public ? ' - ' + formatRupiah(pl.price_month) + '/bln, ' + pl.max_branches + ' cabang, ' + pl.max_staff + ' staf' : ' (khusus toko sendiri, tanpa batas)') + '</option>';
+      // Pilihan paket berupa kartu (bukan daftar pilihan bawaan HP) agar mudah dibaca dan dipilih.
+      var cards = (APP_STATE.platformPlans || []).map(function(pl) {
+        var on = pl.id === t.plan;
+        var detail = pl.is_public
+          ? '<div class="pp-price">' + formatRupiah(pl.price_month) + '<small>/bln</small></div>' +
+            '<div class="pp-lim">' + pl.max_branches + ' cabang · ' + pl.max_staff + ' staf</div>'
+          : '<div class="pp-price pp-free">Gratis</div><div class="pp-lim">Toko sendiri · tanpa batas</div>';
+        return '<button type="button" class="pp-opt' + (on ? ' on' : '') + '" data-plan="' + escapeHtml(pl.id) + '" aria-pressed="' + on + '" onclick="selectPlatformPlan(\'' + escapeHtml(pl.id) + '\')">' +
+          '<span class="pp-check"><i data-lucide="check" style="width:14px;height:14px;"></i></span>' +
+          '<div class="pp-name">' + escapeHtml(pl.name) + (pl.id === 'pro' ? ' <span class="pp-tag">Populer</span>' : '') + '</div>' + detail +
+        '</button>';
       }).join('');
       var num = function(id, label, val, attrs) {
         return '<div class="form-group" style="margin-bottom:12px;"><label class="form-label" for="' + id + '">' + label + '</label>' +
-          '<input type="number" id="' + id + '" class="form-control" value="' + Number(val || 0) + '" ' + attrs + '></div>';
+          '<input type="number" inputmode="numeric" id="' + id + '" class="form-control" value="' + Number(val || 0) + '" oninput="updatePlatformPlanSummary()" ' + attrs + '></div>';
       };
       var content =
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Atur Paket: ' + escapeHtml(t.name) + '</h3>' +
         '<p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:14px;">Lewat tanggal berakhir, toko masih berjalan normal 7 hari (masa tenggang). Setelah itu aplikasinya hanya bisa dilihat sampai diperpanjang; datanya tidak dihapus.</p>' +
         '<form id="platformPlanForm" onsubmit="submitPlatformPlanForm(event, \'' + escapeHtml(t.id) + '\')">' +
-          '<div class="form-group" style="margin-bottom:12px;"><label class="form-label" for="ppPlan">Paket</label><select id="ppPlan" class="form-control">' + opts + '</select></div>' +
+          '<div class="form-group" style="margin-bottom:14px;"><label class="form-label">Paket</label>' +
+            '<input type="hidden" id="ppPlan" value="' + escapeHtml(t.plan || '') + '">' +
+            '<div class="plan-pick">' + cards + '</div></div>' +
           '<div class="form-group" style="margin-bottom:6px;"><label class="form-label" for="ppUntil">Berlaku sampai</label>' +
             '<input type="date" id="ppUntil" class="form-control" value="' + escapeHtml(t.plan_until || '') + '">' +
             '<div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">Kosongkan untuk tanpa batas waktu.</div></div>' +
@@ -2114,11 +2124,13 @@
             '<button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById(\'ppUntil\').value=\'\'">Tanpa batas</button>' +
           '</div>' +
           '<label style="display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:0.9rem;"><input type="checkbox" id="ppTrial"' + (t.is_trial ? ' checked' : '') + '> Masih masa coba gratis</label>' +
+          '<div style="font-weight:700;font-size:0.85rem;margin:4px 0 8px;">Tambahan &amp; diskon</div>' +
           '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">' +
             num('ppExtraBranches', 'Tambah cabang', t.extra_branches, 'min="0" max="99"') +
             num('ppExtraStaff', 'Tambah staf', t.extra_staff, 'min="0" max="999"') +
             num('ppDiscount', 'Diskon (%)', t.discount_pct, 'min="0" max="100"') +
           '</div>' +
+          '<div id="ppSummary" class="pp-summary"></div>' +
           '<div class="form-group" style="margin-bottom:12px;"><label class="form-label" for="ppNote">Catatan</label>' +
             '<input type="text" id="ppNote" class="form-control" maxlength="300" value="' + escapeHtml(t.plan_note || '') + '" placeholder="Mis. 10 toko pertama, bayar transfer 10 Des"></div>' +
           '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px;">' +
@@ -2127,6 +2139,43 @@
           '</div>' +
         '</form>';
       openModal(content);
+      updatePlatformPlanSummary();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    function selectPlatformPlan(id) {
+      document.getElementById('ppPlan').value = id;
+      var opts = document.querySelectorAll('.plan-pick .pp-opt');
+      for (var i = 0; i < opts.length; i++) {
+        var on = opts[i].getAttribute('data-plan') === id;
+        opts[i].classList.toggle('on', on);
+        opts[i].setAttribute('aria-pressed', String(on));
+      }
+      updatePlatformPlanSummary();
+    }
+
+    // Perkiraan tagihan per bulan: harga paket setelah diskon + tambahan cabang/staf
+    // (harga tambahan sesuai halaman /mulai: Rp99.000/cabang, Rp15.000/staf).
+    function updatePlatformPlanSummary() {
+      var box = document.getElementById('ppSummary');
+      if (!box) return;
+      var id = document.getElementById('ppPlan').value;
+      var pl = (APP_STATE.platformPlans || []).find(function(x) { return x.id === id; });
+      if (!pl || !pl.is_public) { box.innerHTML = ''; box.style.display = 'none'; return; }
+      var n = function(elId) { return Math.max(0, Number(document.getElementById(elId).value) || 0); };
+      var disc = Math.min(100, n('ppDiscount'));
+      var base = Number(pl.price_month) || 0, eb = n('ppExtraBranches'), es = n('ppExtraStaff');
+      var planNet = base * (100 - disc) / 100;
+      var total = planNet + eb * 99000 + es * 15000;
+      var row = function(label, val) { return '<div class="pp-row"><span>' + label + '</span><span>' + val + '</span></div>'; };
+      box.style.display = '';
+      box.innerHTML =
+        row('Paket ' + escapeHtml(pl.name), formatRupiah(base)) +
+        (disc ? row('Diskon ' + disc + '%', '− ' + formatRupiah(base - planNet)) : '') +
+        (eb ? row('Tambah ' + eb + ' cabang', formatRupiah(eb * 99000)) : '') +
+        (es ? row('Tambah ' + es + ' staf', formatRupiah(es * 15000)) : '') +
+        '<div class="pp-row pp-total"><span>Perkiraan tagihan / bulan</span><span>' + formatRupiah(total) + '</span></div>' +
+        '<div class="pp-cap">Batas toko: ' + (pl.max_branches + eb) + ' cabang · ' + (pl.max_staff + es) + ' staf</div>';
     }
 
     function extendPlatformPlan(months) {

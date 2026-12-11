@@ -1425,3 +1425,21 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
 .update-bar .update-acts { display: flex; gap: 8px; flex: none; }
 .update-bar .update-later { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.4); }
 @media (max-width: 768px) { .update-bar { bottom: 84px; flex-wrap: wrap; } .update-bar .update-acts { width: 100%; justify-content: flex-end; } }
+
+    /* Atur Paket: pilihan paket berupa kartu */
+    .plan-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .pp-opt { position: relative; text-align: left; border: 1.5px solid var(--border, #E3E9F5); background: #fff; border-radius: 14px; padding: 12px 12px 11px; cursor: pointer; font-family: inherit; color: inherit; transition: border-color .15s, box-shadow .15s, background .15s; }
+    .pp-opt:hover { border-color: #B9C8EE; }
+    .pp-opt.on { border-color: var(--primary); background: #F3F6FE; box-shadow: 0 6px 16px rgba(29,79,203,.14); }
+    .pp-check { position: absolute; top: 10px; right: 10px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #CBD5E1; display: grid; place-items: center; color: transparent; background: #fff; }
+    .pp-opt.on .pp-check { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .pp-name { font-weight: 800; font-size: 0.95rem; color: var(--text-main, #0F172A); padding-right: 26px; }
+    .pp-tag { display: inline-block; font-size: 0.62rem; font-weight: 700; background: var(--primary); color: #fff; padding: 2px 6px; border-radius: 999px; vertical-align: middle; margin-left: 2px; }
+    .pp-price { font-weight: 800; font-size: 1.05rem; color: var(--primary); margin-top: 6px; }
+    .pp-price small { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); margin-left: 2px; }
+    .pp-price.pp-free { color: #16A34A; }
+    .pp-lim { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+    .pp-summary { background: #F6F8FC; border: 1px solid var(--border, #E3E9F5); border-radius: 12px; padding: 10px 12px; margin: 2px 0 14px; font-size: 0.85rem; }
+    .pp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--text-muted); }
+    .pp-total { color: var(--text-main, #0F172A); font-weight: 800; border-top: 1px dashed #CBD5E1; margin-top: 4px; padding-top: 7px; }
+    .pp-cap { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
