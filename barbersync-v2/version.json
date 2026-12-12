@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v35",
-  "note": "Booking kini bisa mewajibkan DP: Owner atur di menu Booking, DP otomatis dipotong di Kasir."
+  "version": "barbersync-shell-v36",
+  "note": "Struk kini menampilkan poin yang didapat dan total poin pelanggan."
 }
