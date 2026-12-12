@@ -2170,7 +2170,7 @@
     }
 
     // Perkiraan tagihan per bulan: harga paket setelah diskon + tambahan cabang/staf
-    // (harga tambahan sesuai halaman /mulai: Rp99.000/cabang, Rp15.000/staf).
+    // (harga tambahan sesuai halaman /mulai: Rp99.000/cabang, Rp15.000/staf; diskon toko juga berlaku untuk tambahan cabang).
     function updatePlatformPlanSummary() {
       var box = document.getElementById('ppSummary');
       if (!box) return;
@@ -2181,13 +2181,14 @@
       var disc = Math.min(100, n('ppDiscount'));
       var base = Number(pl.price_month) || 0, eb = n('ppExtraBranches'), es = n('ppExtraStaff');
       var planNet = base * (100 - disc) / 100;
-      var total = planNet + eb * 99000 + es * 15000;
+      var branchNet = eb * 99000 * (100 - disc) / 100;
+      var total = planNet + branchNet + es * 15000;
       var row = function(label, val) { return '<div class="pp-row"><span>' + label + '</span><span>' + val + '</span></div>'; };
       box.style.display = '';
       box.innerHTML =
         row('Paket ' + escapeHtml(pl.name), formatRupiah(base)) +
         (disc ? row('Diskon ' + disc + '%', '− ' + formatRupiah(base - planNet)) : '') +
-        (eb ? row('Tambah ' + eb + ' cabang', formatRupiah(eb * 99000)) : '') +
+        (eb ? row('Tambah ' + eb + ' cabang' + (disc ? ' (diskon ' + disc + '%)' : ''), formatRupiah(branchNet)) : '') +
         (es ? row('Tambah ' + es + ' staf', formatRupiah(es * 15000)) : '') +
         '<div class="pp-row pp-total"><span>Perkiraan tagihan / bulan</span><span>' + formatRupiah(total) + '</span></div>' +
         '<div class="pp-cap">Batas toko: ' + (pl.max_branches + eb) + ' cabang · ' + (pl.max_staff + es) + ' staf</div>';
