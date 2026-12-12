@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>BarberSync Pro – Iklan Fitur Booking (tampilan HP)</title>
+<script src="../barbersync-v2/js/logo.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #040A1C; }
+  body { font-family: 'Inter', sans-serif; color: #fff; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+
+  /* ---------- backgrounds ---------- */
+  .bg { position: absolute; inset: 0; }
+  .bg-dark { background: radial-gradient(900px 700px at 50% 108%, rgba(37,99,235,.55), transparent 70%),
+                         radial-gradient(700px 500px at 50% -5%, rgba(30,64,175,.35), transparent 70%), #040A1C; }
+  .bg-light { opacity: 0; background: radial-gradient(800px 600px at 50% 105%, rgba(147,197,253,.55), transparent 70%),
+                          radial-gradient(700px 500px at 0% 0%, rgba(199,210,254,.6), transparent 70%), #F1F4FD;
+    animation: fadeIn .4s ease 18.3s both; }
+  .wipe { position: absolute; left: 540px; top: 1450px; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+    background: radial-gradient(circle, #0B1A44 0%, #040A1C 60%); transform: scale(0); animation: wipe .7s cubic-bezier(.6,0,.3,1) 39.9s both; }
+  @keyframes wipe { from { transform: scale(0); } to { transform: scale(40); } }
+  .glow-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 700px; opacity: 0;
+    background: radial-gradient(900px 600px at 50% 110%, rgba(37,99,235,.6), transparent 70%); animation: fadeIn .5s ease 40.4s both; }
+
+  /* ---------- generic motion ---------- */
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes up { from { opacity: 0; transform: translateY(70px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: scale(1); } }
+  @keyframes popOut { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.9); } }
+  @keyframes fromRight { from { opacity: 0; transform: translateX(140px); } to { opacity: 1; transform: none; } }
+  @keyframes fromLeft { from { opacity: 0; transform: translateX(-140px); } to { opacity: 1; transform: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(300px) rotate(-4deg) scale(.9); } to { opacity: 1; transform: none; } }
+  @keyframes sheetUp { from { transform: translateY(105%); } to { transform: none; } }
+  @keyframes sheetDown { from { transform: none; } to { transform: translateY(105%); } }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(-40px); } to { opacity: 1; transform: none; } }
+  @keyframes scene { 0% { opacity: 0; } 5% { opacity: 1; } 95% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes sceneLast { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
+  .up { animation: up .55s cubic-bezier(.2,.9,.25,1.1) both; }
+  .pop { animation: pop .45s cubic-bezier(.2,.9,.3,1.4) both; }
+  .fade { animation: fadeIn .4s ease both; }
+  .fl { animation: fromLeft .5s cubic-bezier(.2,.9,.25,1.1) both; }
+  .rise { animation: rise .8s cubic-bezier(.2,.9,.25,1) both; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+
+  /* ---------- brand chip ---------- */
+  .chip { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 14px;
+    padding: 12px 26px 12px 12px; border-radius: 999px; background: rgba(15,23,42,.92); border: 1.5px solid rgba(255,255,255,.14); font-size: 30px; font-weight: 700; color: #fff; }
+  .chip .lg { width: 48px; height: 48px; border-radius: 50%; background: #fff; display: grid; place-items: center; overflow: hidden; }
+  .chip .lg img { width: 40px; }
+
+  /* ---------- headings ---------- */
+  .head { position: absolute; left: 0; right: 0; top: 250px; text-align: center; }
+  .kicker { font-size: 27px; font-weight: 700; letter-spacing: 9px; color: #C7D2FE; text-transform: uppercase; }
+  .h { font-size: 82px; line-height: 1.05; font-weight: 900; letter-spacing: -2.5px; margin-top: 18px; }
+  .h em { font-style: normal; color: #3B82F6; }
+  .light .h { color: #0B1222; }
+  .light .h em { color: #2563EB; }
+  .light .head { top: 395px; }
+
+  /* ---------- phone ---------- */
+  .phone { position: absolute; left: 50%; width: 540px; height: 900px; margin-left: -270px; border-radius: 70px; padding: 15px; background: #0B1022;
+    box-shadow: 0 0 0 3px #475569, 0 0 0 9px #1E293B, 0 50px 110px rgba(2,6,23,.65); }
+  .light .phone { box-shadow: 0 0 0 3px #94A3B8, 0 0 0 9px #E2E8F0, 0 40px 90px rgba(30,58,138,.28); }
+  .scr { position: relative; width: 100%; height: 100%; border-radius: 56px; overflow: hidden; background: #F5F7FB; color: #0F172A; }
+  .island { position: absolute; top: 14px; left: 50%; width: 140px; height: 40px; margin-left: -70px; border-radius: 22px; background: #0B1022; z-index: 30; }
+  .sbar { position: absolute; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 8px 40px 0; font-size: 19px; font-weight: 800; z-index: 20; }
+  .abar { position: absolute; top: 64px; left: 0; right: 0; height: 78px; background: #fff; border-bottom: 1.5px solid #E2E8F0; display: flex; align-items: center; gap: 14px; padding: 0 24px; }
+  .abar .ham { font-size: 26px; color: #475569; }
+  .abar .ttl { flex: 1; font-size: 25px; font-weight: 900; }
+  .abar .av { width: 44px; height: 44px; border-radius: 50%; background: #1D4FCB; color: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 900; }
+  .cnt { position: absolute; top: 142px; left: 0; right: 0; bottom: 96px; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .bnav { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: #fff; border-top: 1.5px solid #E2E8F0; display: flex; justify-content: space-around; padding: 10px 6px 18px; }
+  .bnav div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 14px; font-weight: 700; color: #94A3B8; width: 90px; }
+  .bnav div span { font-size: 26px; filter: grayscale(1); opacity: .6; }
+  .bnav div.on { color: #1D4FCB; }
+  .bnav div.on span { filter: none; opacity: 1; }
+  .sc { background: #fff; border: 1.5px solid #E2E8F0; border-radius: 20px; padding: 16px 18px; }
+  .sc .l { font-size: 15px; color: #64748B; font-weight: 700; }
+  .sc .v { font-size: 28px; font-weight: 900; margin-top: 2px; }
+  .v.b { color: #1D4FCB; }
+  .hero { background: linear-gradient(135deg,#1D4FCB,#2563EB); color: #fff; border-radius: 22px; padding: 18px 20px; box-shadow: 0 12px 26px rgba(29,79,203,.3); }
+  .hero .l { font-size: 15px; font-weight: 700; opacity: .85; }
+  .hero .v { font-size: 34px; font-weight: 900; margin-top: 2px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .bars { display: flex; align-items: flex-end; gap: 10px; height: 110px; }
+  .bars i { flex: 1; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg,#60A5FA,#1D4FCB); }
+  .rowx { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1.5px solid #F1F5F9; font-size: 18px; font-weight: 700; gap: 10px; }
+  .rowx:last-child { border-bottom: none; }
+  .tagx { padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+  .t-blue { background: #EAF0FE; color: #1D4FCB; } .t-green { background: #DCFCE7; color: #15803D; } .t-amber { background: #FEF3C7; color: #B45309; }
+  .btnp { display: flex; align-items: center; justify-content: center; gap: 8px; height: 58px; padding: 0 22px; border-radius: 999px; background: #1D4FCB; color: #fff; font-size: 20px; font-weight: 800; box-shadow: 0 8px 18px rgba(29,79,203,.25); }
+  .fab { position: absolute; right: 22px; bottom: 116px; height: 64px; padding: 0 26px; border-radius: 999px; background: #1D4FCB; color: #fff; font-size: 21px; font-weight: 800; display: flex; align-items: center; gap: 8px; box-shadow: 0 12px 26px rgba(29,79,203,.4); z-index: 5; }
+  .pt { font-size: 15px; color: #64748B; font-weight: 600; }
+
+  /* sticker & note */
+  .sticker { position: absolute; padding: 18px 34px; border-radius: 22px; background: #2563EB; color: #fff; font-size: 52px; font-weight: 900; transform: rotate(-7deg); box-shadow: 0 20px 50px rgba(37,99,235,.55); border: 4px solid #fff; z-index: 5; }
+  .note { position: absolute; width: 520px; padding: 28px 30px; border-radius: 18px; background: #FEF9C3; color: #57534E; font-size: 26px; font-weight: 600; box-shadow: 0 30px 60px rgba(0,0,0,.4); font-family: 'DejaVu Serif', serif; line-height: 1.6; }
+
+  /* "tanpa ribet" rows */
+  .rows { position: absolute; left: 110px; width: 860px; top: 640px; display: flex; flex-direction: column; gap: 30px; }
+  .rb { display: flex; align-items: center; gap: 26px; padding: 30px 32px; border-radius: 30px; background: rgba(255,255,255,.06); border: 1.5px solid rgba(255,255,255,.12); }
+  .rb .ic { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; font-size: 46px; background: rgba(255,255,255,.1); flex: none; }
+  .rb .tx { flex: 1; font-size: 42px; font-weight: 800; position: relative; }
+  .rb .tx s { text-decoration: none; position: relative; color: rgba(255,255,255,.55); }
+  .rb .tx s::after { content: ''; position: absolute; left: -4px; right: -4px; top: 54%; height: 4px; background: rgba(255,255,255,.75); transform-origin: left; transform: scaleX(var(--k,0)); }
+  .rb .no { padding: 10px 22px; border-radius: 999px; border: 2px solid rgba(255,255,255,.35); font-size: 24px; font-weight: 800; color: #E2E8F0; }
+  .rb.hl { background: rgba(37,99,235,.18); border-color: rgba(96,165,250,.5); }
+  .rb.hl .ic { background: #2563EB; }
+  @property --k { syntax: '<number>'; inherits: true; initial-value: 0; }
+  @keyframes strike { from { --k: 0; } to { --k: 1; } }
+
+  /* feature chips */
+  .chips { position: absolute; left: 60px; right: 60px; top: 1530px; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  .ch { padding: 14px 26px; border-radius: 999px; font-size: 26px; font-weight: 800; background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.2); color: #E2E8F0; }
+  .ch.on { background: #2563EB; border-color: #60A5FA; color: #fff; box-shadow: 0 10px 30px rgba(37,99,235,.5); }
+  .panel { position: absolute; inset: 0; opacity: 0; }
+
+  /* stepper */
+  .stepper { position: absolute; top: 220px; left: 90px; right: 90px; display: flex; justify-content: space-between; opacity: 0; animation: fadeIn .4s ease 18.5s both; }
+  .stepper .line { position: absolute; top: 30px; left: 60px; right: 60px; height: 4px; background: #CBD5E1; border-radius: 4px; }
+  .stepper .line b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #2563EB; width: 0; }
+  .st { position: relative; width: 150px; text-align: center; }
+  .st .c { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 28px; font-weight: 900; background: #fff; color: #94A3B8; border: 3px solid #CBD5E1; }
+  .st .n { margin-top: 12px; font-size: 22px; font-weight: 700; color: #94A3B8; }
+  .st.act .c { background: #2563EB; color: #fff; border-color: #2563EB; box-shadow: 0 0 0 10px rgba(37,99,235,.18); }
+  .st.act .n { color: #0B1222; font-weight: 900; }
+  .st.done .c { background: #2563EB; color: #fff; border-color: #2563EB; }
+  .st.done .n { color: #1E3A8A; }
+
+  /* forms */
+  .fl-lbl { font-size: 16px; font-weight: 800; color: #475569; margin-bottom: 7px; }
+  .inp { height: 58px; border-radius: 16px; border: 2px solid #E2E8F0; background: #fff; display: flex; align-items: center; padding: 0 18px; font-size: 21px; font-weight: 700; color: #0F172A; }
+  .inp.pill { border-radius: 999px; padding-left: 60px; position: relative; }
+  .inp.pill::before { content: attr(data-ic); position: absolute; left: 20px; font-size: 22px; }
+  .inp.focus { border-color: #2563EB; box-shadow: 0 0 0 5px rgba(37,99,235,.15); }
+  .caret::after { content: '|'; color: #2563EB; margin-left: 2px; font-weight: 400; }
+  .dim { position: absolute; inset: 0; background: rgba(15,23,42,.4); opacity: 0; z-index: 8; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 34px 34px 0 0; padding: 18px 24px 34px; display: flex; flex-direction: column; gap: 14px; z-index: 9; transform: translateY(105%); box-shadow: 0 -20px 50px rgba(15,23,42,.25); }
+  .sheet .grip { width: 70px; height: 7px; border-radius: 7px; background: #CBD5E1; margin: 0 auto 4px; }
+  .toast { position: absolute; left: 20px; right: 20px; top: 70px; display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 20px; background: #0F172A; color: #fff; font-size: 19px; font-weight: 800; box-shadow: 0 20px 50px rgba(15,23,42,.4); opacity: 0; z-index: 25; }
+  .toast .ok { width: 32px; height: 32px; border-radius: 50%; background: #22C55E; display: grid; place-items: center; font-size: 18px; flex: none; }
+  .slider { position: relative; height: 12px; border-radius: 12px; background: #E2E8F0; margin: 24px 0 10px; }
+  .slider b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 12px; background: #2563EB; }
+  .slider i { position: absolute; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #fff; border: 5px solid #2563EB; box-shadow: 0 6px 14px rgba(37,99,235,.35); }
+
+  /* chat */
+  .chat { position: absolute; left: 110px; width: 860px; top: 1180px; background: #E8F0FB; border-radius: 34px; padding: 26px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 30px 70px rgba(30,58,138,.3); border: 1.5px solid #D3DEFB; opacity: 0; z-index: 6; }
+  .chat .hd { display: flex; align-items: center; gap: 14px; font-size: 22px; font-weight: 800; color: #0F172A; padding-bottom: 12px; border-bottom: 1.5px solid #D3DEFB; }
+  .chat .av { width: 46px; height: 46px; border-radius: 50%; background: #1D4FCB; color: #fff; display: grid; place-items: center; font-size: 24px; }
+  .bub { max-width: 80%; padding: 16px 20px; border-radius: 22px; font-size: 22px; font-weight: 600; line-height: 1.35; color: #0F172A; opacity: 0; }
+  .bub.me { align-self: flex-end; background: #1D4FCB; color: #fff; border-bottom-right-radius: 6px; }
+  .bub.them { align-self: flex-start; background: #fff; border-bottom-left-radius: 6px; }
+  .bub u { text-decoration: none; color: #BFDBFE; font-weight: 800; }
+
+  /* touch indicator (finger tap) */
+  #touch { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; z-index: 60; opacity: 0;
+    background: radial-gradient(circle, rgba(255,255,255,.95) 0 38%, rgba(255,255,255,.55) 40% 60%, rgba(255,255,255,0) 62%);
+    box-shadow: 0 0 0 3px rgba(29,79,203,.55), 0 8px 20px rgba(15,23,42,.35); }
+  #ripple { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(37,99,235,.22); border: 4px solid rgba(37,99,235,.7); z-index: 59; opacity: 0; }
+
+  /* result pills */
+  .okpill { display: inline-flex; align-items: center; gap: 12px; padding: 16px 28px; border-radius: 999px; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); font-size: 30px; font-weight: 800; }
+  .okpill b { width: 38px; height: 38px; border-radius: 50%; background: #2563EB; display: grid; place-items: center; font-size: 22px; }
+
+  /* CTA */
+  .logo-orb { width: 270px; height: 270px; border-radius: 50%; margin: 0 auto; background: #fff; display: grid; place-items: center; box-shadow: 0 0 0 10px rgba(37,99,235,.35), 0 0 120px rgba(59,130,246,.75); }
+  .logo-orb img { width: 205px; }
+  .cta-btn { display: inline-block; padding: 34px 86px; border-radius: 999px; background: linear-gradient(180deg,#3B82F6,#1D4ED8); font-size: 46px; font-weight: 900; }
+  .chev { font-size: 64px; line-height: .55; color: #60A5FA; font-weight: 900; }
+  .link-pill { display: inline-flex; align-items: center; gap: 14px; padding: 22px 36px; border-radius: 22px; background: #fff; color: #1D4FCB; font-size: 38px; font-weight: 900; box-shadow: 0 16px 40px rgba(2,6,23,.4); letter-spacing: -.5px; }
+  @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(16px); } }
+  @keyframes glowPulse { 0%,100% { box-shadow: 0 0 40px rgba(59,130,246,.6), 0 0 0 3px rgba(147,197,253,.5) inset; } 50% { box-shadow: 0 0 90px rgba(59,130,246,.95), 0 0 0 3px rgba(147,197,253,.5) inset; } }
+
+  /* captions */
+  .cap { position: absolute; left: 50%; top: 1680px; transform: translateX(-50%); max-width: 900px; width: max-content; padding: 22px 34px; border-radius: 24px; background: #fff; color: #0B1222;
+    font-size: 36px; font-weight: 800; line-height: 1.3; text-align: center; box-shadow: 0 16px 40px rgba(2,6,23,.3); z-index: 50; opacity: 0; }
+  .cap em { font-style: normal; color: #2563EB; }
+  .cap span { opacity: .22; }
+  @keyframes capShow { 0% { opacity: 0; transform: translateX(-50%) translateY(24px) scale(.96); } 7% { opacity: 1; transform: translateX(-50%); } 93% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; transform: translateX(-50%); } }
+  @keyframes wordOn { from { opacity: .22; } to { opacity: 1; } }
+  .endfade { position: absolute; inset: 0; background: #040A1C; z-index: 100; opacity: 0; animation: fadeIn .8s ease 51.2s both; }
+
+  /* ---------- halaman booking pelanggan ---------- */
+  .bk-hero { position: absolute; top: 0; left: 0; right: 0; height: 200px; padding: 78px 26px 0; background: linear-gradient(135deg,#1D4FCB,#2563EB); color: #fff; }
+  .bk-hero h4 { font-size: 30px; font-weight: 900; }
+  .bk-hero p { font-size: 16px; opacity: .85; font-weight: 600; margin-top: 4px; }
+  .bk-body { position: absolute; top: 176px; left: 0; right: 0; bottom: 0; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .bk-card { background: #fff; border-radius: 22px; padding: 18px; box-shadow: 0 8px 22px rgba(15,23,42,.08); border: 1.5px solid #E2E8F0; }
+  .bk-card h5 { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 900; margin-bottom: 12px; }
+  .bk-card h5 .num { width: 32px; height: 32px; border-radius: 50%; background: #1D4FCB; color: #fff; display: grid; place-items: center; font-size: 17px; }
+  .opt { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; border-radius: 16px; border: 2px solid #E2E8F0; font-size: 19px; font-weight: 800; margin-bottom: 10px; background: #fff; }
+  .opt:last-child { margin-bottom: 0; }
+  .opt small { display: block; font-size: 14px; color: #64748B; font-weight: 600; margin-top: 2px; }
+  .opt .pr { color: #1D4FCB; }
+  .opt.sel { border-color: #1D4FCB; background: #EFF6FF; box-shadow: 0 0 0 4px rgba(29,79,203,.12); }
+  .opt.off { opacity: .5; }
+  .dates { display: grid; grid-template-columns: repeat(4,1fr); gap: 10px; }
+  .dt { text-align: center; padding: 12px 0; border-radius: 16px; border: 2px solid #E2E8F0; font-weight: 800; font-size: 15px; color: #475569; }
+  .dt b { display: block; font-size: 26px; color: #0F172A; }
+  .dt.sel { background: #1D4FCB; border-color: #1D4FCB; color: #DBEAFE; }
+  .dt.sel b { color: #fff; }
+  .slots { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+  .sl { padding: 14px 0; text-align: center; border-radius: 14px; font-weight: 800; font-size: 19px; background: #EAF0FE; color: #1D4FCB; border: 2px solid #D3DEFB; }
+  .sl.x { background: #F1F5F9; color: #94A3B8; border-color: #E2E8F0; text-decoration: line-through; }
+  .sl.sel { background: #1D4FCB; color: #fff; border-color: #1D4FCB; }
+  .bk-code { text-align: center; font-size: 54px; font-weight: 900; letter-spacing: 6px; color: #1D4FCB; margin: 6px 0 10px; }
+  .btn-wa { display: flex; align-items: center; justify-content: center; gap: 10px; height: 62px; border-radius: 999px; background: #16A34A; color: #fff; font-size: 20px; font-weight: 800; box-shadow: 0 10px 22px rgba(22,163,74,.3); }
+  .notif { position: absolute; left: 16px; right: 16px; top: 64px; z-index: 26; background: rgba(255,255,255,.97); border-radius: 22px; padding: 16px 18px; display: flex; gap: 12px; align-items: center; box-shadow: 0 16px 40px rgba(15,23,42,.3); opacity: 0; }
+  .notif .ni { width: 46px; height: 46px; border-radius: 12px; background: #1D4FCB; display: grid; place-items: center; font-size: 24px; flex: none; }
+  .badge-st { padding: 6px 14px; border-radius: 999px; font-size: 15px; font-weight: 800; white-space: nowrap; }
+  .st-pending { background: #FEF3C7; color: #B45309; } .st-confirmed { background: #DBEAFE; color: #1D4ED8; } .st-waiting { background: #DCFCE7; color: #15803D; }
+  .btn-sm { flex: 1; height: 54px; border-radius: 999px; display: grid; place-items: center; font-size: 18px; font-weight: 800; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bg bg-dark"></div>
+  <div class="bg bg-light"></div>
+  <div class="wipe"></div>
+  <div class="glow-bottom"></div>
+  <div class="chip"><span class="lg"><img class="logoIcon" alt=""></span>BarberSync Pro</div>
+
+  <!-- ================= A · Hook (0–5) ================= -->
+  <section class="scene" style="animation: scene 5.1s linear 0s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:.1s;">Booking Online</div>
+      <div class="h up" style="animation-delay:.25s;">Booking pelanggan<br><em>masih lewat chat?</em></div>
+    </div>
+    <div style="position:absolute; left:130px; width:820px; top:640px; display:flex; flex-direction:column; gap:18px; animation: fadeOut .4s ease 2.4s forwards;">
+      <div class="bub them pop" style="animation-delay:.4s; font-size:30px; max-width:640px;">Mas, Sabtu jam 4 kosong? 🙏</div>
+      <div class="bub me pop" style="animation-delay:.8s; font-size:30px; max-width:640px;">Waduh, jam 4 udah diisi orang 😅</div>
+      <div class="bub them pop" style="animation-delay:1.2s; font-size:30px; max-width:640px;">Lho kemarin katanya bisa?</div>
+      <div class="bub me pop" style="animation-delay:1.6s; font-size:30px; max-width:640px;">Maaf, ketuker catatannya mas 🙇</div>
+    </div>
+    <div class="phone rise" style="top:590px; animation-delay:2.6s;"><div class="scr" data-screen="public1"></div></div>
+    <div class="sticker pop" style="right:80px; top:1250px; animation-delay:3.7s;">24 jam!</div>
+  </section>
+
+  <!-- ================= B · Tanpa ribet (5–10.5) ================= -->
+  <section class="scene" style="animation: scene 5.6s linear 5s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:5.1s;">Tanpa ribet</div>
+      <div class="h up" style="animation-delay:5.2s;">Booking jadi<br><em>serba otomatis</em></div>
+    </div>
+    <div class="rows">
+      <div class="rb fl" style="animation-delay:5.5s;"><div class="ic">💬</div><div class="tx"><s style="animation: strike .4s ease 6.4s both;">Balas chat satu-satu</s></div><div class="no pop" style="animation-delay:6.2s;">Tidak perlu</div></div>
+      <div class="rb fl" style="animation-delay:6.6s;"><div class="ic">⚠️</div><div class="tx"><s style="animation: strike .4s ease 7.7s both;">Jadwal bentrok</s></div><div class="no pop" style="animation-delay:7.5s;">Tidak lagi</div></div>
+      <div class="rb hl fl" style="animation-delay:8.3s;"><div class="ic">📒</div><div class="tx"><s style="animation: strike .4s ease 9.1s both;">Catat di buku</s></div><div class="no pop" style="animation-delay:8.9s;">Tidak perlu</div></div>
+    </div>
+  </section>
+
+  <!-- ================= C · Keunggulan (10.5–18.5) ================= -->
+  <section class="scene" style="animation: scene 8.1s linear 10.5s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:10.6s;">Kenapa praktis</div>
+      <div class="h up" style="animation-delay:10.7s;">Semua diatur<br><em>otomatis</em></div>
+    </div>
+    <div class="phone rise" style="top:590px; animation-delay:10.8s;"><div class="scr" id="fpanels"></div></div>
+    <div class="chips" id="fchips"></div>
+  </section>
+
+  <!-- ================= D · Cara pelanggan booking (18.5–40) ================= -->
+  <section class="scene light" style="animation: scene 21.6s linear 18.4s both;">
+    <div class="stepper" id="stepper">
+      <div class="line"><b id="stepLine"></b></div>
+      <div class="st"><div class="c">1</div><div class="n">Layanan</div></div>
+      <div class="st"><div class="c">2</div><div class="n">Barber &amp; Jam</div></div>
+      <div class="st"><div class="c">3</div><div class="n">Data</div></div>
+      <div class="st"><div class="c">4</div><div class="n">Kode Booking</div></div>
+    </div>
+
+    <!-- D1 layanan + tanggal -->
+    <div class="scene" style="animation: scene 5.3s linear 18.5s both;">
+      <div class="head"><div class="h up" style="animation-delay:18.6s; font-size:76px;">Pilih <em>layanan</em></div></div>
+      <div class="phone up" style="top:540px; animation-delay:18.8s;"><div class="scr" data-screen="publicTop">
+        <div class="bk-body">
+          <div class="bk-card"><h5><span class="num">1</span>Pilih Layanan</h5>
+            <div class="opt" id="optSvc"><div>Potong Rambut<small>30 menit</small></div><span class="pr">Rp35.000</span></div>
+            <div class="opt"><div>Potong + Cuci<small>45 menit</small></div><span class="pr">Rp45.000</span></div>
+            <div class="opt"><div>Cukur Jenggot<small>20 menit</small></div><span class="pr">Rp20.000</span></div>
+          </div>
+          <div class="bk-card"><h5><span class="num">2</span>Pilih Tanggal</h5>
+            <div class="dates"><div class="dt">Jum<b>11</b></div><div class="dt" id="optDate">Sab<b>12</b></div><div class="dt">Min<b>13</b></div><div class="dt">Sen<b>14</b></div></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- D2 barber + jam -->
+    <div class="scene" style="animation: scene 5.6s linear 23.7s both;">
+      <div class="head"><div class="h up" style="animation-delay:23.8s; font-size:76px;">Pilih <em>barber &amp; jam</em></div></div>
+      <div class="phone up" style="top:540px; animation-delay:23.9s;"><div class="scr" data-screen="publicTop">
+        <div class="bk-body">
+          <div class="bk-card"><h5><span class="num">3</span>Pilih Barber</h5>
+            <div class="opt" id="optBarber"><div>💈 Rizky<small>Menerima booking</small></div><span class="tagx t-green">Buka</span></div>
+            <div class="opt off"><div>Andi<small>Belum membuka slot</small></div><span class="tagx t-amber">Belum buka</span></div>
+            <div class="opt off"><div>Bayu<small>Libur hari ini</small></div><span class="tagx" style="background:#F1F5F9; color:#64748B;">Libur</span></div>
+          </div>
+          <div class="bk-card" style="opacity:0; animation: up .4s ease 25.1s both;"><h5><span class="num">4</span>Pilih Jam</h5>
+            <div style="font-size:15px; color:#64748B; font-weight:700; margin:-4px 0 10px;">Sisa kuota Rizky hari ini: 4 slot</div>
+            <div class="slots"><div class="sl">10:00</div><div class="sl x">10:30</div><div class="sl x">11:00</div><div class="sl">13:00</div><div class="sl" id="optSlot">13:30</div><div class="sl x">14:00</div></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- D3 data -->
+    <div class="scene" style="animation: scene 5.5s linear 29.2s both;">
+      <div class="head"><div class="h up" style="animation-delay:29.3s; font-size:76px;">Isi <em>nama &amp; WhatsApp</em></div></div>
+      <div class="phone up" style="top:540px; animation-delay:29.4s;"><div class="scr" data-screen="publicTop">
+        <div class="bk-body">
+          <div class="bk-card" style="display:flex; flex-direction:column; gap:12px;"><h5 style="margin:0;"><span class="num">5</span>Data Anda</h5>
+            <div><div class="fl-lbl">Nama</div><div class="inp" id="inName"><span class="type" data-start="29.9" data-dur=".5" data-text="Dimas" data-ph="Nama lengkap"></span></div></div>
+            <div><div class="fl-lbl">Nomor WhatsApp</div><div class="inp" id="inWa"><span class="type" data-start="30.8" data-dur="1.1" data-text="0812 3456 7890" data-ph="08xxxxxxxxxx"></span></div></div>
+          </div>
+          <div class="bk-card" style="font-size:17px; font-weight:700; color:#334155; line-height:1.6;">
+            ✂️ Potong Rambut · <b style="color:#1D4FCB;">Rp35.000</b><br>💈 Rizky · Sab, 12 Des · 13:30
+            <div class="btnp" id="sendBtn" style="margin-top:14px; height:62px;">Kirim Booking</div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- D4 kode booking -->
+    <div class="scene" style="animation: scene 5.5s linear 34.6s both;">
+      <div class="head"><div class="h up" style="animation-delay:34.7s; font-size:76px;">Dapat <em>kode booking</em></div></div>
+      <div class="phone up" style="top:540px; animation-delay:34.8s;"><div class="scr" data-screen="publicTop">
+        <div class="bk-body">
+          <div class="bk-card" style="text-align:center;">
+            <div style="font-size:16px; color:#64748B; font-weight:700;">Kode booking Anda</div>
+            <div class="bk-code pop" style="animation-delay:35.2s;">BK-7Q2M</div>
+            <div style="text-align:left; font-size:17px; font-weight:700; color:#334155; line-height:1.7; background:#F8FAFC; border-radius:14px; padding:12px 16px;">
+              <b>Layanan</b> Potong Rambut<br><b>Barber</b> Rizky<br><b>Jadwal</b> Sabtu, 12 Des, 13:30</div>
+            <div style="font-size:15px; color:#1D4ED8; font-weight:700; background:#EFF6FF; border-radius:12px; padding:10px; margin:12px 0;">Simpan kode ini dan tunjukkan saat datang.</div>
+            <div class="btn-wa" id="waBtn">💬 Kirim ke WhatsApp Barbershop</div>
+          </div>
+        </div>
+      </div></div>
+      <div class="chat" style="animation: up .5s ease 37.9s both; top:1220px;">
+        <div class="hd"><span class="av">💈</span>Barber Jaya</div>
+        <div class="bub me" style="animation: pop .35s ease 38.2s both;">Halo Barber Jaya, saya Dimas sudah booking online. Kode: <u>BK-7Q2M</u> · Sabtu 13:30</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= E · Masuk otomatis (40–45.5) ================= -->
+  <section class="scene" style="animation: scene 5.6s linear 40s both;">
+    <div class="head" style="animation: fadeOut .25s ease 41.6s forwards;">
+      <div class="kicker up" style="animation-delay:40.3s;">Di aplikasi toko</div>
+      <div class="h up" style="animation-delay:40.35s;">Booking <em>masuk otomatis!</em></div>
+    </div>
+    <div class="head">
+      <div class="kicker" style="opacity:0; animation: fadeIn .2s ease 41.8s both;">Di aplikasi toko</div>
+      <div class="h up" style="animation-delay:41.85s;">Tinggal <em>konfirmasi</em></div>
+    </div>
+    <div class="phone rise" style="top:560px; animation-delay:40.5s;"><div class="scr" data-screen="frame" data-title="Booking" data-nav="Lainnya">
+      <div class="cnt">
+        <div style="display:flex; gap:8px;"><span class="tagx t-blue" style="font-size:15px; padding:8px 14px;">Mendatang</span><span class="tagx" style="font-size:15px; padding:8px 14px; background:#fff; color:#64748B; border:1.5px solid #E2E8F0;">Hari Ini</span></div>
+        <div class="sc" style="border:2px solid #1D4FCB; box-shadow:0 0 0 5px rgba(29,79,203,.12);">
+          <div style="display:flex; justify-content:space-between; align-items:center;"><div style="font-size:23px; font-weight:900;">Dimas</div><span class="badge-st st-pending" id="stBadge">Menunggu Konfirmasi</span></div>
+          <div style="font-size:17px; font-weight:700; color:#334155; margin-top:6px;">Potong Rambut <b style="color:#1D4FCB;">Rp35.000</b> · 30 mnt</div>
+          <div style="font-size:16px; color:#64748B; font-weight:600; margin-top:4px;">Sab, 12 Des · 13:30 · Rizky · BK-7Q2M</div>
+          <div style="display:flex; gap:10px; margin-top:14px;">
+            <div class="btn-sm" id="btnConfirm" style="background:#1D4FCB; color:#fff;">Konfirmasi</div>
+            <div class="btn-sm" id="btnQueue" style="background:#DCFCE7; color:#15803D;">Masuk Antrean</div>
+          </div>
+        </div>
+        <div class="sc" style="opacity:.6;"><div style="display:flex; justify-content:space-between;"><b style="font-size:19px;">Fajar</b><span class="badge-st st-confirmed">Terkonfirmasi</span></div><div style="font-size:16px; color:#64748B; font-weight:600; margin-top:4px;">Sab, 12 Des · 15:00 · Andi</div></div>
+      </div>
+      <div class="notif" style="animation: toastIn .4s ease 40.8s both, fadeOut .3s ease 42.2s forwards;"><span class="ni">💈</span><div><div style="font-size:18px; font-weight:900;">Booking baru masuk</div><div style="font-size:15px; color:#64748B; font-weight:600;">Dimas · Sab 13:30 · Rizky</div></div></div>
+    </div></div>
+    <div style="position:absolute; top:1500px; left:0; right:0; display:flex; justify-content:center; gap:22px;">
+      <div class="okpill pop" style="animation-delay:43.0s;"><b>✓</b>Harga terkunci</div>
+      <div class="okpill pop" style="animation-delay:44.4s;"><b>✓</b>Langsung antre</div>
+    </div>
+  </section>
+
+  <!-- ================= F · CTA (45.5–52) ================= -->
+  <section class="scene" style="animation: sceneLast 6.6s linear 45.4s both; text-align:center;">
+    <div style="position:absolute; left:0; right:0; top:330px;">
+      <div class="pop" style="animation-delay:45.6s;"><div class="logo-orb"><img class="logoIcon" alt=""></div></div>
+      <div class="h up" style="animation-delay:45.8s; font-size:110px; margin-top:54px;">Mau <em>coba?</em></div>
+      <div class="up" style="animation-delay:47.0s; font-size:34px; font-weight:600; color:#94A3B8; margin-top:20px; line-height:1.4;">Buka booking online barbershop kamu<br>pakai <b style="color:#E2E8F0;">BarberSync Pro</b></div>
+      <div class="pop" style="animation-delay:47.4s; margin-top:50px;"><div class="cta-btn" style="animation: glowPulse 1.4s ease-in-out 47.8s infinite;">Klik link di bawah</div></div>
+      <div class="fade" style="animation-delay:47.8s; margin-top:34px;"><div style="animation: bounce 1s ease-in-out 47.8s infinite;"><div class="chev">⌄</div><div class="chev">⌄</div></div></div>
+      <div class="pop" style="animation-delay:48.1s; margin-top:34px;"><div class="link-pill">🌐 barbersync-pro.pages.dev/mulai</div></div>
+    </div>
+  </section>
+
+  <div id="ripple"></div>
+  <div id="touch"></div>
+  <div id="caps"></div>
+  <div class="endfade"></div>
+</div>
+
+<script>
+(function() {
+  var full = window.getLogoFallbackSvg ? window.getLogoFallbackSvg('full') : '';
+  var icon = window.getLogoFallbackSvg ? window.getLogoFallbackSvg('icon') : '';
+  document.querySelectorAll('.logoIcon').forEach(function(e) { e.src = icon; });
+
+  var NAV = [['🏠','Beranda'],['🛍️','Kasir'],['⏱️','Shift'],['🧾','Riwayat'],['▦','Lainnya']];
+  function bnav(on) { return '<div class="bnav">' + NAV.map(function(n) { return '<div class="' + (n[1] === on ? 'on' : '') + '"><span>' + n[0] + '</span>' + n[1] + '</div>'; }).join('') + '</div>'; }
+  function sys() { return '<div class="island"></div><div class="sbar"><span>09:41</span><span>📶 🔋</span></div>'; }
+  function top(title) { return sys() + '<div class="abar"><span class="ham">☰</span><span class="ttl">' + title + '</span><span class="av">BJ</span></div>'; }
+  function screen(title, nav, body) { return top(title) + '<div class="cnt">' + body + '</div>' + bnav(nav); }
+  // halaman booking pelanggan (barbersync-pro.pages.dev/t/barber-jaya)
+  var PUBTOP = sys().replace('<div class="sbar">', '<div class="sbar" style="color:#fff;">') + '<div class="bk-hero"><h4>Barber Jaya</h4><p>Pilih layanan, barber, dan jam yang Anda inginkan.</p></div>';
+  document.querySelectorAll('[data-screen="publicTop"]').forEach(function(e) { e.insertAdjacentHTML('afterbegin', PUBTOP); e.style.background = '#F1F5F9'; });
+  document.querySelectorAll('[data-screen="public1"]').forEach(function(e) {
+    e.style.background = '#F1F5F9';
+    e.innerHTML = PUBTOP + '<div class="bk-body"><div class="bk-card"><h5><span class="num">1</span>Pilih Layanan</h5>' +
+      '<div class="opt sel"><div>Potong Rambut<small>30 menit</small></div><span class="pr">Rp35.000</span></div>' +
+      '<div class="opt"><div>Potong + Cuci<small>45 menit</small></div><span class="pr">Rp45.000</span></div></div>' +
+      '<div class="bk-card"><h5><span class="num">4</span>Pilih Jam</h5><div class="slots"><div class="sl">10:00</div><div class="sl x">10:30</div><div class="sl">13:00</div><div class="sl sel">13:30</div><div class="sl x">14:00</div><div class="sl">15:00</div></div></div></div>';
+  });
+  document.querySelectorAll('[data-screen="frame"]').forEach(function(e) {
+    e.insertAdjacentHTML('afterbegin', top(e.dataset.title));
+    e.insertAdjacentHTML('beforeend', bnav(e.dataset.nav));
+  });
+
+  // ---------- panel keunggulan (scene C) ----------
+  var F = [
+    ['Link toko sendiri', screen('Booking', 'Lainnya',
+      '<div class="btnp" style="height:62px;">🔗 Link Pelanggan</div>' +
+      '<div class="hero"><div class="l">Link booking toko kamu</div><div class="v" style="font-size:22px; margin-top:6px;">barbersync-pro.pages.dev<br>/t/barber-jaya</div></div>' +
+      '<div class="sc" style="font-size:17px; font-weight:700; color:#334155;">Bagikan di bio Instagram, WhatsApp, atau Google Maps.</div>')],
+    ['Barber buka slot sendiri', screen('Jadwal Kerja', 'Lainnya',
+      '<div class="sc" style="display:flex; flex-direction:column; gap:12px;"><div style="font-size:20px; font-weight:900;">Buka Slot Booking Saya</div>' +
+      '<div><div class="fl-lbl">Tanggal</div><div class="inp">Sabtu, 12 Des 2026</div></div>' +
+      '<div style="display:flex; gap:10px;"><div style="flex:1;"><div class="fl-lbl">Jam</div><div class="inp">10:00–17:00</div></div><div style="flex:1;"><div class="fl-lbl">Kuota</div><div class="inp">8 orang</div></div></div>' +
+      '<div class="btnp">Simpan Slot Booking</div></div>')],
+    ['Anti bentrok', screen('Booking', 'Lainnya',
+      '<div class="sc"><div class="l" style="margin-bottom:10px;">Rizky · Sab 12 Des</div><div class="slots">' +
+      '<div class="sl">10:00</div><div class="sl x">10:30</div><div class="sl x">11:00</div><div class="sl">13:00</div><div class="sl x">13:30</div><div class="sl x">14:00</div><div class="sl">15:00</div><div class="sl">15:30</div><div class="sl">16:00</div></div></div>' +
+      '<div class="sc" style="display:flex; gap:12px; align-items:center;"><span style="font-size:26px;">🔒</span><div style="font-size:17px; font-weight:700; color:#334155;">Jam yang sudah dipesan otomatis tertutup, sesuai durasi layanan.</div></div>')],
+    ['Kuota per hari', screen('Slot Booking', 'Lainnya',
+      '<div class="hero"><div class="l">Sisa kuota Rizky · Sabtu</div><div class="v">2 dari 8 slot</div></div>' +
+      '<div class="sc"><div style="height:16px; border-radius:16px; background:#E2E8F0; overflow:hidden;"><div style="width:75%; height:100%; background:linear-gradient(90deg,#60A5FA,#1D4FCB);"></div></div><div class="l" style="margin-top:10px;">6 booking sudah masuk</div></div>' +
+      '<div class="sc" style="font-size:17px; font-weight:700; color:#334155;">Kuota penuh? Jam otomatis ditutup.</div>')],
+    ['Masuk real-time', screen('Beranda', 'Beranda',
+      '<div class="sc" style="display:flex; gap:12px; align-items:center; border:2px solid #1D4FCB;"><span style="font-size:30px;">🔔</span><div><div style="font-weight:900; font-size:19px;">Booking baru: Dimas 13:30</div><div class="l">Masuk tanpa perlu refresh</div></div></div>' +
+      '<div class="cards"><div class="sc"><div class="l">Booking hari ini</div><div class="v b">12</div></div><div class="sc"><div class="l">Menunggu</div><div class="v">3</div></div></div>' +
+      '<div class="sc" style="padding:4px 18px;"><div class="rowx"><span>Dimas · 13:30</span><span class="badge-st st-pending">Baru</span></div><div class="rowx"><span>Fajar · 15:00</span><span class="badge-st st-confirmed">Terkonfirmasi</span></div></div>')]
+  ];
+  var FT = [10.9, 12.4, 13.9, 15.4, 16.9, 18.5];
+  var ph = '', ch = '';
+  F.forEach(function(f, i) {
+    var a = FT[i], b = FT[i + 1];
+    ph += '<div class="panel" style="background:#F5F7FB; animation: ' + (i === 0 ? 'fadeIn .01s linear ' + a + 's both' : 'fadeIn .3s ease ' + a + 's both') + (i < F.length - 1 ? ', fadeOut .3s ease ' + b + 's forwards' : '') + ';">' + f[1] + '</div>';
+    ch += '<div class="ch up" data-a="' + a + '" data-b="' + b + '" style="animation-delay:' + (11.0 + i * .12) + 's;">' + f[0] + '</div>';
+  });
+  document.getElementById('fpanels').innerHTML = ph;
+  document.getElementById('fchips').innerHTML = ch;
+  var chips = [].slice.call(document.querySelectorAll('#fchips .ch'));
+
+  // ---------- captions ----------
+  var CAPS = [
+    [0.3, 2.6, 'Pelanggan booking lewat *chat*, jadwalnya *sering bentrok?*'],
+    [2.6, 5.0, 'Sekarang pelanggan bisa *booking sendiri*, 24 jam.'],
+    [5.2, 8.2, 'Tanpa *balas chat satu-satu*, tanpa *jadwal bentrok*,'],
+    [8.2, 10.4, 'tanpa *catat di buku*.'],
+    [10.7, 14.6, 'Tiap toko punya *link sendiri*, barber *buka slot sendiri*,'],
+    [14.6, 18.4, 'jam yang terisi *otomatis tertutup*, lengkap dengan *kuota harian*.'],
+    [18.7, 23.6, 'Caranya gampang. Pelanggan *pilih layanan* dan tanggal,'],
+    [23.9, 29.1, 'lalu *pilih barber* dan *jam yang kosong*.'],
+    [29.4, 34.5, 'Isi *nama* dan *nomor WhatsApp*, lalu kirim.'],
+    [34.8, 39.9, 'Pelanggan langsung dapat *kode booking*.'],
+    [40.2, 41.8, 'Dan booking *masuk otomatis!*'],
+    [42.0, 45.4, 'Kamu tinggal *konfirmasi*, pelanggan *masuk antrean*.'],
+    [45.7, 47.3, '*Mau coba?*'],
+    [47.3, 49.2, '*Klik link di bawah* sekarang,'],
+    [49.2, 51.4, 'dan biarkan pelanggan *booking sendiri!*']
+  ];
+  var capHtml = '';
+  CAPS.forEach(function(c) {
+    var s = c[0], e = c[1], parts = c[2].split(' ');
+    var inHl = false;
+    var words = parts.map(function(w) {
+      var starts = w.charAt(0) === '*', ends = /\*[,.!?]*$/.test(w);
+      var hl = inHl || starts; if (starts) inHl = true; if (ends) inHl = false;
+      return { t: w.replace(/\*/g, ''), hl: hl };
+    });
+    var step = (e - s) * 0.72 / words.length;
+    var inner = words.map(function(w, i) {
+      var txt = w.hl ? '<em>' + w.t + '</em>' : w.t;
+      return '<span style="animation: wordOn .2s ease ' + (s + 0.1 + i * step).toFixed(2) + 's both;">' + txt + '</span>';
+    }).join(' ');
+    capHtml += '<div class="cap" style="animation: capShow ' + (e - s).toFixed(2) + 's linear ' + s + 's both;">' + inner + '</div>';
+  });
+  document.getElementById('caps').innerHTML = capHtml;
+
+  // ---------- helpers ----------
+  var stage = document.getElementById('stage');
+  function pos(el, fx, fy) {
+    var x = 0, y = 0, n = el;
+    while (n && n !== stage) { x += n.offsetLeft + (n.clientLeft || 0); y += n.offsetTop + (n.clientTop || 0); n = n.offsetParent; }
+    return { x: x + el.offsetWidth * (fx == null ? .5 : fx), y: y + el.offsetHeight * (fy == null ? .5 : fy) };
+  }
+  function $(s) { return document.querySelector(s); }
+  function ease(x) { x = Math.max(0, Math.min(1, x)); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+
+  var P = {
+    svc: pos($('#optSvc')), date: pos($('#optDate')), bb: pos($('#optBarber')), slot: pos($('#optSlot')),
+    nm: pos($('#inName')), wa: pos($('#inWa')), send: pos($('#sendBtn')), wab: pos($('#waBtn')),
+    conf: pos($('#btnConfirm')), q: pos($('#btnQueue'))
+  };
+  var TRACK = [
+    [19.3, P.svc], [20.4, P.svc], [21.0, P.date], [22.0, P.date],
+    [24.3, P.bb], [25.4, P.bb], [26.4, P.slot], [27.3, P.slot],
+    [29.7, P.nm], [30.5, P.nm], [30.75, P.wa], [32.3, P.wa], [33.0, P.send], [33.8, P.send],
+    [36.8, P.wab], [38.0, P.wab],
+    [42.2, P.conf], [43.4, P.conf], [43.85, P.q], [44.8, P.q]
+  ];
+  var CLICKS = [19.7, 21.3, 24.7, 26.7, 29.85, 30.75, 33.3, 37.4, 42.6, 44.1];
+  var VIS = [[19.45, 19.95], [21.05, 21.55], [24.45, 24.95], [26.45, 26.95], [29.6, 30.1], [30.5, 31.0], [33.05, 33.55], [37.15, 37.65], [42.35, 42.85], [43.85, 44.35]];
+  var touch = $('#touch'), ripple = $('#ripple');
+  var steps = [].slice.call(document.querySelectorAll('#stepper .st'));
+  var SB = [18.5, 23.7, 29.2, 34.6, 40.0];
+  var types = [].slice.call(document.querySelectorAll('.type'));
+  var FOCUS = [['#inName', 29.85, 30.75], ['#inWa', 30.75, 32.3]];
+  var SELECT = [['#optSvc', 19.7], ['#optDate', 21.3], ['#optBarber', 24.7], ['#optSlot', 26.7]];
+  var badge = $('#stBadge');
+
+  window.renderAt = function(t) {
+    document.getAnimations().forEach(function(a) { a.pause(); a.currentTime = t * 1000; });
+    types.forEach(function(el) {
+      var s = +el.dataset.start, d = +el.dataset.dur, txt = el.dataset.text;
+      var n = Math.max(0, Math.min(txt.length, Math.floor((t - s) / d * txt.length)));
+      if (t < s) { el.textContent = el.dataset.ph; el.style.color = '#94A3B8'; el.classList.remove('caret'); }
+      else { el.textContent = txt.slice(0, n); el.style.color = ''; el.classList.toggle('caret', n < txt.length || t < s + d + .4); }
+    });
+    FOCUS.forEach(function(f) { $(f[0]).classList.toggle('focus', t >= f[1] && t < f[2]); });
+    SELECT.forEach(function(f) { $(f[0]).classList.toggle('sel', t >= f[1]); });
+    chips.forEach(function(c) { c.classList.toggle('on', t >= +c.dataset.a && t < +c.dataset.b); });
+
+    steps.forEach(function(s, i) {
+      s.classList.toggle('act', t >= SB[i] && t < SB[i + 1]);
+      s.classList.toggle('done', t >= SB[i + 1]);
+      s.querySelector('.c').textContent = t >= SB[i + 1] ? '✓' : (i + 1);
+    });
+    var prog = 0;
+    for (var i = 0; i < 4; i++) { if (t >= SB[i]) prog = i + Math.min(1, (t - SB[i]) / (SB[i + 1] - SB[i])) * (i < 3 ? 1 : 0); }
+    $('#stepLine').style.width = (Math.min(prog, 3) / 3 * 100) + '%';
+
+    // status booking di aplikasi toko
+    var st = t < 42.6 ? ['st-pending', 'Menunggu Konfirmasi'] : (t < 44.1 ? ['st-confirmed', 'Terkonfirmasi'] : ['st-waiting', 'Masuk Antrean']);
+    badge.className = 'badge-st ' + st[0]; badge.textContent = st[1];
+
+    var p = TRACK[0][1];
+    for (var j = 0; j < TRACK.length; j++) {
+      if (t >= TRACK[j][0]) p = TRACK[j][1];
+      if (j < TRACK.length - 1 && t >= TRACK[j][0] && t < TRACK[j + 1][0]) {
+        var a = TRACK[j], b = TRACK[j + 1], e2 = ease((t - a[0]) / (b[0] - a[0]));
+        p = { x: a[1].x + (b[1].x - a[1].x) * e2, y: a[1].y + (b[1].y - a[1].y) * e2 };
+        break;
+      }
+    }
+    var vo = 0;
+    VIS.forEach(function(v) { if (t >= v[0] && t <= v[1]) vo = Math.min(1, (t - v[0]) / .12, (v[1] - t) / .15); });
+    var press = CLICKS.some(function(c) { return t >= c && t < c + .18; });
+    touch.style.opacity = vo;
+    touch.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px) scale(' + (press ? .8 : 1) + ')';
+    var rc = null;
+    CLICKS.forEach(function(c) { if (t >= c && t < c + .5) rc = c; });
+    if (rc !== null) {
+      var q = (t - rc) / .5;
+      ripple.style.left = p.x + 'px'; ripple.style.top = p.y + 'px';
+      ripple.style.opacity = 1 - q; ripple.style.transform = 'scale(' + (.3 + q * .9) + ')';
+    } else ripple.style.opacity = 0;
+
+    [['#sendBtn', 33.3], ['#waBtn', 37.4], ['#btnConfirm', 42.6], ['#btnQueue', 44.1]].forEach(function(b) {
+      var on = t >= b[1] && t < b[1] + .25;
+      $(b[0]).style.transform = on ? 'scale(.94)' : '';
+    });
+  };
+
+  // Isi NARASI_MAP setelah narasi Voicemaker direkam, agar adegan mengikuti suara.
+  var NARASI_MAP = null;
+  window.renderNarasi = function(t) {
+    if (!NARASI_MAP) return window.renderAt(t);
+    for (var i = 1; i < NARASI_MAP.length; i++) {
+      var a = NARASI_MAP[i - 1], b = NARASI_MAP[i];
+      if (t <= b[0]) return window.renderAt(a[1] + (t - a[0]) * (b[1] - a[1]) / (b[0] - a[0]));
+    }
+    window.renderAt(t);
+  };
+  window.renderAt(0);
+})();
+</script>
+</body>
+</html>
