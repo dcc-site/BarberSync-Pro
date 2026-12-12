@@ -36,21 +36,27 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 10 Desember 2026 (migrasi terakhir `20261210220233`, 60 migrasi). Semua
+Sidik jari produksi per 12 Desember 2026 (migrasi terakhir `20261211235041`, 61 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 112 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 117 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
-column      263  ca40aaaa7b8be31a4edbf8200a66658a
-constraint   95  976958de7102dec9848afb655e0d4e9b
-func_grant  113  2ce55b10df99b824d6bca200d4531713
-function    113  15f2cd57477397ef7d9096b58a9f8a71   (verify.sh: f797fd8655adab84cd4828123b3185a1)
+column      275  f0ade2a65e920203b9f77fb0f42b2372
+constraint   96  5a14b0d5ac8487e009d12d8fad5785f8
+func_grant  118  9d83ef4a9f4c9dca790ded2e3b61ad3b
+function    118  31b32c2c237cc43c46f54e8bea3906d7   (verify.sh: 0aa5bdaf170f524d085d3809397ebf0d)
 index        53  a50a6192b3e6f76a5c82b833ca0a88ce
 policy       26  5efc331cc57c9cc9de9b28dafeccb180
 rls          27  d894d892b906ab3731945fbfff3f9aef
 table_grant 189  d70de56d2bca75c9b5d86b33656af758
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
+
+DP booking online (migrasi `20261211235041`): pengaturan `dp_*` di `shop_settings` (bawaan mati),
+`appointments.dp_status` none/unpaid/paid/waived/used/forfeited/refunded. Booking `unpaid` lewat
+`dp_due_at` diabaikan saat menghitung slot dan dibatalkan oleh `expire_unpaid_dp()` (dipanggil di
+`get_all_app_data` dan `public_create_booking`). DP `paid` dipotong di `create_transaction`
+(`transactions.dp_amount`, `dp_shift_id`); kas laci di `shift_cash_summary` ikut menyesuaikan.
 
 Nomor invoice (`create_transaction`, migrasi `20261210032603`): kunci antrean per toko, dan nomor
 urut harian = nomor tertinggi hari itu + 1 (format `INV-YYYYMMDD-0001`; lebih dari 4 digit bila
