@@ -578,7 +578,7 @@
   };
 
   // Isi NARASI_MAP setelah narasi Voicemaker direkam, agar adegan mengikuti suara.
-  var NARASI_MAP = null;
+  var NARASI_MAP = [[0,0],[7.4,5.0],[12.2,10.5],[14.2,12.4],[16.0,13.9],[18.3,15.4],[19.4,16.9],[20.3,18.5],[53.8,52]];   // narasi Voicemaker (durasi 53,8 dtk)
   window.renderNarasi = function(t) {
     if (!NARASI_MAP) return window.renderAt(t);
     for (var i = 1; i < NARASI_MAP.length; i++) {
