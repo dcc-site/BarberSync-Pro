@@ -1438,6 +1438,10 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
     .pp-price { font-weight: 800; font-size: 1.05rem; color: var(--primary); margin-top: 6px; }
     .pp-price small { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); margin-left: 2px; }
     .pp-price.pp-free { color: #16A34A; }
+    .pp-period { display: inline-flex; background: #EEF2FA; border-radius: 999px; padding: 3px; margin-bottom: 10px; }
+    .pp-period button { border: 0; background: transparent; border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 0.85rem; font-weight: 700; color: var(--text-muted); cursor: pointer; }
+    .pp-period button.on { background: #fff; color: var(--primary); box-shadow: 0 2px 6px rgba(15,23,42,.12); }
+    .pp-period small { font-weight: 600; color: #16A34A; font-size: 0.72rem; }
     .pp-lim { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
     .pp-summary { background: #F6F8FC; border: 1px solid var(--border, #E3E9F5); border-radius: 12px; padding: 10px 12px; margin: 2px 0 14px; font-size: 0.85rem; }
     .pp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--text-muted); }
