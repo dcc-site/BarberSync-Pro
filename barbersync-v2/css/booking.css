@@ -47,3 +47,9 @@
   .done { text-align: center; }
   .done .code { font-size: 2rem; font-weight: 800; color: var(--primary); letter-spacing: 1px; margin: 6px 0; }
   .hidden { display: none !important; }
+
+  .dp-amt { font-weight: 700; color: var(--primary); }
+  .dp-box { text-align: left; background: #FFF6E5; border: 1px solid #F3D98F; color: #6E470F; border-radius: 12px; padding: 12px 14px; margin: 12px 0; font-size: 0.86rem; line-height: 1.55; }
+  .dp-box .muted { color: #8A6A3A; }
+  .dp-title { font-weight: 800; font-size: 1.05rem; color: #8A5A12; margin-bottom: 4px; }
+  .dp-pay { background: #fff; border-radius: 10px; padding: 8px 10px; margin-top: 8px; color: #222; white-space: normal; word-break: break-word; }
