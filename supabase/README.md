@@ -36,21 +36,25 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 12 Desember 2026 (migrasi terakhir `20261211235041`, 61 migrasi). Semua
+Sidik jari produksi per 12 Desember 2026 (migrasi terakhir `20261212073810`, 62 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 117 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
-column      275  f0ade2a65e920203b9f77fb0f42b2372
+column      278  e7381aa431ad42cfcd628db30676efb8
 constraint   96  5a14b0d5ac8487e009d12d8fad5785f8
 func_grant  118  9d83ef4a9f4c9dca790ded2e3b61ad3b
-function    118  31b32c2c237cc43c46f54e8bea3906d7   (verify.sh: 0aa5bdaf170f524d085d3809397ebf0d)
+function    118  6fef932091f98232fb276bee2b546187   (verify.sh: 1c1cead814379ba7f9cbc35c7612efd9)
 index        53  a50a6192b3e6f76a5c82b833ca0a88ce
 policy       26  5efc331cc57c9cc9de9b28dafeccb180
 rls          27  d894d892b906ab3731945fbfff3f9aef
 table_grant 189  d70de56d2bca75c9b5d86b33656af758
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
+
+Poin di struk (migrasi `20261212073810`): `transactions.points_earned`, `points_redeemed`, `points_balance`
+diisi `create_transaction` bila ada pelanggan terdaftar (null untuk tamu dan transaksi lama), sehingga
+cetak ulang struk menampilkan poin saat transaksi. Tampil di struk bila `receipt_show_points` bukan `0`.
 
 DP booking online (migrasi `20261211235041`): pengaturan `dp_*` di `shop_settings` (bawaan mati),
 `appointments.dp_status` none/unpaid/paid/waived/used/forfeited/refunded. Booking `unpaid` lewat

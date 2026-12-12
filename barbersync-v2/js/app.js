@@ -4257,6 +4257,7 @@
         paper: s.receipt_paper === '58' ? '58' : '80',
         showLogo: s.receipt_show_logo !== '0',
         showCashier: s.receipt_show_cashier !== '0',
+        showPoints: s.receipt_show_points !== '0',
         header: s.receipt_header || '',
         footer: s.receipt_footer || ''
       };
@@ -4287,6 +4288,11 @@
         : (tip > 0 && trx.tip_barber_id ? [{ barber_id: trx.tip_barber_id, amount: tip }] : []);
       var dp = Number(trx.dp_amount || 0);
       return { tip: tip, tips: tips, total: total, gross: total + tip, dp: dp, paid: total + tip - dp, cash: trx.payment_method === 'Tunai' };
+    }
+    // Poin loyalitas pelanggan pada saat transaksi (null bila tanpa pelanggan / transaksi lama / fitur tidak aktif)
+    function receiptPoints(trx, cfg) {
+      if (!cfg.showPoints || trx.points_balance == null || trx.points_balance === '' || !planAllows('loyalty')) return null;
+      return { earned: Number(trx.points_earned || 0), redeemed: Number(trx.points_redeemed || 0), balance: Number(trx.points_balance || 0) };
     }
     function buildReceiptHtml(trx, items, cfg) {
       cfg = cfg || receiptSettings();
@@ -4329,6 +4335,14 @@
         (a.cash
           ? row('Tunai', formatRupiah(trx.cash_received)) + row('Kembali', formatRupiah(trx.change_amount))
           : row('Pembayaran', escapeHtml(trx.payment_method) + ' ' + formatRupiah(a.paid))) +
+        (function() {
+          var pt = receiptPoints(trx, cfg);
+          if (!pt) return '';
+          return '<hr class="rc-hr">' +
+            row('Poin didapat', '+' + pt.earned.toLocaleString('id-ID')) +
+            (pt.redeemed > 0 ? row('Poin ditukar', '-' + pt.redeemed.toLocaleString('id-ID')) : '') +
+            row('<b>Total poin Anda</b>', '<b>' + pt.balance.toLocaleString('id-ID') + '</b>');
+        })() +
         (cfg.footer ? '<hr class="rc-hr"><div class="rc-c rc-sm">' + nl(cfg.footer) + '</div>' : '') +
       '</div>';
     }
@@ -4357,6 +4371,12 @@
       if (a.dp > 0) L.push('DP booking (sudah dibayar): -' + formatRupiah(a.dp), '*Sisa dibayar: ' + formatRupiah(a.paid) + '*');
       if (a.cash) L.push('Tunai: ' + formatRupiah(trx.cash_received) + ' | Kembali: ' + formatRupiah(trx.change_amount));
       else L.push('Pembayaran: ' + trx.payment_method);
+      var pt = receiptPoints(trx, cfg);
+      if (pt) {
+        L.push('------------------------');
+        L.push('Poin didapat: +' + pt.earned.toLocaleString('id-ID') + (pt.redeemed > 0 ? ' | Ditukar: -' + pt.redeemed.toLocaleString('id-ID') : ''));
+        L.push('*Total poin Anda: ' + pt.balance.toLocaleString('id-ID') + '*');
+      }
       L.push('', cfg.footer || 'Terima kasih!');
       return L.join('\n');
     }
@@ -7057,7 +7077,8 @@
                   '<option value="58"' + (s.receipt_paper === '58' ? ' selected' : '') + '>58 mm (printer mini)</option></select></div>' +
                 '<div class="form-group"><label class="form-label">Tampilkan</label>' +
                   '<label class="set-check"><input type="checkbox" id="setShowLogo" onchange="drawReceiptPreview()"' + (s.receipt_show_logo !== '0' ? ' checked' : '') + '> Logo</label>' +
-                  '<label class="set-check"><input type="checkbox" id="setShowCashier" onchange="drawReceiptPreview()"' + (s.receipt_show_cashier !== '0' ? ' checked' : '') + '> Nama kasir</label></div>' +
+                  '<label class="set-check"><input type="checkbox" id="setShowCashier" onchange="drawReceiptPreview()"' + (s.receipt_show_cashier !== '0' ? ' checked' : '') + '> Nama kasir</label>' +
+                  (planAllows('loyalty') ? '<label class="set-check"><input type="checkbox" id="setShowPoints" onchange="drawReceiptPreview()"' + (s.receipt_show_points !== '0' ? ' checked' : '') + '> Poin pelanggan</label>' : '') + '</div>' +
               '</div>' +
               '<div class="form-group"><label class="form-label">Teks Header Struk (opsional)</label><textarea id="setHeader" class="form-control" rows="2" maxlength="200" placeholder="Contoh: IG @hmbarbershop &middot; Buka 09.00-21.00" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_header || '') + '</textarea></div>' +
               '<div class="form-group"><label class="form-label">Teks Footer Struk</label><textarea id="setFooter" class="form-control" rows="2" maxlength="300" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_footer || '') + '</textarea></div>' +
@@ -7390,7 +7411,8 @@
         receipt_footer: v('setFooter'),
         receipt_paper: v('setPaper') === '58' ? '58' : '80',
         receipt_show_logo: c('setShowLogo'),
-        receipt_show_cashier: c('setShowCashier')
+        receipt_show_cashier: c('setShowCashier'),
+        receipt_show_points: document.getElementById('setShowPoints') ? c('setShowPoints') : ((APP_STATE.data.settings || {}).receipt_show_points === '0' ? '0' : '1')
       };
     }
     function drawReceiptPreview() {
@@ -7407,10 +7429,11 @@
                 subtotal: srv.price, discount_total: 0, total: srv.price, payment_method: 'Tunai', cash_received: 100000, change_amount: 100000 - srv.price, status: 'paid' };
         items = [{ item_name: srv.name, qty: 1, unit_price: srv.price, subtotal: srv.price, barber_id: brb ? brb.id : '' }];
       }
+      if (trx.points_balance == null) trx = Object.assign({}, trx, { points_earned: 50, points_redeemed: 0, points_balance: 120 }); // contoh poin
       var saved = D.settings;
       D.settings = Object.assign({}, saved || {}, f);
       try {
-        box.innerHTML = buildReceiptHtml(trx, items, { paper: f.receipt_paper, showLogo: f.receipt_show_logo === '1', showCashier: f.receipt_show_cashier === '1', header: f.receipt_header, footer: f.receipt_footer });
+        box.innerHTML = buildReceiptHtml(trx, items, { paper: f.receipt_paper, showLogo: f.receipt_show_logo === '1', showCashier: f.receipt_show_cashier === '1', showPoints: f.receipt_show_points === '1', header: f.receipt_header, footer: f.receipt_footer });
       } finally { D.settings = saved; }
     }
     function submitShopSettings(event) {
