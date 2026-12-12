@@ -102,6 +102,9 @@ a { color: var(--blue); }
 .addon { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
 .addon small { display: block; color: var(--muted); font-size: 13px; }
 .addon b { color: var(--navy); white-space: nowrap; font-size: 15px; }
+.addon-p { text-align: right; }
+.addon-p .was { display: block; font-size: 13px; }
+.addon-p .was s { margin: 0 6px 0 0; }
 .terms { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
 .terms li { margin: 6px 0; }
 
@@ -145,6 +148,7 @@ details p { margin: 0 0 16px; color: var(--muted); }
   .feat h3 { font-size: 22px; }
   .foot .row { flex-direction: column; align-items: flex-start; }
   .addon { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .addon-p { text-align: left; }
 }
 
 /* ---------- Animasi ---------- */
