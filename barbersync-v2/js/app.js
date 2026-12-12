@@ -2166,7 +2166,7 @@
     // Harga tahunan = 10x harga bulanan (bayar 10 bulan, dapat 12 bulan), sama seperti halaman /mulai.
     function platformPlanPriceHtml(pl) {
       var m = Number(pl.price_month) || 0;
-      return APP_STATE.ppYearly ? formatRupiah(m * 10) + '<small>/thn</small>' : formatRupiah(m) + '<small>/bln</small>';
+      return '<span class="pp-amt">' + formatRupiah(APP_STATE.ppYearly ? m * 10 : m) + '</span><small>/' + (APP_STATE.ppYearly ? 'thn' : 'bln') + '</small>';
     }
 
     function setPlatformPlanPeriod(yearly) {
