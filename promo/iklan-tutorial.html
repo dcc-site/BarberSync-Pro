@@ -562,7 +562,7 @@
   };
 
   // Versi narasi: waktu adegan bisa digeser mengikuti rekaman (isi NARASI_MAP bila perlu).
-  var NARASI_MAP = null;
+  var NARASI_MAP = [[0,0],[6.45,5.0],[10.8,10.5],[17.0,18.5],[50.5,52]];   // narasi Voicemaker (durasi 50,5 dtk)
   window.renderNarasi = function(t) {
     if (!NARASI_MAP) return window.renderAt(t);
     for (var i = 1; i < NARASI_MAP.length; i++) {
