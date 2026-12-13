@@ -36,7 +36,7 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 13 Desember 2026 (migrasi terakhir `20261213045523`, 64 migrasi). Semua
+Sidik jari produksi per 13 Desember 2026 (migrasi terakhir `20261213143023`, 65 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 118 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
@@ -44,13 +44,17 @@ tidak ada (logika sama; 118 fungsi lainnya identik). Staging identik dengan prod
 column      285  e6b8885537b9dd48c7be788151c02c45
 constraint  101  6c7124e1afd80614d2cb51885ee011dd
 func_grant  119  0aa01fc2b91774559c7bc54c89abf816
-function    119  99244391651404e0f975ec896865d615   (verify.sh: d9d07cd202ca09de6810df75adb03768)
+function    119  af2c6ada01737088c29387207068d56b   (verify.sh: ac990c98335d6b15cd67eea024e7730f)
 index        54  2ac77b80f389f0b6d6b6ac8649c2247e
 policy       27  6698375f996c2a622412ab17f2336594
 rls          28  ba64d4d0cc9ad6b765df08d7bda528ea
 table_grant 196  92a5aa514613a3ec9b2f55acb8e2d111
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
+
+Status shift di Kasir (migrasi `20261213143023`): `get_all_app_data` dan `get_live_updates` mengirim
+`openShifts` (barber, cabang, jam buka shift yang sedang terbuka) untuk semua peran, tanpa modal kas,
+lokasi, atau catatan; data shift lengkap tetap hanya untuk owner/manager dan pemilik shift.
 
 Nomor WhatsApp cabang di booking (migrasi `20261213045523`): `public_booking_options` mengirim
 `phone` tiap cabang; halaman booking memakai nomor cabang terpilih, lalu nomor toko, untuk tombol WhatsApp.
