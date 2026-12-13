@@ -1517,6 +1517,8 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
 .dp-switch input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .dp-switch span { display: flex; flex-direction: column; font-size: 0.875rem; }
 .dp-switch small { color: var(--text-muted); font-size: 0.75rem; }
+.dp-warn { display: flex; gap: 8px; align-items: flex-start; background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; border-radius: 10px; padding: 10px 12px; font-size: 0.8rem; margin-bottom: 14px; }
+.dp-warn svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 1px; }
 .dp-preview { background: #F5F7FB; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 0.8rem; }
 .dp-preview:empty { display: none; }
 .dp-preview-t { font-weight: 700; margin-bottom: 4px; }

@@ -4820,6 +4820,13 @@
         '<p style="font-size:0.75rem;color:var(--text-muted);margin-top:12px;">Ingin pindah jadwal saja? Tutup jendela ini dan pilih <b>Ubah Jadwal</b> — DP tetap tersimpan.</p>' +
         '<div style="display:flex;justify-content:flex-end;margin-top:10px;"><button type="button" class="btn btn-secondary btn-sm" onclick="closeModal()">Tutup</button></div>');
     }
+    // Tidak ada nomor WhatsApp toko maupun cabang aktif: tombol WhatsApp di halaman booking tidak muncul
+    function dpWaMissing() {
+      var d = APP_STATE.data || {}, s = d.settings || {};
+      var digits = function(v) { return String(v || '').replace(/[^0-9]/g, '').length >= 9; };
+      return !digits(s.shop_phone) && !(d.branches || []).some(function(b) { return b.is_active !== false && digits(b.phone); });
+    }
+
     function openDpSettingsModal() {
       var c = dpSettings();
       var holdOpts = [15, 30, 60, 120].map(function(m) {
@@ -4828,6 +4835,7 @@
       openModal(
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Uang Muka (DP) Booking Online</h3>' +
         '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:14px;">Pelanggan yang booking lewat link wajib membayar DP. DP dipotong dari tagihan saat pelanggan datang.</p>' +
+        (dpWaMissing() ? '<div class="dp-warn"><i data-lucide="alert-triangle"></i><span>Nomor WhatsApp toko belum diisi, jadi pelanggan tidak bisa mengirim bukti DP lewat tombol WhatsApp. Isi di <b>Pengaturan Toko → Nomor WhatsApp Toko</b> (atau nomor telepon tiap cabang).</span></div>' : '') +
         '<form onsubmit="submitDpSettings(event)">' +
           '<label class="dp-switch"><input type="checkbox" id="dpOn"' + (c.enabled ? ' checked' : '') + ' onchange="updateDpPreview()"><span><b>Wajibkan DP untuk booking online</b><small>Matikan kapan saja; booking yang sudah ada tidak berubah.</small></span></label>' +
           '<div id="dpFields">' +
