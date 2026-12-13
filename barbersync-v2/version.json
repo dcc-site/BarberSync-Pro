@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v42",
-  "note": "Perapian teknis: semua komunikasi ke server dipusatkan di satu file (tidak ada perubahan tampilan)."
+  "version": "barbersync-shell-v43",
+  "note": "Kasir: barber yang sudah buka shift tidak lagi tampil \"belum buka shift\"."
 }
