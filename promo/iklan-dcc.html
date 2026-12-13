@@ -538,7 +538,7 @@
     $('#progBar').style.width = (pg * 100) + '%'; $('#progVal').textContent = Math.round(pg * 100) + '%';
   };
 
-  var NARASI_MAP = null;   // diisi setelah narasi direkam
+  var NARASI_MAP = [[0,0],[3.9,2.6],[8.1,5.2],[11.9,8.2],[13.75,10.7],[17.9,14.6],[21.9,18.7],[24.6,22.0],[28.5,25.7],[32.65,29.5],[55.15,52]];
   window.renderNarasi = function(t) {
     if (!NARASI_MAP) return window.renderAt(t);
     for (var i = 1; i < NARASI_MAP.length; i++) {
