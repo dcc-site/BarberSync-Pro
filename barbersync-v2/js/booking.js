@@ -273,7 +273,9 @@
 
   function showSuccess(r, name) {
     $('form').classList.add('hidden');
-    var shopPhone = normPhone(opts.shop_phone);
+    // nomor WhatsApp: cabang yang dipilih, lalu nomor toko
+    var shopPhone = normPhone((state.branch && state.branch.phone) || opts.shop_phone);
+    var hasWa = shopPhone.length >= 9;
     var waText = 'Halo ' + (opts.shop_name || '') + ', saya ' + name + ' sudah booking online.\n' +
       'Kode: ' + r.code + '\nLayanan: ' + state.service.name + (state.branch ? '\nCabang: ' + state.branch.name : '') + '\nBarber: ' + state.barber.name +
       '\nJadwal: ' + fmtDate(state.date) + ' pukul ' + state.time;
@@ -285,7 +287,10 @@
         '<div>Jadwal Anda kami tahan sampai pukul <b>' + esc(r.dp_due || '') + ' WIB</b> (' + esc(r.dp_hold_minutes || 30) + ' menit). ' +
           'Jika DP belum dibayar sampai batas itu, booking batal otomatis.</div>' +
         (r.payment_info ? '<div class="dp-pay"><div class="muted">Cara pembayaran</div>' + esc(r.payment_info).replace(/\n/g, '<br>') + '</div>' : '') +
-        '<div class="muted" style="margin-top:6px;">Setelah membayar, kirim bukti lewat tombol WhatsApp di bawah. DP dipotong dari tagihan saat Anda datang.</div>' +
+        '<div class="muted" style="margin-top:6px;">' + (hasWa
+          ? 'Setelah membayar, kirim bukti lewat tombol WhatsApp di bawah.'
+          : 'Setelah membayar, simpan bukti transfer dan tunjukkan ke barbershop, atau hubungi barbershop untuk konfirmasi.') +
+          ' DP dipotong dari tagihan saat Anda datang.</div>' +
       '</div>';
     }
     $('success').innerHTML =
@@ -299,7 +304,7 @@
         '<div><b>Jadwal</b> ' + esc(fmtDate(state.date)) + ', pukul ' + esc(state.time) + '</div>' +
       '</div>' +
       (dp > 0 ? dpBox : '<div class="msg info">Simpan kode ini dan tunjukkan saat datang. Status booking: menunggu konfirmasi.</div>') +
-      (shopPhone.length >= 9 ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + shopPhone + '?text=' + encodeURIComponent(waText) + '">' +
+      (hasWa ? '<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/' + shopPhone + '?text=' + encodeURIComponent(waText) + '">' +
         (dp > 0 ? 'Kirim Bukti DP lewat WhatsApp' : 'Kirim ke WhatsApp Barbershop') + '</a>' : '') +
       '<button type="button" class="btn ghost" onclick="location.reload()">Booking Lagi</button>';
     $('success').classList.remove('hidden');

@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v40",
-  "note": "Halaman Jadwal ditata ulang: tab Jadwal Kerja, Booking, dan Libur."
+  "version": "barbersync-shell-v41",
+  "note": "Halaman booking: tombol WhatsApp memakai nomor cabang bila nomor toko kosong."
 }
