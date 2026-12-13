@@ -140,6 +140,35 @@
   .portfolio .devices { height: 380px; }
   .portfolio .laptop .scr { height: 270px; }
 
+  /* portfolio grid */
+  .porto-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 26px; }
+  .pcard { background: #fff; border: 1.5px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; transition: transform .2s, box-shadow .2s; }
+  .pcard:hover { transform: translateY(-4px); box-shadow: var(--shadow); }
+  .shot { height: 250px; background: var(--bg); position: relative; overflow: hidden; border-bottom: 1.5px solid var(--line); }
+  .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .shot-browser { display: flex; flex-direction: column; padding: 18px 18px 0; background: linear-gradient(160deg, #F3E9DC, #E9DCCB); }
+  .shot-browser .bar { flex: none; height: 26px; background: #fff; border-radius: 10px 10px 0 0; display: flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 10.5px; color: var(--muted); font-weight: 600; }
+  .shot-browser .bar i { width: 8px; height: 8px; border-radius: 50%; background: #E2E8F0; }
+  .shot-browser .bar span { margin-left: 8px; }
+  .shot-browser img { flex: 1; min-height: 0; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
+  .shot-phone { background: linear-gradient(160deg, #FFE4EC, #FFF1F2); display: flex; justify-content: center; padding-top: 22px; }
+  .shot-phone img { width: 170px; height: auto; object-fit: initial; border-radius: 22px 22px 0 0; border: 7px solid #0B1022; border-bottom: 0; box-shadow: 0 16px 36px rgba(0,0,0,.2); }
+  .shot-mock { background: linear-gradient(160deg, #EDE9FE, #F5F3FF); display: flex; justify-content: center; padding-top: 22px; }
+  .om { width: 230px; background: #fff; border-radius: 18px 18px 0 0; box-shadow: 0 16px 36px rgba(76,29,149,.18); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .om .hd { display: flex; align-items: center; gap: 8px; font-weight: 900; font-size: 13px; }
+  .om .hd i { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(180deg,#7C3AED,#5B21B6); display: grid; place-items: center; font-style: normal; font-size: 13px; }
+  .om .big { background: linear-gradient(135deg,#6D28D9,#8B5CF6); color: #fff; border-radius: 12px; padding: 10px 12px; }
+  .om .big .l { font-size: 10px; opacity: .85; font-weight: 700; } .om .big .v { font-size: 18px; font-weight: 900; }
+  .om .row { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; padding: 6px 2px; border-bottom: 1px solid #F1F5F9; }
+  .pbody { padding: 24px 26px 26px; display: flex; flex-direction: column; flex: 1; }
+  .ptag { color: var(--blue); font-weight: 800; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; }
+  .pbody h3 { font-size: 22px; font-weight: 900; margin: 6px 0 8px; }
+  .pbody p { color: var(--muted); font-size: 15px; }
+  .pchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 18px; }
+  .pchips span { padding: 5px 11px; border-radius: 999px; background: var(--blue-soft); color: #1E40AF; font-size: 12.5px; font-weight: 700; }
+  .plink { margin-top: auto; font-weight: 800; color: var(--blue); font-size: 15px; }
+  .plink:hover { text-decoration: underline; }
+
   /* process */
   .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; position: relative; }
   .steps::before { content: ''; position: absolute; top: 34px; left: 12%; right: 12%; height: 3px; background: linear-gradient(90deg, var(--blue), var(--blue-2)); opacity: .3; }
@@ -195,6 +224,7 @@
     .problems, .services { grid-template-columns: 1fr 1fr; }
     .steps { grid-template-columns: 1fr 1fr; row-gap: 40px; }
     .steps::before { display: none; }
+    .porto-grid { grid-template-columns: 1fr; max-width: 560px; margin-left: auto; margin-right: auto; }
     .portfolio { padding: 36px 24px; }
   }
   @media (max-width: 620px) {
@@ -315,9 +345,14 @@
 <!-- ============ PORTOFOLIO ============ -->
 <section id="portofolio">
   <div class="wrap">
+    <div class="sec-head rv">
+      <div class="tag">Portofolio</div>
+      <h2>Aplikasi yang <em>sudah kami buat</em></h2>
+      <p>Dipakai langsung untuk berjualan dan mengelola usaha setiap hari. Masing-masing dibuat mengikuti alur kerja pemiliknya.</p>
+    </div>
     <div class="portfolio rv">
       <div>
-        <div class="tag">Contoh karya kami</div>
+        <div class="tag">Barbershop · Kasir &amp; booking</div>
         <h3>BarberSync Pro</h3>
         <p>Aplikasi kasir dan manajemen barbershop: dari transaksi, booking online pelanggan, antrean, sampai gaji dan komisi barber yang dihitung otomatis.</p>
         <div class="chips"><span>Kasir &amp; QRIS</span><span>Booking online</span><span>Gaji &amp; komisi</span><span>Shift &amp; kas</span><span>Multi cabang</span></div>
@@ -327,6 +362,39 @@
         <div class="laptop"><div class="lid"><div class="scr" data-app="bs"></div></div><div class="base"></div></div>
         <div class="phone" style="top:110px;"><div class="scr" data-app="bs-phone"></div></div>
       </div>
+    </div>
+
+    <div class="porto-grid">
+      <article class="pcard rv">
+        <div class="shot shot-browser"><div class="bar"><i></i><i></i><i></i><span>starbarbershop-pro.pages.dev</span></div><img src="assets/porto-star.jpg" alt="Tampilan aplikasi Star Barbershop" loading="lazy"></div>
+        <div class="pbody">
+          <div class="ptag">Barbershop · Multi cabang</div>
+          <h3>Star Barbershop</h3>
+          <p>Kasir dan manajemen barbershop yang tetap bisa berjualan saat internet putus, lengkap dengan member, poin, dan gaji barber.</p>
+          <div class="pchips"><span>Kasir online &amp; offline</span><span>Multi cabang</span><span>Member &amp; poin</span><span>Gaji barber</span></div>
+          <a href="https://starbarbershop-pro.pages.dev/" target="_blank" rel="noopener" class="plink">Lihat aplikasi ↗</a>
+        </div>
+      </article>
+      <article class="pcard rv">
+        <div class="shot shot-phone"><img src="assets/porto-bakpao.jpg" alt="Tampilan aplikasi Bakpao Kasir" loading="lazy"></div>
+        <div class="pbody">
+          <div class="ptag">Usaha makanan · Produksi &amp; pesanan</div>
+          <h3>Bakpao Kasir</h3>
+          <p>Kasir untuk usaha bakpao: pesanan katering sampai diambil, produksi, stok bahan dan resep, pengingat WhatsApp, serta laporan laba.</p>
+          <div class="pchips"><span>Kasir</span><span>Pesanan &amp; DP</span><span>Produksi</span><span>Stok bahan</span><span>Laporan laba</span></div>
+          <a href="https://bakpao-kasir.pages.dev/" target="_blank" rel="noopener" class="plink">Lihat aplikasi ↗</a>
+        </div>
+      </article>
+      <article class="pcard rv">
+        <div class="shot shot-mock" data-app="omset"></div>
+        <div class="pbody">
+          <div class="ptag">Keuangan · Banyak cabang</div>
+          <h3>Manajemen Omset Bisnis</h3>
+          <p>Kelola omset, biaya, gaji, dana cadangan, dan bagi laba setiap cabang dalam satu tempat.</p>
+          <div class="pchips"><span>Omset harian</span><span>Biaya &amp; gaji</span><span>Dana cadangan</span><span>Bagi laba</span></div>
+          <a href="https://omset-bisnis.pages.dev/" target="_blank" rel="noopener" class="plink">Lihat aplikasi ↗</a>
+        </div>
+      </article>
     </div>
   </div>
 </section>
@@ -418,7 +486,10 @@
   var BSP = '<div class="ph-top" style="background:#1D4FCB;">💈 Booking</div><div class="ph-body"><div class="k"><div class="l">Sab, 12 Des · Rizky</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:6px;">' +
     ['10:00','13:00','13:30','15:00'].map(function(s, i) { return '<div style="padding:6px 0; text-align:center; border-radius:8px; font-weight:800; font-size:11px; ' + (i === 2 ? 'background:#1D4FCB;color:#fff;' : 'background:#EAF0FE;color:#1D4FCB;') + '">' + s + '</div>'; }).join('') +
     '</div></div><div class="k"><div class="l">Kode booking</div><div class="v" style="color:#1D4FCB">BK-7Q2M</div></div><div class="pbtn" style="background:#1D4FCB;">Kirim Booking</div></div>';
-  var VIEWS = { dash: DASH, phone: PHONE, bs: BS, 'bs-phone': BSP };
+  var OMSET = '<div class="om"><div class="hd"><i>💼</i>Manajemen Omset</div><div class="big"><div class="l">Omset bulan ini · semua cabang</div><div class="v">Rp 48,2 jt</div></div>' +
+    '<div class="row"><span>Biaya</span><span style="color:#DC2626">Rp 12,6 jt</span></div><div class="row"><span>Gaji</span><span style="color:#DC2626">Rp 9,8 jt</span></div>' +
+    '<div class="row"><span>Dana cadangan</span><span style="color:#7C3AED">Rp 2,5 jt</span></div><div class="row" style="border:0"><span>Bagi laba</span><span style="color:#16A34A">Rp 23,3 jt</span></div></div>';
+  var VIEWS = { dash: DASH, phone: PHONE, bs: BS, 'bs-phone': BSP, omset: OMSET };
   document.querySelectorAll('[data-app]').forEach(function(el) { el.innerHTML = VIEWS[el.dataset.app]; });
 
   // nav solid saat scroll, tutup menu saat link diklik
