@@ -126,13 +126,10 @@
   }
 
   function loadContact() {
-    var cfg = window.BARBERSYNC_CONFIG;
-    if (!cfg || !window.fetch) return;
-    fetch(cfg.SUPABASE_URL + '/rest/v1/rpc/public_platform_contact', {
-      method: 'POST',
-      headers: { apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-      body: '{}'
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    // Pemanggilan backend lewat js/backend.js
+    var be = window.BarberSyncBackend;
+    if (!be || !window.fetch) return;
+    be.callPublic('public_platform_contact', {}).then(function (d) {
       var wa = d && String(d.wa || '').replace(/\D/g, '');
       if (!wa) return;
       if (wa.charAt(0) === '0') wa = '62' + wa.slice(1);

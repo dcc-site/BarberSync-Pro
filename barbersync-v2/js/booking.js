@@ -1,8 +1,5 @@
 (function () {
   'use strict';
-  var CFG = window.BARBERSYNC_CONFIG || {};
-  var URL_BASE = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  var KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
   // Toko tujuan dari link /booking?toko=<slug> (link pendek /t/<slug> diteruskan ke sini oleh
   // _redirects). Tanpa ?toko= -> toko utama (link lama).
   // null = format slug tidak valid.
@@ -41,19 +38,9 @@
   }
   function addDays(s, n) { var d = parseDate(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
+  // Pemanggilan backend lewat js/backend.js; toko tujuan ikut dikirim.
   function rpc(name, args) {
-    var headers = { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY };
-    if (TOKO) headers['X-Barbersync-Toko'] = TOKO; // database memilih toko dari header ini
-    return fetch(URL_BASE + '/rest/v1/rpc/' + name, {
-      method: 'POST',
-      headers: headers,
-      body: JSON.stringify(args || {})
-    }).then(function (res) {
-      return res.json().catch(function () { return null; }).then(function (body) {
-        if (!res.ok) throw new Error((body && body.message) || 'Terjadi kesalahan (' + res.status + ').');
-        return body;
-      });
-    });
+    return window.BarberSyncBackend.callPublic(name, args, { toko: TOKO || '' });
   }
 
   function fatal(msg) {
@@ -311,7 +298,7 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  if (!URL_BASE || !KEY) { fatal('Konfigurasi aplikasi belum lengkap. Hubungi barbershop.'); return; }
+  if (!window.BarberSyncBackend || !window.BarberSyncBackend.isConfigured()) { fatal('Konfigurasi aplikasi belum lengkap. Hubungi barbershop.'); return; }
   if (TOKO === null) { fatal('Link booking tidak valid. Periksa kembali link dari barbershop.'); return; }
 
   var NOT_FOUND = {}, NO_BOOKING = {};
