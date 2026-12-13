@@ -36,21 +36,25 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 12 Desember 2026 (migrasi terakhir `20261212073810`, 62 migrasi). Semua
+Sidik jari produksi per 13 Desember 2026 (migrasi terakhir `20261213040559`, 63 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 117 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 118 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
-column      278  e7381aa431ad42cfcd628db30676efb8
-constraint   96  5a14b0d5ac8487e009d12d8fad5785f8
-func_grant  118  9d83ef4a9f4c9dca790ded2e3b61ad3b
-function    118  6fef932091f98232fb276bee2b546187   (verify.sh: 1c1cead814379ba7f9cbc35c7612efd9)
-index        53  a50a6192b3e6f76a5c82b833ca0a88ce
-policy       26  5efc331cc57c9cc9de9b28dafeccb180
-rls          27  d894d892b906ab3731945fbfff3f9aef
-table_grant 189  d70de56d2bca75c9b5d86b33656af758
+column      285  e6b8885537b9dd48c7be788151c02c45
+constraint  101  6c7124e1afd80614d2cb51885ee011dd
+func_grant  119  0aa01fc2b91774559c7bc54c89abf816
+function    119  259dbf088b80edeb96724b75752e1286   (verify.sh: 0b7b84a596192702424b1fd47e173965)
+index        54  2ac77b80f389f0b6d6b6ac8649c2247e
+policy       27  6698375f996c2a622412ab17f2336594
+rls          28  ba64d4d0cc9ad6b765df08d7bda528ea
+table_grant 196  92a5aa514613a3ec9b2f55acb8e2d111
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
+
+Jadwal booking mingguan (migrasi `20261213040559`): `barber_booking_schedules` per barber (hari buka,
+jam, kuota/hari), terpisah dari jadwal kerja. Urutan di `barber_window`: slot tanggal khusus > jadwal
+booking > jadwal kerja; barber tanpa jadwal booking tetap memakai perilaku lama (`booking_auto_open`).
 
 Poin di struk (migrasi `20261212073810`): `transactions.points_earned`, `points_redeemed`, `points_balance`
 diisi `create_transaction` bila ada pelanggan terdaftar (null untuk tamu dan transaksi lama), sehingga
