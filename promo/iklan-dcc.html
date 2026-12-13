@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>DCC – Iklan Jasa Custom Aplikasi</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1080px; height: 1920px; overflow: hidden; background: #030B22; }
+  body { font-family: 'Inter', sans-serif; color: #fff; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+
+  /* ---------- backgrounds ---------- */
+  .bg { position: absolute; inset: 0; }
+  .bg-dark { background: radial-gradient(900px 700px at 50% 108%, rgba(37,99,235,.55), transparent 70%),
+                         radial-gradient(700px 500px at 50% -5%, rgba(30,64,175,.35), transparent 70%), #030B22; }
+  .bg-light { opacity: 0; background: radial-gradient(800px 600px at 50% 105%, rgba(147,197,253,.55), transparent 70%),
+                          radial-gradient(700px 500px at 0% 0%, rgba(199,210,254,.6), transparent 70%), #F1F4FD;
+    animation: fadeIn .4s ease 18.3s both; }
+  .wipe { position: absolute; left: 540px; top: 1450px; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+    background: radial-gradient(circle, #0B1A44 0%, #030B22 60%); transform: scale(0); animation: wipe .7s cubic-bezier(.6,0,.3,1) 39.9s both; }
+  @keyframes wipe { from { transform: scale(0); } to { transform: scale(40); } }
+  .glow-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 700px; opacity: 0;
+    background: radial-gradient(900px 600px at 50% 110%, rgba(37,99,235,.6), transparent 70%); animation: fadeIn .5s ease 40.4s both; }
+
+  /* ---------- generic motion ---------- */
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+  @keyframes up { from { opacity: 0; transform: translateY(70px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: scale(1); } }
+  @keyframes popOut { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.9); } }
+  @keyframes fromRight { from { opacity: 0; transform: translateX(140px); } to { opacity: 1; transform: none; } }
+  @keyframes fromLeft { from { opacity: 0; transform: translateX(-140px); } to { opacity: 1; transform: none; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(300px) rotate(-4deg) scale(.9); } to { opacity: 1; transform: none; } }
+  @keyframes sheetUp { from { transform: translateY(105%); } to { transform: none; } }
+  @keyframes sheetDown { from { transform: none; } to { transform: translateY(105%); } }
+  @keyframes toastIn { from { opacity: 0; transform: translateY(-40px); } to { opacity: 1; transform: none; } }
+  @keyframes scene { 0% { opacity: 0; } 5% { opacity: 1; } 95% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes sceneLast { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
+  .up { animation: up .55s cubic-bezier(.2,.9,.25,1.1) both; }
+  .pop { animation: pop .45s cubic-bezier(.2,.9,.3,1.4) both; }
+  .fade { animation: fadeIn .4s ease both; }
+  .fl { animation: fromLeft .5s cubic-bezier(.2,.9,.25,1.1) both; }
+  .rise { animation: rise .8s cubic-bezier(.2,.9,.25,1) both; }
+  .scene { position: absolute; inset: 0; opacity: 0; }
+
+  /* ---------- brand chip ---------- */
+  .chip { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 14px;
+    padding: 12px 26px 12px 12px; border-radius: 999px; background: rgba(15,23,42,.92); border: 1.5px solid rgba(255,255,255,.14); font-size: 30px; font-weight: 700; color: #fff; }
+  .chip .lg { width: 48px; height: 48px; border-radius: 50%; background: #fff; display: grid; place-items: center; overflow: hidden; }
+  .chip .lg img { width: 40px; }
+
+  /* ---------- headings ---------- */
+  .head { position: absolute; left: 0; right: 0; top: 250px; text-align: center; }
+  .kicker { font-size: 27px; font-weight: 700; letter-spacing: 9px; color: #C7D2FE; text-transform: uppercase; }
+  .h { font-size: 82px; line-height: 1.05; font-weight: 900; letter-spacing: -2.5px; margin-top: 18px; }
+  .h em { font-style: normal; color: #3B82F6; }
+  .light .h { color: #0B1222; }
+  .light .h em { color: #2563EB; }
+  .light .head { top: 395px; }
+
+  /* ---------- phone ---------- */
+  .phone { position: absolute; left: 50%; width: 540px; height: 900px; margin-left: -270px; border-radius: 70px; padding: 15px; background: #0B1022;
+    box-shadow: 0 0 0 3px #475569, 0 0 0 9px #1E293B, 0 50px 110px rgba(2,6,23,.65); }
+  .light .phone { box-shadow: 0 0 0 3px #94A3B8, 0 0 0 9px #E2E8F0, 0 40px 90px rgba(30,58,138,.28); }
+  .scr { position: relative; width: 100%; height: 100%; border-radius: 56px; overflow: hidden; background: #F5F7FB; color: #0F172A; }
+  .island { position: absolute; top: 14px; left: 50%; width: 140px; height: 40px; margin-left: -70px; border-radius: 22px; background: #0B1022; z-index: 30; }
+  .sbar { position: absolute; top: 0; left: 0; right: 0; height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 8px 40px 0; font-size: 19px; font-weight: 800; z-index: 20; }
+  .abar { position: absolute; top: 64px; left: 0; right: 0; height: 78px; background: #fff; border-bottom: 1.5px solid #E2E8F0; display: flex; align-items: center; gap: 14px; padding: 0 24px; }
+  .abar .ham { font-size: 26px; color: #475569; }
+  .abar .ttl { flex: 1; font-size: 25px; font-weight: 900; }
+  .abar .av { width: 44px; height: 44px; border-radius: 50%; background: #1D4FCB; color: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 900; }
+  .cnt { position: absolute; top: 142px; left: 0; right: 0; bottom: 96px; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .bnav { position: absolute; left: 0; right: 0; bottom: 0; height: 96px; background: #fff; border-top: 1.5px solid #E2E8F0; display: flex; justify-content: space-around; padding: 10px 6px 18px; }
+  .bnav div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 14px; font-weight: 700; color: #94A3B8; width: 90px; }
+  .bnav div span { font-size: 26px; filter: grayscale(1); opacity: .6; }
+  .bnav div.on { color: #1D4FCB; }
+  .bnav div.on span { filter: none; opacity: 1; }
+  .sc { background: #fff; border: 1.5px solid #E2E8F0; border-radius: 20px; padding: 16px 18px; }
+  .sc .l { font-size: 15px; color: #64748B; font-weight: 700; }
+  .sc .v { font-size: 28px; font-weight: 900; margin-top: 2px; }
+  .v.b { color: #1D4FCB; }
+  .hero { background: linear-gradient(135deg,#1D4FCB,#2563EB); color: #fff; border-radius: 22px; padding: 18px 20px; box-shadow: 0 12px 26px rgba(29,79,203,.3); }
+  .hero .l { font-size: 15px; font-weight: 700; opacity: .85; }
+  .hero .v { font-size: 34px; font-weight: 900; margin-top: 2px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .bars { display: flex; align-items: flex-end; gap: 10px; height: 110px; }
+  .bars i { flex: 1; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg,#60A5FA,#1D4FCB); }
+  .rowx { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1.5px solid #F1F5F9; font-size: 18px; font-weight: 700; gap: 10px; }
+  .rowx:last-child { border-bottom: none; }
+  .tagx { padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; }
+  .t-blue { background: #EAF0FE; color: #1D4FCB; } .t-green { background: #DCFCE7; color: #15803D; } .t-amber { background: #FEF3C7; color: #B45309; }
+  .btnp { display: flex; align-items: center; justify-content: center; gap: 8px; height: 58px; padding: 0 22px; border-radius: 999px; background: #1D4FCB; color: #fff; font-size: 20px; font-weight: 800; box-shadow: 0 8px 18px rgba(29,79,203,.25); }
+  .fab { position: absolute; right: 22px; bottom: 116px; height: 64px; padding: 0 26px; border-radius: 999px; background: #1D4FCB; color: #fff; font-size: 21px; font-weight: 800; display: flex; align-items: center; gap: 8px; box-shadow: 0 12px 26px rgba(29,79,203,.4); z-index: 5; }
+  .pt { font-size: 15px; color: #64748B; font-weight: 600; }
+
+  /* sticker & note */
+  .sticker { position: absolute; padding: 18px 34px; border-radius: 22px; background: #2563EB; color: #fff; font-size: 52px; font-weight: 900; transform: rotate(-7deg); box-shadow: 0 20px 50px rgba(37,99,235,.55); border: 4px solid #fff; z-index: 5; }
+  .note { position: absolute; width: 520px; padding: 28px 30px; border-radius: 18px; background: #FEF9C3; color: #57534E; font-size: 26px; font-weight: 600; box-shadow: 0 30px 60px rgba(0,0,0,.4); font-family: 'DejaVu Serif', serif; line-height: 1.6; }
+
+  /* "tanpa ribet" rows */
+  .rows { position: absolute; left: 110px; width: 860px; top: 640px; display: flex; flex-direction: column; gap: 30px; }
+  .rb { display: flex; align-items: center; gap: 26px; padding: 30px 32px; border-radius: 30px; background: rgba(255,255,255,.06); border: 1.5px solid rgba(255,255,255,.12); }
+  .rb .ic { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; font-size: 46px; background: rgba(255,255,255,.1); flex: none; }
+  .rb .tx { flex: 1; font-size: 42px; font-weight: 800; position: relative; }
+  .rb .tx s { text-decoration: none; position: relative; color: rgba(255,255,255,.55); }
+  .rb .tx s::after { content: ''; position: absolute; left: -4px; right: -4px; top: 54%; height: 4px; background: rgba(255,255,255,.75); transform-origin: left; transform: scaleX(var(--k,0)); }
+  .rb .no { padding: 10px 22px; border-radius: 999px; border: 2px solid rgba(255,255,255,.35); font-size: 24px; font-weight: 800; color: #E2E8F0; }
+  .rb.hl { background: rgba(37,99,235,.18); border-color: rgba(96,165,250,.5); }
+  .rb.hl .ic { background: #2563EB; }
+  @property --k { syntax: '<number>'; inherits: true; initial-value: 0; }
+  @keyframes strike { from { --k: 0; } to { --k: 1; } }
+
+  /* feature chips */
+  .chips { position: absolute; left: 60px; right: 60px; top: 1530px; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  .ch { padding: 14px 26px; border-radius: 999px; font-size: 26px; font-weight: 800; background: rgba(255,255,255,.07); border: 2px solid rgba(255,255,255,.2); color: #E2E8F0; }
+  .ch.on { background: #2563EB; border-color: #60A5FA; color: #fff; box-shadow: 0 10px 30px rgba(37,99,235,.5); }
+  .panel { position: absolute; inset: 0; opacity: 0; }
+
+  /* stepper */
+  .stepper { position: absolute; top: 220px; left: 90px; right: 90px; display: flex; justify-content: space-between; opacity: 0; animation: fadeIn .4s ease 18.5s both; }
+  .stepper .line { position: absolute; top: 30px; left: 60px; right: 60px; height: 4px; background: #CBD5E1; border-radius: 4px; }
+  .stepper .line b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: #2563EB; width: 0; }
+  .st { position: relative; width: 150px; text-align: center; }
+  .st .c { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 28px; font-weight: 900; background: #fff; color: #94A3B8; border: 3px solid #CBD5E1; }
+  .st .n { margin-top: 12px; font-size: 22px; font-weight: 700; color: #94A3B8; }
+  .st.act .c { background: #2563EB; color: #fff; border-color: #2563EB; box-shadow: 0 0 0 10px rgba(37,99,235,.18); }
+  .st.act .n { color: #0B1222; font-weight: 900; }
+  .st.done .c { background: #2563EB; color: #fff; border-color: #2563EB; }
+  .st.done .n { color: #1E3A8A; }
+
+  /* forms */
+  .fl-lbl { font-size: 16px; font-weight: 800; color: #475569; margin-bottom: 7px; }
+  .inp { height: 58px; border-radius: 16px; border: 2px solid #E2E8F0; background: #fff; display: flex; align-items: center; padding: 0 18px; font-size: 21px; font-weight: 700; color: #0F172A; }
+  .inp.pill { border-radius: 999px; padding-left: 60px; position: relative; }
+  .inp.pill::before { content: attr(data-ic); position: absolute; left: 20px; font-size: 22px; }
+  .inp.focus { border-color: #2563EB; box-shadow: 0 0 0 5px rgba(37,99,235,.15); }
+  .caret::after { content: '|'; color: #2563EB; margin-left: 2px; font-weight: 400; }
+  .dim { position: absolute; inset: 0; background: rgba(15,23,42,.4); opacity: 0; z-index: 8; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 34px 34px 0 0; padding: 18px 24px 34px; display: flex; flex-direction: column; gap: 14px; z-index: 9; transform: translateY(105%); box-shadow: 0 -20px 50px rgba(15,23,42,.25); }
+  .sheet .grip { width: 70px; height: 7px; border-radius: 7px; background: #CBD5E1; margin: 0 auto 4px; }
+  .toast { position: absolute; left: 20px; right: 20px; top: 70px; display: flex; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 20px; background: #0F172A; color: #fff; font-size: 19px; font-weight: 800; box-shadow: 0 20px 50px rgba(15,23,42,.4); opacity: 0; z-index: 25; }
+  .toast .ok { width: 32px; height: 32px; border-radius: 50%; background: #22C55E; display: grid; place-items: center; font-size: 18px; flex: none; }
+  .slider { position: relative; height: 12px; border-radius: 12px; background: #E2E8F0; margin: 24px 0 10px; }
+  .slider b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 12px; background: #2563EB; }
+  .slider i { position: absolute; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #fff; border: 5px solid #2563EB; box-shadow: 0 6px 14px rgba(37,99,235,.35); }
+
+  /* chat */
+  .chat { position: absolute; left: 110px; width: 860px; top: 1180px; background: #E8F0FB; border-radius: 34px; padding: 26px; display: flex; flex-direction: column; gap: 16px; box-shadow: 0 30px 70px rgba(30,58,138,.3); border: 1.5px solid #D3DEFB; opacity: 0; z-index: 6; }
+  .chat .hd { display: flex; align-items: center; gap: 14px; font-size: 22px; font-weight: 800; color: #0F172A; padding-bottom: 12px; border-bottom: 1.5px solid #D3DEFB; }
+  .chat .av { width: 46px; height: 46px; border-radius: 50%; background: #1D4FCB; color: #fff; display: grid; place-items: center; font-size: 24px; }
+  .bub { max-width: 80%; padding: 16px 20px; border-radius: 22px; font-size: 22px; font-weight: 600; line-height: 1.35; color: #0F172A; opacity: 0; }
+  .bub.me { align-self: flex-end; background: #1D4FCB; color: #fff; border-bottom-right-radius: 6px; }
+  .bub.them { align-self: flex-start; background: #fff; border-bottom-left-radius: 6px; }
+  .bub u { text-decoration: none; color: #BFDBFE; font-weight: 800; }
+
+  /* touch indicator (finger tap) */
+  #touch { position: absolute; left: 0; top: 0; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; z-index: 60; opacity: 0;
+    background: radial-gradient(circle, rgba(255,255,255,.95) 0 38%, rgba(255,255,255,.55) 40% 60%, rgba(255,255,255,0) 62%);
+    box-shadow: 0 0 0 3px rgba(29,79,203,.55), 0 8px 20px rgba(15,23,42,.35); }
+  #ripple { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(37,99,235,.22); border: 4px solid rgba(37,99,235,.7); z-index: 59; opacity: 0; }
+
+  /* result pills */
+  .okpill { display: inline-flex; align-items: center; gap: 12px; padding: 16px 28px; border-radius: 999px; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); font-size: 30px; font-weight: 800; }
+  .okpill b { width: 38px; height: 38px; border-radius: 50%; background: #2563EB; display: grid; place-items: center; font-size: 22px; }
+
+  /* CTA */
+  .logo-orb { width: 270px; height: 270px; border-radius: 50%; margin: 0 auto; background: #fff; display: grid; place-items: center; box-shadow: 0 0 0 10px rgba(37,99,235,.35), 0 0 120px rgba(59,130,246,.75); }
+  .logo-orb img { width: 205px; }
+  .cta-btn { display: inline-block; padding: 34px 86px; border-radius: 999px; background: linear-gradient(180deg,#3B82F6,#1D4ED8); font-size: 46px; font-weight: 900; }
+  .chev { font-size: 64px; line-height: .55; color: #60A5FA; font-weight: 900; }
+  .link-pill { display: inline-flex; align-items: center; gap: 14px; padding: 22px 36px; border-radius: 22px; background: #fff; color: #1D4FCB; font-size: 38px; font-weight: 900; box-shadow: 0 16px 40px rgba(2,6,23,.4); letter-spacing: -.5px; }
+  @keyframes bounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(16px); } }
+  @keyframes glowPulse { 0%,100% { box-shadow: 0 0 40px rgba(59,130,246,.6), 0 0 0 3px rgba(147,197,253,.5) inset; } 50% { box-shadow: 0 0 90px rgba(59,130,246,.95), 0 0 0 3px rgba(147,197,253,.5) inset; } }
+
+  /* captions */
+  .cap { position: absolute; left: 50%; top: 1680px; transform: translateX(-50%); max-width: 900px; width: max-content; padding: 22px 34px; border-radius: 24px; background: #fff; color: #0B1222;
+    font-size: 36px; font-weight: 800; line-height: 1.3; text-align: center; box-shadow: 0 16px 40px rgba(2,6,23,.3); z-index: 50; opacity: 0; }
+  .cap em { font-style: normal; color: #2563EB; }
+  .cap span { opacity: .22; }
+  @keyframes capShow { 0% { opacity: 0; transform: translateX(-50%) translateY(24px) scale(.96); } 7% { opacity: 1; transform: translateX(-50%); } 93% { opacity: 1; transform: translateX(-50%); } 100% { opacity: 0; transform: translateX(-50%); } }
+  @keyframes wordOn { from { opacity: .22; } to { opacity: 1; } }
+  .endfade { position: absolute; inset: 0; background: #030B22; z-index: 100; opacity: 0; animation: fadeIn .8s ease 51.2s both; }
+
+  /* ---------- DCC tambahan ---------- */
+  .chip { padding: 10px 26px 10px 14px; }
+  .chip img.em { height: 46px; }
+  .rb .tx { font-size: 36px; }
+  .rb .no { font-size: 22px; }
+  .h em { color: #2F8BFF; }
+  .light .h em { color: #1A6FE8; }
+  /* laptop */
+  .laptop { position: absolute; width: 860px; left: 110px; }
+  .laptop .lid { border-radius: 26px 26px 0 0; background: #0B1022; padding: 16px 16px 0; box-shadow: 0 0 0 3px #334155; }
+  .laptop .lscr { position: relative; height: 500px; border-radius: 12px 12px 0 0; overflow: hidden; background: #F5F7FB; color: #0F172A; }
+  .laptop .base { height: 26px; margin: 0 -50px; border-radius: 0 0 30px 30px; background: linear-gradient(180deg,#CBD5E1,#64748B); box-shadow: 0 30px 70px rgba(2,6,23,.6); }
+  .laptop .base::before { content: ''; display: block; width: 160px; height: 10px; margin: 0 auto; border-radius: 0 0 12px 12px; background: #475569; }
+  .tablet { position: absolute; width: 380px; height: 520px; border-radius: 40px; padding: 14px; background: #0B1022; box-shadow: 0 0 0 3px #475569, 0 40px 80px rgba(2,6,23,.6); }
+  .tablet .tscr { position: relative; width: 100%; height: 100%; border-radius: 28px; overflow: hidden; background: #F5F7FB; color: #0F172A; }
+  .mini { position: absolute; width: 250px; height: 500px; border-radius: 40px; padding: 10px; background: #0B1022; box-shadow: 0 0 0 3px #475569, 0 40px 80px rgba(2,6,23,.6); }
+  .mini .mscr { position: relative; width: 100%; height: 100%; border-radius: 31px; overflow: hidden; background: #F5F7FB; color: #0F172A; }
+  /* generic demo app (Kopi Senja) */
+  .dapp { position: absolute; inset: 0; display: flex; }
+  .dside { width: 190px; background: #0A1F4F; color: #CBD5E1; padding: 18px 12px; flex: none; }
+  .dside .bn { font-size: 20px; font-weight: 900; color: #fff; margin-bottom: 18px; display: flex; gap: 8px; align-items: center; }
+  .dside .it { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: 12px; font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .dside .it.on { background: #1E7BF0; color: #fff; }
+  .dmain { flex: 1; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .dmain .t { font-size: 26px; font-weight: 900; }
+  .dmain .s { font-size: 14px; color: #64748B; font-weight: 600; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .k { background: #fff; border: 1.5px solid #E2E8F0; border-radius: 14px; padding: 12px 14px; }
+  .k .l { font-size: 13px; color: #64748B; font-weight: 700; }
+  .k .v { font-size: 22px; font-weight: 900; margin-top: 2px; }
+  .k .v.b { color: #1E7BF0; }
+  .rw { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1.5px solid #F1F5F9; font-size: 15px; font-weight: 700; gap: 8px; }
+  .rw:last-child { border-bottom: none; }
+  .tg { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+  .tg.g { background: #DCFCE7; color: #15803D; } .tg.a { background: #FEF3C7; color: #B45309; } .tg.r { background: #FEE2E2; color: #B91C1C; } .tg.b { background: #DBEAFE; color: #1D4ED8; }
+  .mbar { height: 120px; display: flex; align-items: flex-end; gap: 10px; }
+  .mbar i { flex: 1; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg,#5AA5FF,#1E7BF0); }
+  .menu-g { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; }
+  .menu-g div { background: #fff; border: 1.5px solid #E2E8F0; border-radius: 14px; padding: 10px; text-align: center; font-size: 14px; font-weight: 800; }
+  .menu-g div span { display: block; font-size: 30px; }
+  .menu-g div.on { border-color: #1E7BF0; background: #EFF6FF; }
+  .pbtn { height: 46px; border-radius: 999px; background: #1E7BF0; color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 16px; }
+  /* compact phone view of the demo app */
+  .ph-top { height: 92px; background: #0A1F4F; color: #fff; padding: 46px 18px 0; font-size: 18px; font-weight: 900; }
+  .ph-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  /* proses */
+  .pcard { position: absolute; left: 90px; width: 900px; top: 560px; height: 860px; border-radius: 40px; background: #fff; box-shadow: 0 40px 90px rgba(30,58,138,.18), 0 0 0 1.5px #E2E8F0; overflow: hidden; color: #0F172A; }
+  .bubble { max-width: 76%; padding: 18px 22px; border-radius: 24px; font-size: 26px; font-weight: 600; line-height: 1.35; }
+  .bubble.cl { align-self: flex-start; background: #F1F5F9; border-bottom-left-radius: 6px; }
+  .bubble.dc { align-self: flex-end; background: #1E7BF0; color: #fff; border-bottom-right-radius: 6px; }
+  .who { font-size: 18px; font-weight: 800; color: #64748B; margin-bottom: 6px; }
+  .ckl { display: flex; align-items: center; gap: 14px; font-size: 28px; font-weight: 800; padding: 14px 20px; border-radius: 18px; background: #F8FAFC; border: 1.5px solid #E2E8F0; }
+  .ckl b { width: 40px; height: 40px; border-radius: 50%; background: #22C55E; color: #fff; display: grid; place-items: center; font-size: 22px; }
+  .wf { background: #E2E8F0; border-radius: 12px; }
+  .code { font-family: 'DejaVu Sans Mono', monospace; font-size: 22px; line-height: 1.7; color: #CBD5E1; }
+  .code .k1 { color: #C084FC; } .code .k2 { color: #5AA5FF; } .code .k3 { color: #4ADE80; } .code .k4 { color: #FBBF24; }
+  .prog { height: 26px; border-radius: 26px; background: #E2E8F0; overflow: hidden; }
+  .prog b { display: block; height: 100%; width: 0; background: linear-gradient(90deg,#5AA5FF,#1E7BF0); border-radius: 26px; }
+  .portfolio-tag { display: inline-flex; align-items: center; gap: 10px; padding: 12px 24px; border-radius: 999px; background: rgba(30,123,240,.2); border: 2px solid rgba(90,165,255,.5); font-size: 26px; font-weight: 800; color: #BFDBFE; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bg bg-dark"></div>
+  <div class="bg bg-light" style="animation: fadeIn .4s ease 29.3s both;"></div>
+  <div class="wipe" style="animation-delay: 45.3s;"></div>
+  <div class="glow-bottom" style="animation-delay: 45.8s;"></div>
+  <div class="chip"><img class="em" src="dcc/emblem-dcc-putih.png" alt="">Developer Control Center</div>
+
+  <!-- ================= A · Hook (0–5) ================= -->
+  <section class="scene" style="animation: scene 5.1s linear 0s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:.1s;">Jasa custom aplikasi</div>
+      <div class="h up" style="animation-delay:.25s;">Bisnis kamu butuh<br><em>aplikasi sendiri?</em></div>
+    </div>
+    <div style="position:absolute; inset:0; animation: fadeOut .4s ease 2.4s forwards;">
+      <div class="note pop" style="left:90px; top:640px; width:400px; transform:rotate(-6deg); animation-delay:.4s;"><b>Kas Outlet 2</b><br>Stok gula ?<br>Setoran kurang…</div>
+      <div class="pop" style="position:absolute; left:560px; top:620px; width:420px; padding:22px; border-radius:18px; background:#fff; color:#0F172A; box-shadow:0 30px 60px rgba(0,0,0,.4); transform:rotate(5deg); animation-delay:.7s;">
+        <div style="font-size:20px; font-weight:800; color:#15803D;">📊 rekap_final_v3(2).xlsx</div>
+        <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin-top:12px;">
+          <i class="wf" style="height:22px;"></i><i class="wf" style="height:22px;"></i><i class="wf" style="height:22px; background:#FCA5A5;"></i><i class="wf" style="height:22px;"></i>
+          <i class="wf" style="height:22px;"></i><i class="wf" style="height:22px; background:#FCA5A5;"></i><i class="wf" style="height:22px;"></i><i class="wf" style="height:22px;"></i>
+          <i class="wf" style="height:22px;"></i><i class="wf" style="height:22px;"></i><i class="wf" style="height:22px;"></i><i class="wf" style="height:22px; background:#FCA5A5;"></i>
+        </div>
+      </div>
+      <div class="bub them pop" style="position:absolute; left:160px; top:1040px; font-size:30px; max-width:760px; animation-delay:1.0s;">Bos, laporan outlet 3 belum masuk 🙏</div>
+      <div class="bub me pop" style="position:absolute; right:140px; top:1170px; font-size:30px; max-width:700px; animation-delay:1.4s;">Stok di gudang beda sama di kasir…</div>
+    </div>
+    <div class="laptop rise" style="top:640px; animation-delay:2.6s;"><div class="lid"><div class="lscr" data-app="dash-l"></div></div><div class="base"></div></div>
+    <div class="mini rise" style="left:760px; top:860px; animation-delay:2.9s;"><div class="mscr" data-app="dash-p"></div></div>
+    <div class="sticker pop" style="left:70px; top:1250px; animation-delay:3.7s; background:#1E7BF0;">Sesuai kebutuhan!</div>
+  </section>
+
+  <!-- ================= B · Masalah (5–10.5) ================= -->
+  <section class="scene" style="animation: scene 5.6s linear 5s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:5.1s;">Kenapa custom?</div>
+      <div class="h up" style="animation-delay:5.2s;">Aplikasi jadi<br><em>sering nggak cocok</em></div>
+    </div>
+    <div class="rows">
+      <div class="rb fl" style="animation-delay:5.5s;"><div class="ic">🧩</div><div class="tx"><s style="animation: strike .4s ease 6.4s both;">Fitur tak sesuai alur</s></div><div class="no pop" style="animation-delay:6.2s;">Kami sesuaikan</div></div>
+      <div class="rb fl" style="animation-delay:6.6s;"><div class="ic">💾</div><div class="tx"><s style="animation: strike .4s ease 7.7s both;">Install tiap perangkat</s></div><div class="no pop" style="animation-delay:7.5s;">Cukup browser</div></div>
+      <div class="rb hl fl" style="animation-delay:8.3s; background:rgba(30,123,240,.18);"><div class="ic" style="background:#1E7BF0;">🗂️</div><div class="tx"><s style="animation: strike .4s ease 9.1s both;">Data tercecer</s></div><div class="no pop" style="animation-delay:8.9s;">Satu tempat</div></div>
+    </div>
+  </section>
+
+  <!-- ================= C · Apa yang bisa dibuat (10.5–18.5) ================= -->
+  <section class="scene" style="animation: scene 8.1s linear 10.5s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:10.6s;">Apa yang bisa dibuat?</div>
+      <div class="h up" style="animation-delay:10.7s;">Aplikasi apa pun,<br><em>tinggal sebut</em></div>
+    </div>
+    <div class="laptop rise" style="top:640px; animation-delay:10.8s;"><div class="lid"><div class="lscr" id="cpanels"></div></div><div class="base"></div></div>
+    <div class="chips" id="cchips" style="top:1270px;"></div>
+  </section>
+
+  <!-- ================= D · Web app responsif (18.5–25.5) ================= -->
+  <section class="scene" style="animation: scene 7.1s linear 18.5s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:18.6s;">Web app responsif</div>
+      <div class="h up" style="animation-delay:18.7s;">Satu aplikasi,<br><em>semua perangkat</em></div>
+    </div>
+    <div class="laptop rise" style="top:640px; left:60px; width:720px; animation-delay:18.9s;"><div class="lid"><div class="lscr" style="height:430px;" data-app="dash-l"></div></div><div class="base"></div></div>
+    <div class="tablet rise" style="left:600px; top:760px; width:330px; height:450px; animation-delay:19.6s;"><div class="tscr" data-app="dash-t"></div></div>
+    <div class="mini rise" style="left:830px; top:880px; width:200px; height:400px; animation-delay:20.3s;"><div class="mscr" data-app="dash-p"></div></div>
+    <div style="position:absolute; top:1330px; left:60px; right:60px; display:flex; flex-wrap:wrap; justify-content:center; gap:16px;">
+      <div class="okpill pop" style="animation-delay:21.9s;"><b>✓</b>Tanpa install</div>
+      <div class="okpill pop" style="animation-delay:22.5s;"><b>✓</b>Data real-time</div>
+      <div class="okpill pop" style="animation-delay:23.1s;"><b>✓</b>Bisa dipasang di HP</div>
+      <div class="okpill pop" style="animation-delay:23.7s;"><b>✓</b>Akses per peran</div>
+    </div>
+  </section>
+
+  <!-- ================= P · Contoh karya (25.5–29.5) ================= -->
+  <section class="scene" style="animation: scene 4.1s linear 25.5s both;">
+    <div class="head">
+      <div class="kicker up" style="animation-delay:25.6s;">Contoh karya kami</div>
+      <div class="h up" style="animation-delay:25.7s;">BarberSync <em>Pro</em></div>
+      <div class="up" style="animation-delay:25.9s; margin-top:20px;"><span class="portfolio-tag">💈 Kasir &amp; manajemen barbershop</span></div>
+    </div>
+    <div class="laptop rise" style="top:690px; left:60px; width:740px; animation-delay:26.0s;"><div class="lid"><div class="lscr" style="height:440px;" data-app="bs-l"></div></div><div class="base"></div></div>
+    <div class="mini rise" style="left:770px; top:820px; width:240px; height:480px; animation-delay:26.4s;"><div class="mscr" data-app="bs-p"></div></div>
+    <div style="position:absolute; top:1400px; left:0; right:0; display:flex; justify-content:center; gap:16px;">
+      <div class="okpill pop" style="animation-delay:27.0s;"><b>✓</b>Kasir &amp; QRIS</div>
+      <div class="okpill pop" style="animation-delay:27.4s;"><b>✓</b>Booking online</div>
+      <div class="okpill pop" style="animation-delay:27.8s;"><b>✓</b>Multi cabang</div>
+    </div>
+  </section>
+
+  <!-- ================= E · Proses (29.5–45.5) ================= -->
+  <section class="scene light" style="animation: scene 16.2s linear 29.4s both;">
+    <div class="stepper" id="stepper" style="animation-delay:29.5s;">
+      <div class="line"><b id="stepLine" style="background:#1E7BF0;"></b></div>
+      <div class="st"><div class="c">1</div><div class="n">Konsultasi</div></div>
+      <div class="st"><div class="c">2</div><div class="n">Desain</div></div>
+      <div class="st"><div class="c">3</div><div class="n">Pengembangan</div></div>
+      <div class="st"><div class="c">4</div><div class="n">Online</div></div>
+    </div>
+
+    <!-- E1 Konsultasi -->
+    <div class="scene" style="animation: scene 4.1s linear 29.5s both;">
+      <div class="head"><div class="h up" style="animation-delay:29.6s; font-size:76px;"><em>Konsultasi</em> kebutuhan</div></div>
+      <div class="pcard up" style="animation-delay:29.7s; padding:34px; display:flex; flex-direction:column; gap:18px;">
+        <div class="pop" style="animation-delay:30.0s; align-self:flex-start;"><div class="who">Klien</div><div class="bubble cl">Butuh aplikasi kasir untuk 3 outlet kopi, plus stok bahan ☕</div></div>
+        <div class="pop" style="animation-delay:30.7s; align-self:flex-end; text-align:right;"><div class="who">DCC</div><div class="bubble dc" style="text-align:left;">Siap! Kita petakan alur kerja &amp; fiturnya dulu ya 👍</div></div>
+        <div style="margin-top:10px; display:flex; flex-direction:column; gap:12px;">
+          <div class="ckl fl" style="animation-delay:31.4s;"><b>✓</b>Kasir &amp; QRIS per outlet</div>
+          <div class="ckl fl" style="animation-delay:31.8s;"><b>✓</b>Stok bahan &amp; resep</div>
+          <div class="ckl fl" style="animation-delay:32.2s;"><b>✓</b>Laporan gabungan 3 outlet</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- E2 Desain -->
+    <div class="scene" style="animation: scene 4.1s linear 33.5s both;">
+      <div class="head"><div class="h up" style="animation-delay:33.6s; font-size:76px;"><em>Desain</em> tampilan</div></div>
+      <div class="pcard up" style="animation-delay:33.7s;">
+        <!-- wireframe -->
+        <div style="position:absolute; inset:0; padding:40px; display:flex; gap:24px; animation: fadeOut .5s ease 35.2s forwards;">
+          <div class="wf" style="width:180px;"></div>
+          <div style="flex:1; display:flex; flex-direction:column; gap:18px;">
+            <div class="wf" style="height:50px; width:60%;"></div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;"><div class="wf" style="height:110px;"></div><div class="wf" style="height:110px;"></div></div>
+            <div class="wf" style="height:220px;"></div><div class="wf" style="height:150px;"></div>
+          </div>
+        </div>
+        <!-- desain jadi -->
+        <div style="position:absolute; inset:0; opacity:0; animation: fadeIn .5s ease 35.2s both;" data-app="dash-big"></div>
+        <div style="position:absolute; right:30px; bottom:30px; display:flex; gap:10px; opacity:0; animation: up .4s ease 35.8s both;">
+          <i style="width:56px; height:56px; border-radius:16px; background:#0A1F4F;"></i><i style="width:56px; height:56px; border-radius:16px; background:#1E7BF0;"></i><i style="width:56px; height:56px; border-radius:16px; background:#5AA5FF;"></i><i style="width:56px; height:56px; border-radius:16px; background:#F1F5F9; border:1.5px solid #CBD5E1;"></i>
+        </div>
+      </div>
+    </div>
+
+    <!-- E3 Pengembangan -->
+    <div class="scene" style="animation: scene 4.1s linear 37.5s both;">
+      <div class="head"><div class="h up" style="animation-delay:37.6s; font-size:76px;"><em>Kembangkan</em> &amp; uji</div></div>
+      <div class="pcard up" style="animation-delay:37.7s; background:#0B1222; color:#fff; padding:34px;">
+        <div style="display:flex; gap:10px; margin-bottom:24px;"><i style="width:16px;height:16px;border-radius:50%;background:#F87171;"></i><i style="width:16px;height:16px;border-radius:50%;background:#FBBF24;"></i><i style="width:16px;height:16px;border-radius:50%;background:#4ADE80;"></i><span style="margin-left:14px; font-size:18px; color:#94A3B8; font-weight:700;">kasir.js</span></div>
+        <div class="code" id="codeBox"></div>
+        <div style="position:absolute; left:34px; right:34px; bottom:40px;">
+          <div style="display:flex; justify-content:space-between; font-size:22px; font-weight:800; margin-bottom:12px;"><span>Uji coba fitur</span><span id="progVal">0%</span></div>
+          <div class="prog" style="background:#1E293B;"><b id="progBar"></b></div>
+          <div style="display:flex; gap:14px; margin-top:18px; font-size:20px; font-weight:800; color:#4ADE80;">
+            <span class="fade" style="animation-delay:39.6s;">✓ Kasir</span><span class="fade" style="animation-delay:40.0s;">✓ Stok</span><span class="fade" style="animation-delay:40.4s;">✓ Laporan</span><span class="fade" style="animation-delay:40.8s;">✓ Tampilan HP</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- E4 Online -->
+    <div class="scene" style="animation: scene 4.1s linear 41.5s both;">
+      <div class="head"><div class="h up" style="animation-delay:41.6s; font-size:76px;">Aplikasi <em>online!</em></div></div>
+      <div class="pcard up" style="animation-delay:41.7s; background:linear-gradient(170deg,#EFF6FF,#fff);">
+        <div style="margin:34px; height:58px; border-radius:16px; background:#fff; border:2px solid #E2E8F0; display:flex; align-items:center; gap:12px; padding:0 20px; font-size:22px; font-weight:700; color:#334155;">🔒 <span class="type" data-start="42.0" data-dur=".9" data-text="app.bisnismu.id" data-ph=""></span></div>
+        <div class="laptop pop" style="left:60px; top:140px; width:560px; animation-delay:42.9s;"><div class="lid" style="padding:10px 10px 0;"><div class="lscr" style="height:330px;" data-app="dash-l"></div></div><div class="base" style="margin:0 -30px;"></div></div>
+        <div class="mini pop" style="left:620px; top:170px; width:210px; height:420px; animation-delay:43.2s;"><div class="mscr" data-app="dash-p"></div></div>
+        <div class="pop" style="position:absolute; left:0; right:0; bottom:60px; text-align:center; animation-delay:43.6s;"><span style="display:inline-flex; align-items:center; gap:12px; padding:18px 34px; border-radius:999px; background:#DCFCE7; color:#15803D; font-size:32px; font-weight:900;">● ONLINE · siap dipakai tim</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= F · CTA (45.5–52) ================= -->
+  <section class="scene" style="animation: sceneLast 6.6s linear 45.5s both; text-align:center;">
+    <div style="position:absolute; left:0; right:0; top:360px;">
+      <div class="pop" style="animation-delay:45.7s;"><img src="dcc/logo-dcc-putih.png" style="width:760px; filter: drop-shadow(0 0 40px rgba(30,123,240,.55));" alt="DCC"></div>
+      <div class="h up" style="animation-delay:46.1s; font-size:96px; margin-top:70px;">Mau punya<br><em>aplikasi sendiri?</em></div>
+      <div class="up" style="animation-delay:47.0s; font-size:34px; font-weight:600; color:#94A3B8; margin-top:24px;">Web app responsif, dibuat sesuai bisnismu</div>
+      <div class="pop" style="animation-delay:47.6s; margin-top:56px;"><div class="cta-btn" style="background:linear-gradient(180deg,#3B95FF,#1E6FE0); animation: glowPulse 1.4s ease-in-out 48s infinite;">Klik link di bawah</div></div>
+      <div class="fade" style="animation-delay:48s; margin-top:36px;"><div style="animation: bounce 1s ease-in-out 48s infinite;"><div class="chev" style="color:#5AA5FF;">⌄</div><div class="chev" style="color:#5AA5FF;">⌄</div></div></div>
+    </div>
+  </section>
+
+  <div id="caps"></div>
+  <div class="endfade"></div>
+</div>
+
+<script>
+(function() {
+  // ---------- aplikasi contoh (Kopi Senja) ----------
+  var SIDE = [['📊','Dashboard'],['🧾','Kasir'],['🏪','Outlet'],['📦','Stok'],['📅','Reservasi'],['📈','Laporan']];
+  function side(on, brand) { return '<div class="dside"><div class="bn">' + (brand || '☕ Kopi Senja') + '</div>' + SIDE.map(function(s) { return '<div class="it' + (s[1] === on ? ' on' : '') + '">' + s[0] + ' ' + s[1] + '</div>'; }).join('') + '</div>'; }
+  function lap(on, title, sub, body, brand, sideItems) { return '<div class="dapp">' + side(on, brand) + '<div class="dmain"><div><div class="t">' + title + '</div><div class="s">' + sub + '</div></div>' + body + '</div></div>'; }
+  var DASHB = '<div class="g3"><div class="k"><div class="l">Omzet hari ini</div><div class="v b">Rp8,4 jt</div></div><div class="k"><div class="l">Transaksi</div><div class="v">312</div></div><div class="k"><div class="l">Outlet aktif</div><div class="v">3</div></div></div>' +
+    '<div class="k"><div class="l" style="margin-bottom:8px;">Penjualan 7 hari</div><div class="mbar"><i style="height:45%"></i><i style="height:60%"></i><i style="height:52%"></i><i style="height:74%"></i><i style="height:66%"></i><i style="height:88%"></i><i style="height:100%"></i></div></div>' +
+    '<div class="k" style="padding:4px 14px;"><div class="rw"><span>Outlet Dago</span><span class="tg g">Rp3,9 jt</span></div><div class="rw"><span>Outlet Riau</span><span class="tg b">Rp2,7 jt</span></div></div>';
+  var V = {
+    'dash-l': lap('Dashboard', 'Dashboard', 'Semua outlet · hari ini', DASHB),
+    'dash-big': lap('Dashboard', 'Dashboard', 'Semua outlet · hari ini', DASHB),
+    'dash-t': '<div class="ph-top" style="padding-top:30px; height:80px;">☕ Kopi Senja · Dashboard</div><div class="ph-body"><div class="k"><div class="l">Omzet hari ini</div><div class="v b">Rp8,4 jt</div></div><div class="g2"><div class="k"><div class="l">Transaksi</div><div class="v">312</div></div><div class="k"><div class="l">Outlet</div><div class="v">3</div></div></div><div class="k"><div class="mbar" style="height:100px;"><i style="height:45%"></i><i style="height:60%"></i><i style="height:74%"></i><i style="height:66%"></i><i style="height:100%"></i></div></div></div>',
+    'dash-p': '<div class="ph-top">☕ Kopi Senja</div><div class="ph-body"><div class="k"><div class="l">Omzet hari ini</div><div class="v b">Rp8,4 jt</div></div><div class="k"><div class="l">Transaksi</div><div class="v">312</div></div><div class="k"><div class="mbar" style="height:80px; gap:6px;"><i style="height:45%"></i><i style="height:60%"></i><i style="height:74%"></i><i style="height:100%"></i></div></div><div class="pbtn">＋ Transaksi</div></div>',
+    'bs-l': lap('Dashboard', 'Dashboard', 'Ringkasan performa hari ini', '<div class="g3"><div class="k"><div class="l">Omzet</div><div class="v b">Rp2,45 jt</div></div><div class="k"><div class="l">Transaksi</div><div class="v">38</div></div><div class="k"><div class="l">Booking</div><div class="v">12</div></div></div><div class="k"><div class="mbar"><i style="height:40%"></i><i style="height:55%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:62%"></i><i style="height:85%"></i><i style="height:100%"></i></div></div><div class="k" style="padding:4px 14px;"><div class="rw"><span>Antrean · Dimas</span><span class="tg a">Dilayani Rizky</span></div><div class="rw"><span>Antrean · Fajar</span><span class="tg b">Menunggu</span></div></div>', '💈 BarberSync'),
+    'bs-p': '<div class="ph-top" style="background:#1D4FCB;">💈 Booking</div><div class="ph-body"><div class="k"><div class="l">Sab, 12 Des · Rizky</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">' + ['10:00','13:00','13:30','15:00'].map(function(s, i) { return '<div style="padding:8px 0; text-align:center; border-radius:10px; font-weight:800; font-size:14px; ' + (i === 2 ? 'background:#1D4FCB;color:#fff;' : 'background:#EAF0FE;color:#1D4FCB;') + '">' + s + '</div>'; }).join('') + '</div></div><div class="k"><div class="l">Kode booking</div><div class="v" style="color:#1D4FCB; letter-spacing:2px;">BK-7Q2M</div></div><div class="pbtn" style="background:#1D4FCB;">Kirim Booking</div></div>'
+  };
+  document.querySelectorAll('[data-app]').forEach(function(e) { e.innerHTML = V[e.dataset.app]; });
+
+  // panel jenis aplikasi (scene C)
+  var C = [
+    ['🧾 Aplikasi Kasir', lap('Kasir', 'Kasir', 'Outlet Dago · Shift pagi', '<div style="display:flex; gap:12px; flex:1;"><div class="menu-g" style="flex:1.4; align-content:start;"><div class="on"><span>☕</span>Kopi Susu</div><div><span>🧋</span>Es Teh</div><div class="on"><span>🥐</span>Croissant</div><div><span>🍫</span>Choco</div><div><span>🥤</span>Lemon Tea</div><div><span>🍰</span>Cheesecake</div></div><div class="k" style="flex:1; display:flex; flex-direction:column; gap:6px;"><div class="rw"><span>Kopi Susu ×2</span><span>36rb</span></div><div class="rw"><span>Croissant</span><span>22rb</span></div><div class="rw" style="font-size:18px;"><span>Total</span><span style="color:#1E7BF0;">Rp58.000</span></div><div class="pbtn" style="margin-top:auto;">Bayar QRIS</div></div></div>')],
+    ['🏪 Manajemen Outlet', lap('Outlet', 'Outlet', '3 outlet · status hari ini', '<div class="k" style="padding:4px 14px;"><div class="rw"><span>🏪 Outlet Dago</span><span class="tg g">Buka · 4 staf</span></div><div class="rw"><span>🏪 Outlet Riau</span><span class="tg g">Buka · 3 staf</span></div><div class="rw"><span>🏪 Outlet Setiabudi</span><span class="tg a">Shift sore</span></div></div><div class="g3"><div class="k"><div class="l">Setoran</div><div class="v b">Rp7,9 jt</div></div><div class="k"><div class="l">Selisih kas</div><div class="v">Rp0</div></div><div class="k"><div class="l">Staf hadir</div><div class="v">11</div></div></div>')],
+    ['📦 Stok & Gudang', lap('Stok', 'Stok Bahan', 'Gudang pusat', '<div class="k" style="padding:4px 14px;"><div class="rw"><span>Biji kopi arabika</span><span class="tg g">18 kg</span></div><div class="rw"><span>Susu UHT</span><span class="tg a">24 L · menipis</span></div><div class="rw"><span>Gula aren</span><span class="tg r">3 kg · habis segera</span></div><div class="rw"><span>Cup 12oz</span><span class="tg g">1.200 pcs</span></div></div><div class="pbtn" style="width:260px;">＋ Buat pesanan bahan</div>')],
+    ['📅 Booking & Reservasi', lap('Reservasi', 'Reservasi', 'Sabtu, 12 Des', '<div class="k"><div class="g3">' + ['10:00 · Meja 2','11:00 · Meja 5','13:00 · Ruang rapat','15:00 · Meja 1','16:00 · Meja 4','19:00 · Rooftop'].map(function(s, i) { return '<div style="padding:12px; border-radius:12px; font-size:14px; font-weight:800; ' + (i === 2 || i === 5 ? 'background:#1E7BF0; color:#fff;' : 'background:#EFF6FF; color:#1E40AF;') + '">' + s + '</div>'; }).join('') + '</div></div><div class="k" style="display:flex; gap:10px; align-items:center;"><span style="font-size:24px;">🔔</span><b style="font-size:16px;">Reservasi baru: Rina, 4 orang · 19:00</b></div>')],
+    ['📈 Dashboard Laporan', lap('Laporan', 'Laporan', 'Desember · semua outlet', '<div class="g2"><div class="k"><div class="l">Omzet</div><div class="v b">Rp248 jt</div></div><div class="k"><div class="l">Laba bersih</div><div class="v">Rp71 jt</div></div></div><div class="k"><div class="mbar" style="height:150px;"><i style="height:35%"></i><i style="height:48%"></i><i style="height:44%"></i><i style="height:61%"></i><i style="height:58%"></i><i style="height:79%"></i><i style="height:72%"></i><i style="height:100%"></i></div></div>')]
+  ];
+  var CT = [10.9, 12.4, 13.9, 15.4, 16.9, 18.5];
+  var ph = '', ch = '';
+  C.forEach(function(c, i) {
+    var a = CT[i], b = CT[i + 1];
+    ph += '<div class="panel" style="background:#F5F7FB; animation: ' + (i === 0 ? 'fadeIn .01s linear ' + a + 's both' : 'fadeIn .3s ease ' + a + 's both') + (i < C.length - 1 ? ', fadeOut .3s ease ' + b + 's forwards' : '') + ';">' + c[1] + '</div>';
+    ch += '<div class="ch up" data-a="' + a + '" data-b="' + b + '" style="animation-delay:' + (11.0 + i * .12) + 's;">' + c[0] + '</div>';
+  });
+  ch += '<div class="ch up" style="animation-delay:11.6s; border-style:dashed;">＋ Dan lainnya</div>';
+  document.getElementById('cpanels').innerHTML = ph;
+  document.getElementById('cchips').innerHTML = ch;
+  var chips = [].slice.call(document.querySelectorAll('#cchips .ch[data-a]'));
+
+  // ---------- kode yang "diketik" (E3) ----------
+  var CODE = [
+    '<span class="k1">function</span> <span class="k2">bayar</span>(order) {',
+    '  <span class="k1">const</span> total = hitungTotal(order);',
+    '  <span class="k1">await</span> simpanTransaksi(order, total);',
+    '  kurangiStok(order.<span class="k4">items</span>);',
+    '  <span class="k1">return</span> cetakStruk(order);',
+    '}',
+    '<span class="k3">// ✓ 128 tes lulus</span>'
+  ];
+  var codeBox = document.getElementById('codeBox');
+
+  // ---------- captions ----------
+  var CAPS = [
+    [0.3, 2.6, 'Bisnis kamu masih pakai *buku, Excel*, dan chat?'],
+    [2.6, 5.0, 'Saatnya punya *aplikasi sendiri*, sesuai cara kerja bisnismu.'],
+    [5.2, 8.2, 'Aplikasi jadi sering *nggak cocok*, harus *install* di tiap perangkat,'],
+    [8.2, 10.4, 'dan *datanya tercecer*.'],
+    [10.7, 14.6, 'Kami buatkan *aplikasi kasir*, *manajemen outlet*, *stok gudang*,'],
+    [14.6, 18.4, 'sampai *booking* dan *dashboard laporan*, sesuai kebutuhanmu.'],
+    [18.7, 22.0, 'Semuanya berbasis *web app responsif*,'],
+    [22.0, 25.3, 'jalan di *laptop, tablet, dan HP*, tanpa install.'],
+    [25.7, 29.3, 'Seperti *BarberSync Pro*, aplikasi kasir barbershop buatan kami.'],
+    [29.7, 33.4, 'Prosesnya mudah. Mulai dari *konsultasi* kebutuhan,'],
+    [33.7, 37.4, 'lalu kami *rancang tampilannya* bersama kamu,'],
+    [37.7, 41.4, 'kemudian *kami kembangkan* dan uji,'],
+    [41.7, 45.3, 'sampai aplikasimu *online* dan siap dipakai.'],
+    [45.7, 48.0, '*Mau punya aplikasi sendiri?*'],
+    [48.0, 51.4, '*Klik link di bawah* dan konsultasikan sekarang!']
+  ];
+  var capHtml = '';
+  CAPS.forEach(function(c) {
+    var s = c[0], e = c[1], parts = c[2].split(' ');
+    var inHl = false;
+    var words = parts.map(function(w) {
+      var starts = w.charAt(0) === '*', ends = /\*[,.!?]*$/.test(w);
+      var hl = inHl || starts; if (starts) inHl = true; if (ends) inHl = false;
+      return { t: w.replace(/\*/g, ''), hl: hl };
+    });
+    var step = (e - s) * 0.72 / words.length;
+    var inner = words.map(function(w, i) {
+      var txt = w.hl ? '<em style="color:#1A6FE8;">' + w.t + '</em>' : w.t;
+      return '<span style="animation: wordOn .2s ease ' + (s + 0.1 + i * step).toFixed(2) + 's both;">' + txt + '</span>';
+    }).join(' ');
+    capHtml += '<div class="cap" style="animation: capShow ' + (e - s).toFixed(2) + 's linear ' + s + 's both;">' + inner + '</div>';
+  });
+  document.getElementById('caps').innerHTML = capHtml;
+
+  function $(s) { return document.querySelector(s); }
+  var steps = [].slice.call(document.querySelectorAll('#stepper .st'));
+  var SB = [29.5, 33.5, 37.5, 41.5, 45.5];
+  var types = [].slice.call(document.querySelectorAll('.type'));
+
+  window.renderAt = function(t) {
+    document.getAnimations().forEach(function(a) { a.pause(); a.currentTime = t * 1000; });
+    chips.forEach(function(c) { c.classList.toggle('on', t >= +c.dataset.a && t < +c.dataset.b); });
+    types.forEach(function(el) {
+      var s = +el.dataset.start, d = +el.dataset.dur, txt = el.dataset.text;
+      var n = Math.max(0, Math.min(txt.length, Math.floor((t - s) / d * txt.length)));
+      el.textContent = t < s ? '' : txt.slice(0, n);
+    });
+    steps.forEach(function(s, i) {
+      s.classList.toggle('act', t >= SB[i] && t < SB[i + 1]);
+      s.classList.toggle('done', t >= SB[i + 1]);
+      s.querySelector('.c').textContent = t >= SB[i + 1] ? '✓' : (i + 1);
+      var c = s.querySelector('.c');
+      c.style.background = (t >= SB[i]) ? '#1E7BF0' : ''; c.style.borderColor = (t >= SB[i]) ? '#1E7BF0' : '';
+    });
+    var prog = 0;
+    for (var i = 0; i < 4; i++) { if (t >= SB[i]) prog = i + Math.min(1, (t - SB[i]) / (SB[i + 1] - SB[i])) * (i < 3 ? 1 : 0); }
+    $('#stepLine').style.width = (Math.min(prog, 3) / 3 * 100) + '%';
+
+    // kode diketik baris demi baris (37.9–39.6), lalu progres uji (39.0–41.0)
+    var nl = Math.max(0, Math.min(CODE.length, Math.floor((t - 37.9) / 0.25)));
+    codeBox.innerHTML = CODE.slice(0, nl).join('<br>') + (t >= 37.9 && nl < CODE.length ? '<span style="color:#5AA5FF;">▍</span>' : '');
+    var pg = Math.max(0, Math.min(1, (t - 39.0) / 2.0));
+    $('#progBar').style.width = (pg * 100) + '%'; $('#progVal').textContent = Math.round(pg * 100) + '%';
+  };
+
+  var NARASI_MAP = null;   // diisi setelah narasi direkam
+  window.renderNarasi = function(t) {
+    if (!NARASI_MAP) return window.renderAt(t);
+    for (var i = 1; i < NARASI_MAP.length; i++) {
+      var a = NARASI_MAP[i - 1], b = NARASI_MAP[i];
+      if (t <= b[0]) return window.renderAt(a[1] + (t - a[0]) * (b[1] - a[1]) / (b[0] - a[0]));
+    }
+    window.renderAt(t);
+  };
+  window.renderAt(0);
+})();
+</script>
+</body>
+</html>
