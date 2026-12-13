@@ -27,4 +27,4 @@ Bisnis kamu masih pakai buku, Excel, dan chat? <break time="300ms"/> Saatnya pun
 | 33,5–37,5 | Langkah 2 – Desain (wireframe → tampilan jadi) | lalu kami rancang tampilannya bersama kamu, |
 | 37,5–41,5 | Langkah 3 – Pengembangan & uji | kemudian kami kembangkan dan uji, |
 | 41,5–45,5 | Langkah 4 – Online | sampai aplikasimu online dan siap dipakai. |
-| 45,5–52 | Logo DCC, "Mau punya aplikasi sendiri?", Klik link di bawah | Mau punya aplikasi sendiri? Klik link di bawah dan konsultasikan sekarang! |
+| 45,5–52 | Logo DCC, "Mau punya aplikasi sendiri?", Klik link di bawah, link dcc-aplikasi.pages.dev | Mau punya aplikasi sendiri? Klik link di bawah dan konsultasikan sekarang! |
