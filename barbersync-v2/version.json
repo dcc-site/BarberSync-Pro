@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v39",
-  "note": "Jadwal Booking Mingguan: hari dan jam booking online kini bisa diatur terpisah dari jadwal kerja."
+  "version": "barbersync-shell-v40",
+  "note": "Halaman Jadwal ditata ulang: tab Jadwal Kerja, Booking, dan Libur."
 }

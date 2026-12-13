@@ -358,7 +358,7 @@
       { id: 'shifts', section: 'Operasional', label: 'Shift Kerja', icon: 'clock', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Buka & tutup shift barber, kehadiran, dan jam kerja' },
       { id: 'booking', section: 'Operasional', label: 'Booking', icon: 'calendar-check', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Data reservasi pelanggan dari website yang tersinkron ke aplikasi' },
       { id: 'queue', section: 'Operasional', label: 'Antrean', icon: 'users', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Kelola alur antrean kursi barbershop secara real-time' },
-      { id: 'schedule', section: 'Operasional', label: 'Jadwal Kerja', icon: 'calendar-clock', roles: ['owner', 'manager', 'barber'], subtitle: 'Jam kerja, jadwal booking, cabang, dan hari libur barber' },
+      { id: 'schedule', section: 'Operasional', label: 'Jadwal', icon: 'calendar-clock', roles: ['owner', 'manager', 'barber'], subtitle: 'Jam kerja, jadwal booking, cabang, dan hari libur barber' },
       { id: 'branches', section: 'Master Data', label: 'Multi Cabang', icon: 'git-branch', roles: ['owner'], subtitle: 'Kelola daftar cabang barbershop dan lokasi operasional' },
       { id: 'customers', section: 'Master Data', label: 'Pelanggan', icon: 'contact', roles: ['owner', 'manager', 'admin'], subtitle: 'Database pelanggan, barber favorit, & catatan potongan' },
       { id: 'barbers', section: 'Master Data', label: 'Data Barber', icon: 'scissors', roles: ['owner', 'manager'], subtitle: 'Profil staff, gaji pokok, proteksi gaji, komisi, dan target bonus' },
@@ -1437,7 +1437,7 @@
         : 'Belum ada slot booking untuk tanggal mendatang. Pelanggan tidak bisa booking online sampai slot dibuka.') + '</div>';
       // Owner: buka booking online otomatis mengikuti jadwal kerja mingguan (pengaturan toko)
       var autoHtml = (u.role === 'owner' && hasModule('booking_slots')) ?
-        '<label class="auto-open-row" style="display:flex;gap:10px;align-items:flex-start;padding:12px;margin:8px 0 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer;">' +
+        '<label class="auto-open-row" style="display:flex;gap:10px;align-items:flex-start;padding:12px;margin:8px 0 0;border:1px solid var(--border);border-radius:10px;cursor:pointer;">' +
           '<input type="checkbox" id="bookingAutoOpen" style="margin-top:3px;"' + (autoOpen ? ' checked' : '') + ' onchange="toggleBookingAutoOpen(this)">' +
           '<span><strong>Buka booking online otomatis sesuai jadwal kerja</strong>' +
           '<span style="display:block;font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Berlaku untuk barber yang belum punya Jadwal Booking Mingguan. Pelanggan bisa booking setiap hari kerja barber, pada jam dan kuota/hari di Jadwal Kerja Mingguan, sampai 30 hari ke depan. Hari libur mingguan dan tanggal di Libur / Tidak Tersedia tetap tertutup. Slot tanggal khusus di bawah tetap bisa dipakai untuk mengubah jam atau kuota hari tertentu.</span></span>' +
@@ -1492,76 +1492,101 @@
           '</div>' : '') +
         '</div>' : '';
 
-      if (!canEdit) {
-        // tampilan hanya-lihat (barber & manajer): ringkasan jadwal, bukan formulir
-        var todayWd = new Date(String(d.serverDate).slice(0, 10) + 'T00:00:00Z').getUTCDay();
-        var workDays = 0;
-        var viewRows = SCH_DAY_ORDER.map(function(wd) {
-          var s = sched.find(function(x) { return Number(x.weekday) === wd; });
-          var working = s ? s.is_working : true;
-          if (working) workDays++;
-          var st = s ? s.start_time : shopOpen, en = s ? s.end_time : shopClose;
-          var br = (s && s.branch_id) || (barber && barber.branch_id) || '';
-          var meta = [];
-          if (working && branchList.length) meta.push('<span><i data-lucide="map-pin"></i>' + escapeHtml(br ? getBranchName(br) : 'Semua cabang') + '</span>');
-          if (working && s && s.max_bookings != null && s.max_bookings !== '') meta.push('<span><i data-lucide="users"></i>Maks. ' + escapeHtml(s.max_bookings) + ' booking</span>');
-          return '<div class="schv-row' + (working ? '' : ' off') + (wd === todayWd ? ' today' : '') + '">' +
-            '<div class="schv-day">' + SCH_DAY_NAMES[wd] + (wd === todayWd ? '<span class="schv-today">Hari ini</span>' : '') + '</div>' +
-            '<div class="schv-main">' +
-              (working ? '<div class="schv-time">' + escapeHtml(st) + ' &ndash; ' + escapeHtml(en) + '</div>' : '<span class="badge badge-gray">Libur</span>') +
-              (meta.length ? '<div class="schv-meta">' + meta.join('') + '</div>' : '') +
-            '</div>' +
-          '</div>';
-        }).join('');
-        var emptyLine = function(t) { return '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">' + t + '</div>'; };
-        container.innerHTML =
-          '<div class="card" style="margin-bottom:16px;">' +
-            '<div class="schv-head">' +
-              '<div><h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' &ndash; ' + escapeHtml(barber.name) : '') + '</h3>' +
-              '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">' + workDays + ' hari kerja per minggu</div></div>' +
-              '<span class="schv-lock"><i data-lucide="lock"></i> Diatur oleh Owner</span>' +
-            '</div>' +
-            (canPick ? '<div style="margin:12px 0 4px;">' + pickerHtml + '</div>' : '') +
-            '<div class="schv-list">' + viewRows + '</div>' +
-            '<p style="font-size:0.78rem;color:var(--text-muted);margin:12px 0 0;">Perlu ganti jadwal, cabang, atau izin libur? Hubungi Owner.</p>' +
-          '</div>' +
-          '<div style="margin-top:16px;">' + bookingSchedHtml + '</div>' +
-          '<div class="schv-grid">' +
-            '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Libur Mendatang</h3>' + (offRows || emptyLine('Tidak ada jadwal libur mendatang.')) + '</div>' +
-            (hasModule('booking_slots') && !canEditSlots ? '<div class="card"><h3 style="font-size:1rem;font-weight:800;">Slot Booking</h3>' + (slotRows || slotEmpty) + '</div>' : '') +
-          '</div>' +
-          (canEditSlots ? '<div class="card" style="margin-top:16px;"><h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking Saya</h3>' + slotFormHtml +
-            '<div style="margin-top:16px;">' + (slotRows || slotEmpty) + '</div></div>' : '');
-        return;
-      }
-
-      container.innerHTML =
-        '<div class="card" style="margin-bottom:16px;">' +
-          '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja ini untuk shift dan POS. ' + (bkCustom ? 'Booking barber ini diatur di Jadwal Booking Mingguan di bawah.' : (autoOpen ? 'Selama Jadwal Booking belum diatur, booking online mengikuti hari, jam, dan kuota/hari di sini.' : 'Booking online diatur di Jadwal Booking Mingguan atau Slot Booking di bawah.')) + ' Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
-            (branchList.length ? ' Cabang tiap hari menentukan cabang tugas: lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch && needBranch ? '. Setiap hari kerja wajib diisi cabangnya.' : '.') : '') + '</p>' +
-          pickerHtml + dayRows +
-          (canEdit ? '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' : '') +
-        '</div>' + bookingSchedHtml +
-        (hasModule('booking_slots') ?         '<div class="card" style="margin-bottom:16px;">' +
-          '<h3 style="font-size:1.05rem;font-weight:800;">Buka Slot Booking (Tanggal Tertentu)</h3>' +
-          autoHtml + slotFormHtml +
-          '<div style="margin-top:' + (canEditSlots ? '16' : '8') + 'px;">' + (slotRows || slotEmpty) + '</div>' +
-        '</div>' : '') +
-        '<div class="card">' +
-          '<h3 style="font-size:1.05rem;font-weight:800;">Libur / Tidak Tersedia</h3>' +
-          (canEdit ?
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Tutup tanggal atau jam tertentu (izin, sakit, keperluan lain).</p>' +
-          '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="toDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
-          '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="toAllDay" checked onchange="toggleTimeOffAllDay()"> Libur seharian</label>' +
-          '<div id="toTimes" style="display:none;gap:8px;align-items:center;margin-bottom:10px;">' +
-            '<input type="time" id="toStart" class="form-control" style="width:130px;" value="12:00"><span>-</span>' +
-            '<input type="time" id="toEnd" class="form-control" style="width:130px;" value="14:00">' +
-          '</div>' +
-          '<div class="form-group"><label class="form-label">Alasan (opsional)</label><input type="text" id="toReason" class="form-control" maxlength="120" placeholder="Contoh: izin keluarga"></div>' +
-          '<button type="button" class="btn btn-primary" onclick="addTimeOff()">Tambah Libur</button>' : '') +
-          '<div style="margin-top:' + (canEdit ? '16' : '8') + 'px;">' + (offRows || '<div style="color:var(--text-muted);font-size:0.85rem;">Belum ada jadwal libur mendatang.</div>') + '</div>' +
+      // Tata letak bertab: Jadwal Kerja | Booking | Libur (pilihan barber berlaku untuk semua tab)
+      var emptyLine = function(t) { return '<div style="color:var(--text-muted);font-size:0.85rem;padding:6px 0;">' + t + '</div>'; };
+      var hasSlots = hasModule('booking_slots');
+      var tab = APP_STATE.scheduleTab || 'work';
+      if (tab === 'booking' && !hasSlots) tab = 'work';
+      var bookingOn = bkCustom || autoOpen || slotDays.length > 0;
+      var tabBtn = function(id, label, extra) {
+        return '<button type="button" class="' + (tab === id ? 'on' : '') + '" aria-pressed="' + (tab === id) + '" onclick="setScheduleTab(\'' + id + '\')">' + label + (extra || '') + '</button>';
+      };
+      var head =
+        (canPick ? '<div class="sch-top">' + pickerHtml + '</div>' : '') +
+        '<div class="pr-tabs sch-tabs" role="group" aria-label="Bagian jadwal">' +
+          tabBtn('work', 'Jadwal Kerja') +
+          (hasSlots ? tabBtn('booking', 'Booking', '<span class="sch-dot' + (bookingOn ? ' on' : '') + '" title="' + (bookingOn ? 'Booking online terbuka' : 'Booking online belum dibuka') + '"></span>') : '') +
+          tabBtn('off', 'Libur', offList.length ? '<span class="sch-count">' + offList.length + '</span>' : '') +
         '</div>';
+
+      var body = '';
+      if (tab === 'work') {
+        if (canEdit) {
+          body =
+            '<div class="card">' +
+              '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
+              '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja untuk shift dan POS. ' +
+                (hasSlots ? (bkCustom ? 'Booking online barber ini diatur di tab Booking.' : (autoOpen ? 'Selama Jadwal Booking belum diatur, booking online mengikuti hari, jam, dan kuota/hari di sini.' : 'Booking online diatur di tab Booking.')) : '') +
+                ' Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
+                (branchList.length ? ' Cabang tiap hari menentukan lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch && needBranch ? '; setiap hari kerja wajib diisi cabangnya.' : '.') : '') + '</p>' +
+              dayRows +
+              '<div style="margin-top:14px;"><button type="button" class="btn btn-primary" onclick="saveScheduleForm()">Simpan Jadwal Kerja</button></div>' +
+            '</div>';
+        } else {
+          // tampilan hanya-lihat (barber & manajer): ringkasan jadwal, bukan formulir
+          var todayWd = new Date(String(d.serverDate).slice(0, 10) + 'T00:00:00Z').getUTCDay();
+          var workDays = 0;
+          var viewRows = SCH_DAY_ORDER.map(function(wd) {
+            var s = sched.find(function(x) { return Number(x.weekday) === wd; });
+            var working = s ? s.is_working : true;
+            if (working) workDays++;
+            var st = s ? s.start_time : shopOpen, en = s ? s.end_time : shopClose;
+            var br = (s && s.branch_id) || (barber && barber.branch_id) || '';
+            var meta = [];
+            if (working && branchList.length) meta.push('<span><i data-lucide="map-pin"></i>' + escapeHtml(br ? getBranchName(br) : 'Semua cabang') + '</span>');
+            return '<div class="schv-row' + (working ? '' : ' off') + (wd === todayWd ? ' today' : '') + '">' +
+              '<div class="schv-day">' + SCH_DAY_NAMES[wd] + (wd === todayWd ? '<span class="schv-today">Hari ini</span>' : '') + '</div>' +
+              '<div class="schv-main">' +
+                (working ? '<div class="schv-time">' + escapeHtml(st) + ' &ndash; ' + escapeHtml(en) + '</div>' : '<span class="badge badge-gray">Libur</span>') +
+                (meta.length ? '<div class="schv-meta">' + meta.join('') + '</div>' : '') +
+              '</div>' +
+            '</div>';
+          }).join('');
+          body =
+            '<div class="card">' +
+              '<div class="schv-head">' +
+                '<div><h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' &ndash; ' + escapeHtml(barber.name) : '') + '</h3>' +
+                '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">' + workDays + ' hari kerja per minggu</div></div>' +
+                '<span class="schv-lock"><i data-lucide="lock"></i> Diatur oleh Owner</span>' +
+              '</div>' +
+              '<div class="schv-list">' + viewRows + '</div>' +
+              '<p style="font-size:0.78rem;color:var(--text-muted);margin:12px 0 0;">Perlu ganti jadwal kerja, cabang, atau izin libur? Hubungi Owner.</p>' +
+            '</div>';
+        }
+      } else if (tab === 'booking') {
+        body = bookingSchedHtml +
+          '<div class="card" style="margin-bottom:16px;">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Slot Tanggal Khusus</h3>' +
+            (canEditSlots ? slotFormHtml : '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 0;">Tanggal dengan jam atau kuota booking berbeda dari jadwal mingguan.</p>') +
+            '<div style="margin-top:' + (canEditSlots ? '16' : '8') + 'px;">' + (slotRows || slotEmpty) + '</div>' +
+          '</div>' +
+          (autoHtml ? '<div class="card"><h3 style="font-size:1.05rem;font-weight:800;">Barber Tanpa Jadwal Booking</h3>' + autoHtml + '</div>' : '');
+      } else {
+        body =
+          '<div class="card">' +
+            '<h3 style="font-size:1.05rem;font-weight:800;">Libur / Tidak Tersedia</h3>' +
+            (canEdit ?
+            '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Tutup tanggal atau jam tertentu (izin, sakit, keperluan lain). Berlaku untuk shift dan booking.</p>' +
+            '<div class="form-group"><label class="form-label">Tanggal</label><input type="date" id="toDate" class="form-control" min="' + d.serverDate + '" value="' + d.serverDate + '"></div>' +
+            '<label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="toAllDay" checked onchange="toggleTimeOffAllDay()"> Libur seharian</label>' +
+            '<div id="toTimes" style="display:none;gap:8px;align-items:center;margin-bottom:10px;">' +
+              '<input type="time" id="toStart" class="form-control" style="width:130px;" value="12:00"><span>-</span>' +
+              '<input type="time" id="toEnd" class="form-control" style="width:130px;" value="14:00">' +
+            '</div>' +
+            '<div class="form-group"><label class="form-label">Alasan (opsional)</label><input type="text" id="toReason" class="form-control" maxlength="120" placeholder="Contoh: izin keluarga"></div>' +
+            '<button type="button" class="btn btn-primary" onclick="addTimeOff()">Tambah Libur</button>' :
+            '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 0;">Izin libur diatur oleh Owner.</p>') +
+            '<div style="margin-top:' + (canEdit ? '16' : '8') + 'px;">' + (offRows || emptyLine('Belum ada jadwal libur mendatang.')) + '</div>' +
+          '</div>';
+      }
+      container.innerHTML = head + body;
+    }
+
+    function setScheduleTab(t) {
+      APP_STATE.scheduleTab = t;
+      renderSchedulePage();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+      window.scrollTo(0, 0);
     }
 
     function saveSlotDay() {

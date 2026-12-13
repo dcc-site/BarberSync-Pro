@@ -1320,6 +1320,12 @@
     .sch-time input { width: 118px; min-width: 0; padding-left: 10px; padding-right: 6px; }
     .sch-quota { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-muted); }
     .sch-quota input { width: 96px; }
+    .sch-top .form-group { margin-bottom: 12px; }
+    .sch-tabs { margin-bottom: 16px; }
+    .sch-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .sch-dot { width: 8px; height: 8px; border-radius: 50%; background: #CBD5E1; flex-shrink: 0; }
+    .sch-dot.on { background: #16A34A; }
+    .sch-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #FEF3C7; color: #B45309; font-size: 0.7rem; line-height: 18px; text-align: center; }
     .bk-sched-state { display: flex; gap: 8px; align-items: flex-start; font-size: 0.8rem; color: var(--text-muted); background: #F6F8FC; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; margin-bottom: 6px; }
     .bk-sched-state.on { color: #166534; background: #F0FDF4; border-color: #BBF7D0; }
     .bk-sched-state svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 1px; }
