@@ -920,6 +920,10 @@
       var oldS = (d.barberShifts || []).filter(function(x) { return inRange(x.shift_date); });
       var newA = r.appointments || [], newS = r.barberShifts || [];
       var changed = liveSig(oldA) !== liveSig(newA) || liveSig(oldS) !== liveSig(newS);
+      if (r.openShifts && liveSig(d.openShifts) !== liveSig(r.openShifts)) {
+        d.openShifts = r.openShifts;
+        changed = true;
+      }
 
       var custIdx = {};
       (d.customers || []).forEach(function(c, i) { custIdx[c.id] = i; });
@@ -2461,6 +2465,13 @@
     function openShiftOf(barberId) {
       return shiftsOf(barberId).filter(function(s) { return !s.closed_at; }).pop() || null;
     }
+    // Status shift terbuka barber mana pun (juga untuk Kasir/barber yang hanya menerima data shift
+    // miliknya sendiri): { barber_id, branch_id, opened_at } atau null.
+    function openShiftStatusOf(barberId) {
+      var own = openShiftOf(barberId);
+      if (own) return { barber_id: own.barber_id, branch_id: own.branch_id, opened_at: own.opened_at };
+      return (APP_STATE.data.openShifts || []).filter(function(s) { return String(s.barber_id) === String(barberId); }).pop() || null;
+    }
     function wibTime(iso) {
       if (!iso) return '-';
       try { return new Date(iso).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':'); }
@@ -3355,8 +3366,10 @@
           var opts = '<option value="">-- Pilih Barber Wajib --</option>' +
             APP_STATE.data.barbers.map(function(b) {
               var sel = String(c.barber_id) === String(b.id) ? 'selected' : '';
-              var noShift = !openShiftOf(b.id);
-              return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + (noShift ? ' (belum buka shift)' : '') + '</option>';
+              var st = openShiftStatusOf(b.id), here = getMyBranchId();
+              var note = !st ? ' (belum buka shift)'
+                : (here && st.branch_id && String(st.branch_id) !== String(here) ? ' (shift di ' + getBranchName(st.branch_id) + ')' : '');
+              return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name + note) + '</option>';
             }).join('');
           barberSelect =
             '<div style="margin-top:6px;">' +
