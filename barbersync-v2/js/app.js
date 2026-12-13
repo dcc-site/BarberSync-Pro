@@ -358,7 +358,7 @@
       { id: 'shifts', section: 'Operasional', label: 'Shift Kerja', icon: 'clock', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Buka & tutup shift barber, kehadiran, dan jam kerja' },
       { id: 'booking', section: 'Operasional', label: 'Booking', icon: 'calendar-check', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Data reservasi pelanggan dari website yang tersinkron ke aplikasi' },
       { id: 'queue', section: 'Operasional', label: 'Antrean', icon: 'users', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Kelola alur antrean kursi barbershop secara real-time' },
-      { id: 'schedule', section: 'Operasional', label: 'Jadwal Kerja', icon: 'calendar-clock', roles: ['owner', 'manager', 'barber'], subtitle: 'Jam kerja, cabang, dan hari libur barber (diatur oleh Owner)' },
+      { id: 'schedule', section: 'Operasional', label: 'Jadwal Kerja', icon: 'calendar-clock', roles: ['owner', 'manager', 'barber'], subtitle: 'Jam kerja, jadwal booking, cabang, dan hari libur barber' },
       { id: 'branches', section: 'Master Data', label: 'Multi Cabang', icon: 'git-branch', roles: ['owner'], subtitle: 'Kelola daftar cabang barbershop dan lokasi operasional' },
       { id: 'customers', section: 'Master Data', label: 'Pelanggan', icon: 'contact', roles: ['owner', 'manager', 'admin'], subtitle: 'Database pelanggan, barber favorit, & catatan potongan' },
       { id: 'barbers', section: 'Master Data', label: 'Data Barber', icon: 'scissors', roles: ['owner', 'manager'], subtitle: 'Profil staff, gaji pokok, proteksi gaji, komisi, dan target bonus' },
