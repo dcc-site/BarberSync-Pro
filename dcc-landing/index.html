@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCC – Jasa Custom Aplikasi Kasir &amp; Manajemen Bisnis Berbasis Web</title>
+<meta name="description" content="Developer Control Center (DCC) membuat aplikasi kasir, manajemen outlet, stok, booking, dan dashboard laporan sesuai cara kerja bisnismu. Web app responsif, jalan di laptop, tablet, dan HP tanpa install.">
+<meta property="og:title" content="DCC – Jasa Custom Aplikasi Bisnis">
+<meta property="og:description" content="Aplikasi kasir, manajemen outlet, stok, booking & laporan yang dibuat sesuai kebutuhan bisnismu. Web app responsif tanpa install.">
+<meta property="og:image" content="assets/logo-dcc.png">
+<meta name="theme-color" content="#0A1F4F">
+<link rel="icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --navy: #0A1F4F; --navy-2: #071636; --ink: #030B22; --blue: #1E7BF0; --blue-2: #5AA5FF; --blue-soft: #EAF2FE;
+    --text: #0F172A; --muted: #5B6478; --line: #E2E8F0; --bg: #F6F8FC; --green: #16A34A;
+    --radius: 22px; --shadow: 0 20px 50px rgba(10,31,79,.12);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text); background: #fff; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  img { max-width: 100%; display: block; }
+  a { color: inherit; text-decoration: none; }
+  .wrap { width: min(1160px, 100% - 40px); margin: 0 auto; }
+  em { font-style: normal; color: var(--blue); }
+
+  /* ---------- buttons ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 54px; padding: 0 26px; border-radius: 999px; font-weight: 800; font-size: 16px; transition: transform .15s, box-shadow .15s, background .15s; cursor: pointer; border: 0; font-family: inherit; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn-primary { background: linear-gradient(180deg, #3B95FF, var(--blue)); color: #fff; box-shadow: 0 12px 28px rgba(30,123,240,.4); }
+  .btn-ghost { background: rgba(255,255,255,.08); color: #fff; border: 1.5px solid rgba(255,255,255,.25); }
+  .btn-light { background: #fff; color: var(--navy); }
+  .btn-wa { background: #16A34A; color: #fff; box-shadow: 0 12px 28px rgba(22,163,74,.35); }
+
+  /* ---------- nav ---------- */
+  .nav { position: fixed; inset: 0 0 auto 0; z-index: 50; transition: background .2s, box-shadow .2s; }
+  .nav.solid { background: rgba(3,11,34,.92); backdrop-filter: blur(10px); box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+  .nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 76px; }
+  .nav .logo img { height: 40px; }
+  .nav .links { display: flex; gap: 30px; color: #CBD5E1; font-weight: 600; font-size: 15px; }
+  .nav .links a:hover { color: #fff; }
+  .nav .btn { height: 44px; font-size: 15px; padding: 0 20px; }
+  .menu-btn { display: none; background: none; border: 0; color: #fff; font-size: 28px; cursor: pointer; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; color: #fff; padding: 150px 0 110px;
+    background: radial-gradient(900px 600px at 85% 110%, rgba(30,123,240,.55), transparent 70%),
+                radial-gradient(700px 500px at 0% 0%, rgba(30,64,175,.4), transparent 70%), var(--ink); }
+  .hero::before { content: ''; position: absolute; inset: 0; opacity: .07; background-image: linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px); background-size: 60px 60px; mask-image: radial-gradient(circle at 50% 40%, #000, transparent 75%); }
+  .hero .wrap { position: relative; display: grid; grid-template-columns: 1.05fr 1fr; gap: 50px; align-items: center; }
+  .kicker { display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px; background: rgba(30,123,240,.16); border: 1.5px solid rgba(90,165,255,.4); color: #BFDBFE; font-weight: 700; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
+  .hero h1 { font-size: clamp(38px, 5.2vw, 62px); line-height: 1.05; letter-spacing: -2px; font-weight: 900; margin: 22px 0 20px; }
+  .hero h1 em { color: var(--blue-2); }
+  .hero p.lead { font-size: 19px; color: #CBD5E1; max-width: 560px; }
+  .hero .ctas { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
+  .hero .ticks { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 30px; color: #CBD5E1; font-size: 15px; font-weight: 600; }
+  .hero .ticks span::before { content: '✓'; color: #4ADE80; font-weight: 900; margin-right: 8px; }
+
+  /* device mockups */
+  .devices { position: relative; height: 470px; }
+  .laptop { position: absolute; left: 0; top: 20px; width: 92%; }
+  .laptop .lid { border-radius: 20px 20px 0 0; background: #0B1022; padding: 12px 12px 0; box-shadow: 0 0 0 2px #334155; }
+  .laptop .scr { height: 330px; border-radius: 10px 10px 0 0; overflow: hidden; background: #F5F7FB; color: var(--text); display: flex; }
+  .laptop .base { height: 20px; margin: 0 -40px; border-radius: 0 0 24px 24px; background: linear-gradient(180deg, #CBD5E1, #64748B); box-shadow: 0 30px 60px rgba(0,0,0,.5); }
+  .phone { position: absolute; right: 0; top: 130px; width: 190px; height: 380px; border-radius: 34px; padding: 9px; background: #0B1022; box-shadow: 0 0 0 2px #475569, 0 30px 70px rgba(0,0,0,.55); }
+  .phone .scr { height: 100%; border-radius: 26px; overflow: hidden; background: #F5F7FB; color: var(--text); }
+  .float-badge { position: absolute; left: -10px; bottom: 10px; background: #fff; color: var(--text); border-radius: 18px; padding: 14px 18px; display: flex; gap: 12px; align-items: center; box-shadow: var(--shadow); font-weight: 800; font-size: 14px; }
+  .float-badge i { width: 38px; height: 38px; border-radius: 12px; background: #DCFCE7; display: grid; place-items: center; font-style: normal; font-size: 20px; }
+  /* demo app */
+  .dside { width: 150px; background: var(--navy); color: #CBD5E1; padding: 14px 10px; flex: none; font-size: 12px; font-weight: 700; }
+  .dside b { display: block; color: #fff; font-size: 14px; margin-bottom: 12px; }
+  .dside div { padding: 7px 10px; border-radius: 9px; margin-bottom: 3px; }
+  .dside div.on { background: var(--blue); color: #fff; }
+  .dmain { flex: 1; padding: 14px 16px; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+  .dmain .t { font-size: 18px; font-weight: 900; line-height: 1.2; }
+  .dmain .s { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .kk { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .k { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .k .l { font-size: 10px; color: var(--muted); font-weight: 700; }
+  .k .v { font-size: 15px; font-weight: 900; }
+  .k .v.b { color: var(--blue); }
+  .bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; }
+  .bars i { flex: 1; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--blue-2), var(--blue)); }
+  .rw { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; padding: 5px 0; border-bottom: 1px solid #F1F5F9; }
+  .rw:last-child { border: 0; }
+  .ph-top { background: var(--navy); color: #fff; padding: 26px 14px 10px; font-size: 13px; font-weight: 900; }
+  .ph-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .pbtn { height: 34px; border-radius: 999px; background: var(--blue); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+
+  /* ---------- sections ---------- */
+  section { padding: 100px 0; }
+  .sec-head { text-align: center; max-width: 720px; margin: 0 auto 56px; }
+  .sec-head .tag { color: var(--blue); font-weight: 800; letter-spacing: 3px; font-size: 13px; text-transform: uppercase; }
+  .sec-head h2 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.12; letter-spacing: -1.2px; font-weight: 900; margin: 12px 0 14px; }
+  .sec-head p { color: var(--muted); font-size: 18px; }
+  .bg-soft { background: var(--bg); }
+
+  /* problems */
+  .problems { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .prob { background: #fff; border: 1.5px solid var(--line); border-radius: var(--radius); padding: 28px; }
+  .prob .ic { font-size: 34px; }
+  .prob s { display: block; font-size: 19px; font-weight: 800; color: #94A3B8; margin: 14px 0 10px; text-decoration-color: #EF4444; text-decoration-thickness: 3px; }
+  .prob .fix { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: var(--blue-soft); color: var(--blue); font-weight: 800; font-size: 15px; }
+  .prob p { color: var(--muted); font-size: 15px; margin-top: 12px; }
+
+  /* services */
+  .services { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .svc { background: #fff; border: 1.5px solid var(--line); border-radius: var(--radius); padding: 30px; transition: transform .2s, box-shadow .2s, border-color .2s; }
+  .svc:hover { transform: translateY(-4px); box-shadow: var(--shadow); border-color: #BFD7FB; }
+  .svc .ic { width: 58px; height: 58px; border-radius: 18px; background: var(--blue-soft); display: grid; place-items: center; font-size: 28px; }
+  .svc h3 { font-size: 21px; font-weight: 900; margin: 18px 0 8px; }
+  .svc p { color: var(--muted); font-size: 15.5px; }
+  .svc ul { list-style: none; margin-top: 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14.5px; font-weight: 600; color: #334155; }
+  .svc li::before { content: '✓'; color: var(--blue); font-weight: 900; margin-right: 8px; }
+  .svc.dashed { border-style: dashed; background: var(--bg); }
+
+  /* responsive feature */
+  .resp { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: center; }
+  .feat-list { display: flex; flex-direction: column; gap: 18px; }
+  .feat { display: flex; gap: 16px; align-items: flex-start; }
+  .feat i { width: 48px; height: 48px; border-radius: 14px; background: var(--navy); color: #fff; display: grid; place-items: center; font-style: normal; font-size: 22px; flex: none; }
+  .feat h4 { font-size: 18px; font-weight: 800; }
+  .feat p { color: var(--muted); font-size: 15px; }
+  .resp .devices { height: 420px; }
+  .tablet { position: absolute; left: 44%; top: 70px; width: 210px; height: 290px; border-radius: 26px; padding: 9px; background: #0B1022; box-shadow: 0 0 0 2px #475569, 0 30px 60px rgba(10,31,79,.35); }
+  .tablet .scr { height: 100%; border-radius: 18px; overflow: hidden; background: #F5F7FB; }
+
+  /* portfolio */
+  .portfolio { display: grid; grid-template-columns: 1.1fr 1fr; gap: 50px; align-items: center; background: var(--ink); color: #fff; border-radius: 32px; padding: 56px; position: relative; overflow: hidden; }
+  .portfolio::after { content: ''; position: absolute; right: -200px; bottom: -200px; width: 600px; height: 600px; border-radius: 50%; background: radial-gradient(circle, rgba(30,123,240,.45), transparent 65%); }
+  .portfolio > * { position: relative; z-index: 1; }
+  .portfolio .tag { color: var(--blue-2); font-weight: 800; letter-spacing: 3px; font-size: 13px; text-transform: uppercase; }
+  .portfolio h3 { font-size: 40px; font-weight: 900; letter-spacing: -1px; margin: 10px 0 12px; }
+  .portfolio p { color: #CBD5E1; font-size: 17px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 28px; }
+  .chips span { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1.5px solid rgba(255,255,255,.18); font-size: 14px; font-weight: 700; }
+  .portfolio .devices { height: 380px; }
+  .portfolio .laptop .scr { height: 270px; }
+
+  /* process */
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; position: relative; }
+  .steps::before { content: ''; position: absolute; top: 34px; left: 12%; right: 12%; height: 3px; background: linear-gradient(90deg, var(--blue), var(--blue-2)); opacity: .3; }
+  .step { position: relative; text-align: center; padding: 0 8px; }
+  .step .n { width: 68px; height: 68px; margin: 0 auto 18px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font-size: 26px; font-weight: 900; box-shadow: 0 0 0 10px #fff, 0 0 0 12px #D6E6FD; }
+  .step h4 { font-size: 20px; font-weight: 900; margin-bottom: 8px; }
+  .step p { color: var(--muted); font-size: 15px; }
+
+  /* faq */
+  .faq { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  details { background: #fff; border: 1.5px solid var(--line); border-radius: 18px; padding: 0 24px; }
+  summary { list-style: none; cursor: pointer; padding: 22px 0; font-weight: 800; font-size: 17px; display: flex; justify-content: space-between; gap: 20px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: '+'; font-size: 26px; line-height: 1; color: var(--blue); font-weight: 600; }
+  details[open] summary::after { content: '−'; }
+  details p { color: var(--muted); padding: 0 0 22px; font-size: 16px; }
+
+  /* contact */
+  .contact { background: var(--ink); color: #fff; position: relative; overflow: hidden; }
+  .contact::before { content: ''; position: absolute; left: 50%; top: 110%; width: 1200px; height: 900px; transform: translate(-50%, -50%); background: radial-gradient(circle, rgba(30,123,240,.5), transparent 65%); }
+  .contact .wrap { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: center; }
+  .contact h2 { font-size: clamp(32px, 4vw, 48px); font-weight: 900; letter-spacing: -1.5px; line-height: 1.08; margin: 14px 0 16px; }
+  .contact h2 em { color: var(--blue-2); }
+  .contact p { color: #CBD5E1; font-size: 18px; }
+  .form { background: #fff; color: var(--text); border-radius: 26px; padding: 32px; box-shadow: 0 30px 70px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 14px; }
+  .form h3 { font-size: 22px; font-weight: 900; }
+  .form label { font-size: 14px; font-weight: 800; color: #334155; display: block; margin-bottom: 6px; }
+  .form input, .form select, .form textarea { width: 100%; border: 1.5px solid var(--line); border-radius: 14px; padding: 13px 16px; font: inherit; font-size: 15px; color: var(--text); background: #fff; outline: none; }
+  .form input:focus, .form select:focus, .form textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(30,123,240,.12); }
+  .form .note { font-size: 13px; color: var(--muted); text-align: center; }
+  .form .btn { width: 100%; }
+
+  footer { background: #020817; color: #94A3B8; padding: 40px 0; font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; }
+  footer img { height: 34px; }
+
+  /* reveal on scroll */
+  .rv { opacity: 0; transform: translateY(30px); transition: opacity .7s ease, transform .7s ease; }
+  .rv.in { opacity: 1; transform: none; }
+
+  /* floating WA */
+  .wa-float { position: fixed; right: 20px; bottom: 20px; z-index: 60; width: 60px; height: 60px; border-radius: 50%; background: #16A34A; color: #fff; display: grid; place-items: center; font-size: 28px; box-shadow: 0 12px 30px rgba(22,163,74,.45); }
+
+  /* ---------- responsive ---------- */
+  @media (max-width: 960px) {
+    .nav .links, .nav .nav-cta { display: none; }
+    .menu-btn { display: block; }
+    .nav.open .links { display: flex; position: absolute; top: 76px; left: 0; right: 0; flex-direction: column; gap: 0; background: rgba(3,11,34,.97); padding: 10px 20px 20px; }
+    .nav.open .links a { padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,.08); }
+    .hero { padding: 120px 0 80px; }
+    .hero .wrap, .resp, .portfolio, .contact .wrap { grid-template-columns: 1fr; }
+    .devices { height: 380px; }
+    .problems, .services { grid-template-columns: 1fr 1fr; }
+    .steps { grid-template-columns: 1fr 1fr; row-gap: 40px; }
+    .steps::before { display: none; }
+    .portfolio { padding: 36px 24px; }
+  }
+  @media (max-width: 620px) {
+    section { padding: 70px 0; }
+    .problems, .services { grid-template-columns: 1fr; }
+    .devices, .resp .devices, .portfolio .devices { height: 300px; }
+    .laptop .scr { height: 220px; }
+    .portfolio .laptop .scr { height: 200px; }
+    .dside { width: 100px; font-size: 10px; }
+    .phone { width: 130px; height: 260px; top: 100px; }
+    .tablet { width: 150px; height: 210px; }
+    .hero .ctas .btn { width: 100%; }
+    .kk { grid-template-columns: 1fr 1fr; }
+    .kk .k:nth-child(3) { display: none; }
+    .k .v { font-size: 13px; white-space: nowrap; }
+    .dmain { padding: 10px; }
+    .resp .devices .tablet { display: none; }
+    .float-badge { font-size: 12px; padding: 10px 12px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ NAV ============ -->
+<nav class="nav" id="nav">
+  <div class="wrap">
+    <a href="#" class="logo"><img src="assets/logo-dcc-putih.png" alt="DCC – Developer Control Center"></a>
+    <div class="links">
+      <a href="#layanan">Layanan</a><a href="#keunggulan">Keunggulan</a><a href="#portofolio">Portofolio</a><a href="#proses">Proses</a><a href="#faq">FAQ</a>
+    </div>
+    <a href="#kontak" class="btn btn-primary nav-cta">Konsultasi</a>
+    <button class="menu-btn" aria-label="Menu" onclick="document.getElementById('nav').classList.toggle('open')">☰</button>
+  </div>
+</nav>
+
+<!-- ============ HERO ============ -->
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <span class="kicker">Jasa custom aplikasi</span>
+      <h1>Aplikasi bisnis yang dibuat <em>sesuai cara kerja kamu</em></h1>
+      <p class="lead">Kasir, manajemen outlet, stok, booking, sampai dashboard laporan. Semua dalam satu web app responsif yang jalan di laptop, tablet, dan HP, tanpa install.</p>
+      <div class="ctas">
+        <a href="#kontak" class="btn btn-primary">Konsultasikan kebutuhanmu →</a>
+        <a href="#portofolio" class="btn btn-ghost">Lihat contoh karya</a>
+      </div>
+      <div class="ticks"><span>Sesuai alur bisnis</span><span>Tanpa install</span><span>Data real-time</span></div>
+    </div>
+    <div class="devices rv">
+      <div class="laptop">
+        <div class="lid"><div class="scr" data-app="dash"></div></div><div class="base"></div>
+      </div>
+      <div class="phone"><div class="scr" data-app="phone"></div></div>
+      <div class="float-badge"><i>✓</i><div>Aplikasi online<br><span style="font-weight:600; color:var(--muted); font-size:13px;">siap dipakai tim</span></div></div>
+    </div>
+  </div>
+</header>
+
+<!-- ============ MASALAH ============ -->
+<section class="bg-soft">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="tag">Kenapa custom?</div>
+      <h2>Aplikasi jadi sering <em>nggak cocok</em> dengan bisnismu</h2>
+      <p>Setiap bisnis punya alur kerja sendiri. Daripada bisnis yang menyesuaikan aplikasi, biar aplikasinya yang menyesuaikan bisnis.</p>
+    </div>
+    <div class="problems">
+      <div class="prob rv"><div class="ic">🧩</div><s>Fitur tidak sesuai alur kerja</s><span class="fix">✓ Kami sesuaikan</span><p>Fitur dirancang dari cara kerja timmu, bukan sebaliknya.</p></div>
+      <div class="prob rv"><div class="ic">💾</div><s>Harus install di tiap perangkat</s><span class="fix">✓ Cukup browser</span><p>Buka dari perangkat apa pun, cukup lewat browser.</p></div>
+      <div class="prob rv"><div class="ic">🗂️</div><s>Data tercecer di buku &amp; Excel</s><span class="fix">✓ Satu tempat</span><p>Transaksi, stok, dan laporan tersimpan rapi di satu sistem.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LAYANAN ============ -->
+<section id="layanan">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="tag">Layanan</div>
+      <h2>Aplikasi apa pun, <em>tinggal sebut</em></h2>
+      <p>Beberapa jenis aplikasi yang paling sering kami kerjakan untuk usaha dan outlet.</p>
+    </div>
+    <div class="services">
+      <div class="svc rv"><div class="ic">🧾</div><h3>Aplikasi Kasir (POS)</h3><p>Transaksi cepat untuk toko, kafe, barbershop, dan outlet lainnya.</p><ul><li>Pembayaran tunai &amp; QRIS</li><li>Cetak struk</li><li>Diskon, member, poin</li></ul></div>
+      <div class="svc rv"><div class="ic">🏪</div><h3>Manajemen Outlet</h3><p>Pantau banyak cabang dari satu dashboard.</p><ul><li>Shift &amp; setoran kas</li><li>Data staf &amp; hak akses</li><li>Perbandingan antar outlet</li></ul></div>
+      <div class="svc rv"><div class="ic">📦</div><h3>Stok &amp; Gudang</h3><p>Stok tercatat otomatis setiap ada transaksi.</p><ul><li>Peringatan stok menipis</li><li>Mutasi antar gudang</li><li>Riwayat keluar-masuk</li></ul></div>
+      <div class="svc rv"><div class="ic">📅</div><h3>Booking &amp; Reservasi</h3><p>Pelanggan pesan sendiri lewat link, 24 jam.</p><ul><li>Slot &amp; kuota otomatis</li><li>Anti jadwal bentrok</li><li>Masuk langsung ke sistem</li></ul></div>
+      <div class="svc rv"><div class="ic">📈</div><h3>Dashboard Laporan</h3><p>Angka penting bisnis, real-time, dari HP.</p><ul><li>Omzet &amp; laba</li><li>Laporan per outlet</li><li>Ekspor data</li></ul></div>
+      <div class="svc dashed rv"><div class="ic">✨</div><h3>Aplikasi Custom Lainnya</h3><p>Punya kebutuhan khusus? Gaji &amp; komisi, CRM, absensi, atau sistem internal lain. Ceritakan saja alurnya.</p><a href="#kontak" class="btn btn-primary" style="margin-top:18px; height:46px; font-size:15px;">Diskusikan idemu</a></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ KEUNGGULAN ============ -->
+<section id="keunggulan" class="bg-soft">
+  <div class="wrap resp">
+    <div class="devices rv">
+      <div class="laptop" style="width:78%;"><div class="lid"><div class="scr" data-app="dash"></div></div><div class="base"></div></div>
+      <div class="tablet"><div class="scr" data-app="phone"></div></div>
+      <div class="phone" style="top:150px; width:160px; height:320px;"><div class="scr" data-app="phone"></div></div>
+    </div>
+    <div>
+      <div class="sec-head rv" style="text-align:left; margin:0 0 30px;">
+        <div class="tag">Web app responsif</div>
+        <h2>Satu aplikasi, <em>semua perangkat</em></h2>
+        <p>Tampilan menyesuaikan layar secara otomatis. Tim di kasir, gudang, dan pemilik di rumah memakai aplikasi yang sama.</p>
+      </div>
+      <div class="feat-list">
+        <div class="feat rv"><i>🌐</i><div><h4>Tanpa install</h4><p>Cukup buka alamat aplikasi di browser.</p></div></div>
+        <div class="feat rv"><i>⚡</i><div><h4>Data real-time</h4><p>Transaksi di outlet langsung terlihat di dashboard pemilik.</p></div></div>
+        <div class="feat rv"><i>📱</i><div><h4>Bisa dipasang di HP</h4><p>Tambahkan ke layar utama dan buka seperti aplikasi biasa.</p></div></div>
+        <div class="feat rv"><i>🔐</i><div><h4>Akses per peran</h4><p>Owner, manajer, kasir, dan staf hanya melihat menu yang diizinkan.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PORTOFOLIO ============ -->
+<section id="portofolio">
+  <div class="wrap">
+    <div class="portfolio rv">
+      <div>
+        <div class="tag">Contoh karya kami</div>
+        <h3>BarberSync Pro</h3>
+        <p>Aplikasi kasir dan manajemen barbershop: dari transaksi, booking online pelanggan, antrean, sampai gaji dan komisi barber yang dihitung otomatis.</p>
+        <div class="chips"><span>Kasir &amp; QRIS</span><span>Booking online</span><span>Gaji &amp; komisi</span><span>Shift &amp; kas</span><span>Multi cabang</span></div>
+        <a href="https://barbersync-pro.pages.dev/mulai" target="_blank" rel="noopener" class="btn btn-light">Lihat BarberSync Pro ↗</a>
+      </div>
+      <div class="devices">
+        <div class="laptop"><div class="lid"><div class="scr" data-app="bs"></div></div><div class="base"></div></div>
+        <div class="phone" style="top:110px;"><div class="scr" data-app="bs-phone"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PROSES ============ -->
+<section id="proses" class="bg-soft">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="tag">Proses kerja</div>
+      <h2>Dari ide sampai <em>online</em>, 4 langkah</h2>
+      <p>Kamu dilibatkan di setiap tahap, jadi hasil akhirnya benar-benar sesuai kebutuhan.</p>
+    </div>
+    <div class="steps">
+      <div class="step rv"><div class="n">1</div><h4>Konsultasi</h4><p>Kita bahas alur kerja bisnismu dan fitur yang dibutuhkan.</p></div>
+      <div class="step rv"><div class="n">2</div><h4>Desain</h4><p>Kami rancang tampilan aplikasinya dan kamu bisa memberi masukan.</p></div>
+      <div class="step rv"><div class="n">3</div><h4>Pengembangan</h4><p>Aplikasi dibangun dan diuji supaya siap dipakai sehari-hari.</p></div>
+      <div class="step rv"><div class="n">4</div><h4>Online</h4><p>Aplikasi dipasang online dan siap dipakai timmu.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section id="faq">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="tag">FAQ</div>
+      <h2>Pertanyaan yang <em>sering ditanyakan</em></h2>
+    </div>
+    <div class="faq">
+      <details class="rv"><summary>Berapa lama pembuatan aplikasinya?</summary><p>Tergantung jumlah dan kerumitan fitur. Setelah konsultasi, kami berikan perkiraan waktu pengerjaan yang jelas sebelum mulai.</p></details>
+      <details class="rv"><summary>Berapa biayanya?</summary><p>Biaya dihitung dari fitur yang kamu butuhkan, jadi kamu hanya membayar yang dipakai. Penawaran harga diberikan setelah kebutuhanmu kami pahami.</p></details>
+      <details class="rv"><summary>Apakah aplikasinya bisa dibuka di HP?</summary><p>Bisa. Semua aplikasi kami berbasis web app responsif, sehingga tampilannya otomatis menyesuaikan laptop, tablet, maupun HP, dan bisa dipasang di layar utama HP.</p></details>
+      <details class="rv"><summary>Apakah perlu membeli server atau komputer khusus?</summary><p>Tidak perlu komputer khusus. Aplikasi diakses lewat browser di perangkat yang sudah kamu punya. Kebutuhan hosting kami bahas saat konsultasi.</p></details>
+      <details class="rv"><summary>Apakah aplikasinya bisa dikembangkan lagi nanti?</summary><p>Bisa. Fitur baru dapat ditambahkan seiring bisnismu berkembang, misalnya cabang baru, modul gaji, atau laporan tambahan.</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ============ KONTAK ============ -->
+<section id="kontak" class="contact">
+  <div class="wrap">
+    <div class="rv">
+      <span class="kicker">Konsultasi</span>
+      <h2>Mau punya <em>aplikasi sendiri?</em></h2>
+      <p>Ceritakan bisnismu dan aplikasi yang kamu bayangkan. Kami bantu petakan fitur yang paling kamu butuhkan.</p>
+      <img src="assets/logo-dcc-putih.png" alt="DCC" style="width:340px; margin-top:40px; opacity:.95;">
+    </div>
+    <form class="form rv" id="leadForm">
+      <h3>Konsultasi via WhatsApp</h3>
+      <div><label for="fName">Nama</label><input id="fName" required maxlength="60" placeholder="Nama kamu"></div>
+      <div><label for="fBiz">Nama &amp; jenis usaha</label><input id="fBiz" required maxlength="80" placeholder="Contoh: Kopi Senja, kafe 3 outlet"></div>
+      <div><label for="fType">Aplikasi yang dibutuhkan</label>
+        <select id="fType"><option>Aplikasi Kasir (POS)</option><option>Manajemen Outlet</option><option>Stok &amp; Gudang</option><option>Booking &amp; Reservasi</option><option>Dashboard Laporan</option><option>Lainnya / gabungan</option></select></div>
+      <div><label for="fNote">Ceritakan singkat kebutuhanmu</label><textarea id="fNote" rows="3" maxlength="400" placeholder="Contoh: butuh kasir + stok bahan untuk 3 outlet"></textarea></div>
+      <button type="submit" class="btn btn-wa">💬 Kirim lewat WhatsApp</button>
+      <div class="note" id="formNote">Pesan akan terbuka di WhatsApp, kamu tinggal tekan kirim.</div>
+    </form>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <img src="assets/logo-dcc-putih.png" alt="DCC – Developer Control Center">
+    <div>© <span id="yr">2026</span> Developer Control Center. Jasa custom aplikasi web.</div>
+  </div>
+</footer>
+
+<a class="wa-float" id="waFloat" href="#kontak" aria-label="Konsultasi via WhatsApp">💬</a>
+
+<script>
+  /* ================= PENGATURAN =================
+     Isi nomor WhatsApp DCC (format internasional tanpa + / 0 di depan),
+     contoh: '6281234567890'. Selama kosong, tombol WhatsApp mengarah ke formulir. */
+  var WHATSAPP_NUMBER = '';
+  /* ============================================== */
+
+  // aplikasi contoh di mockup
+  var DASH = '<div class="dside"><b>☕ Kopi Senja</b><div class="on">📊 Dashboard</div><div>🧾 Kasir</div><div>🏪 Outlet</div><div>📦 Stok</div><div>📅 Reservasi</div><div>📈 Laporan</div></div>' +
+    '<div class="dmain"><div><div class="t">Dashboard</div><div class="s">Semua outlet · hari ini</div></div>' +
+    '<div class="kk"><div class="k"><div class="l">Omzet</div><div class="v b">Rp8,4 jt</div></div><div class="k"><div class="l">Transaksi</div><div class="v">312</div></div><div class="k"><div class="l">Outlet</div><div class="v">3</div></div></div>' +
+    '<div class="k"><div class="bars"><i style="height:45%"></i><i style="height:60%"></i><i style="height:52%"></i><i style="height:74%"></i><i style="height:66%"></i><i style="height:88%"></i><i style="height:100%"></i></div></div>' +
+    '<div class="k"><div class="rw"><span>Outlet Dago</span><span style="color:#16A34A">Rp3,9 jt</span></div><div class="rw"><span>Outlet Riau</span><span style="color:#1E7BF0">Rp2,7 jt</span></div></div></div>';
+  var PHONE = '<div class="ph-top">☕ Kopi Senja</div><div class="ph-body"><div class="k"><div class="l">Omzet hari ini</div><div class="v b">Rp8,4 jt</div></div><div class="k"><div class="l">Transaksi</div><div class="v">312</div></div><div class="k"><div class="bars" style="height:60px;"><i style="height:45%"></i><i style="height:70%"></i><i style="height:60%"></i><i style="height:100%"></i></div></div><div class="pbtn">＋ Transaksi</div></div>';
+  var BS = '<div class="dside" style="background:#fff; color:#6B7690; border-right:1px solid #E2E8F0;"><b style="color:#0F172A;">💈 BarberSync</b><div class="on" style="background:#1D4FCB;">Dashboard</div><div>Kasir (POS)</div><div>Booking</div><div>Antrean</div><div>Gaji &amp; Komisi</div><div>Laporan</div></div>' +
+    '<div class="dmain"><div><div class="t">Dashboard</div><div class="s">Ringkasan performa hari ini</div></div>' +
+    '<div class="kk"><div class="k"><div class="l">Omzet</div><div class="v" style="color:#1D4FCB">Rp2,45 jt</div></div><div class="k"><div class="l">Transaksi</div><div class="v">38</div></div><div class="k"><div class="l">Booking</div><div class="v">12</div></div></div>' +
+    '<div class="k"><div class="bars"><i style="height:40%"></i><i style="height:55%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:62%"></i><i style="height:85%"></i><i style="height:100%"></i></div></div>' +
+    '<div class="k"><div class="rw"><span>Antrean · Dimas</span><span style="color:#B45309">Dilayani</span></div><div class="rw"><span>Antrean · Fajar</span><span style="color:#1D4FCB">Menunggu</span></div></div></div>';
+  var BSP = '<div class="ph-top" style="background:#1D4FCB;">💈 Booking</div><div class="ph-body"><div class="k"><div class="l">Sab, 12 Des · Rizky</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:6px;">' +
+    ['10:00','13:00','13:30','15:00'].map(function(s, i) { return '<div style="padding:6px 0; text-align:center; border-radius:8px; font-weight:800; font-size:11px; ' + (i === 2 ? 'background:#1D4FCB;color:#fff;' : 'background:#EAF0FE;color:#1D4FCB;') + '">' + s + '</div>'; }).join('') +
+    '</div></div><div class="k"><div class="l">Kode booking</div><div class="v" style="color:#1D4FCB">BK-7Q2M</div></div><div class="pbtn" style="background:#1D4FCB;">Kirim Booking</div></div>';
+  var VIEWS = { dash: DASH, phone: PHONE, bs: BS, 'bs-phone': BSP };
+  document.querySelectorAll('[data-app]').forEach(function(el) { el.innerHTML = VIEWS[el.dataset.app]; });
+
+  // nav solid saat scroll, tutup menu saat link diklik
+  var nav = document.getElementById('nav');
+  function onScroll() { nav.classList.toggle('solid', window.scrollY > 30); }
+  window.addEventListener('scroll', onScroll); onScroll();
+  nav.querySelectorAll('.links a').forEach(function(a) { a.addEventListener('click', function() { nav.classList.remove('open'); }); });
+
+  // animasi muncul saat discroll
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function(es) {
+    es.forEach(function(e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+  }, { threshold: .12 }) : null;
+  document.querySelectorAll('.rv').forEach(function(el, i) {
+    el.style.transitionDelay = (i % 3) * 80 + 'ms';
+    if (io) io.observe(el); else el.classList.add('in');
+  });
+
+  // WhatsApp
+  function waLink(text) { return 'https://wa.me/' + WHATSAPP_NUMBER + '?text=' + encodeURIComponent(text); }
+  if (WHATSAPP_NUMBER) {
+    var wf = document.getElementById('waFloat');
+    wf.href = waLink('Halo DCC, saya ingin konsultasi pembuatan aplikasi.'); wf.target = '_blank'; wf.rel = 'noopener';
+  }
+  document.getElementById('leadForm').addEventListener('submit', function(ev) {
+    ev.preventDefault();
+    var v = function(id) { return document.getElementById(id).value.trim(); };
+    var msg = 'Halo DCC, saya ' + v('fName') + ' dari ' + v('fBiz') + '.\n' +
+      'Saya butuh: ' + v('fType') + '.' + (v('fNote') ? '\nKebutuhan: ' + v('fNote') : '');
+    if (!WHATSAPP_NUMBER) {
+      document.getElementById('formNote').textContent = 'Nomor WhatsApp belum diatur di halaman ini.';
+      return;
+    }
+    window.open(waLink(msg), '_blank', 'noopener');
+  });
+  document.getElementById('yr').textContent = new Date().getFullYear();
+</script>
+</body>
+</html>
