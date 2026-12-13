@@ -1,7 +1,7 @@
     /* =========================================================================
-       ADAPTER SUPABASE — menggantikan google.script.run (Apps Script)
-       Isi 2 nilai di bawah dari Supabase > Project Settings > API.
-       (anon key aman ditaruh di sini; JANGAN pernah memakai service_role key)
+       JEMBATAN SERVER — menggantikan google.script.run (Apps Script)
+       Pemanggilan ke backend lewat js/backend.js (window.BarberSyncBackend);
+       alamat & kunci publik ada di config.js.
        ========================================================================= */
     // Aturan password akun baru / password baru: minimal 8 karakter, berisi huruf dan angka.
     // Ditegakkan juga di edge function admin-users dan platform-tenants.
@@ -14,105 +14,27 @@
       return '';
     }
 
-    (function initSupabaseAdapter() {
-      var CFG = window.BARBERSYNC_CONFIG || {};
-      var SUPABASE_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-      var SUPABASE_ANON_KEY = String(CFG.SUPABASE_ANON_KEY || '').trim();
-
-      var sb = null;
-      function client() {
-        if (sb) return sb;
-        if (!window.supabase || !SUPABASE_URL || !SUPABASE_ANON_KEY || /YOUR-PROJECT-REF|YOUR-ANON-PUBLIC-KEY/.test(SUPABASE_URL + SUPABASE_ANON_KEY)) {
-          throw new Error('Konfigurasi Supabase belum diisi. Isi SUPABASE_URL dan SUPABASE_ANON_KEY di file config.js.');
-        }
-        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
-        });
-        sb.auth.onAuthStateChange(function(event) {
-          // SIGNED_OUT = refresh token tidak valid/dicabut, atau logout dari tab lain
-          if (event !== 'SIGNED_OUT') return;
-          try {
-            if (typeof APP_STATE !== 'undefined' && APP_STATE.currentUser) {
-              handleLogout();
-              if (typeof showToast === 'function') showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
-            }
-          } catch (e) {}
-        });
-        return sb;
-      }
-
-      function toError(error) {
-        var msg = (error && (error.message || error.error_description || error.msg)) || String(error);
-        if (error && (error.code === 'PGRST301' || /jwt|not authenticated/i.test(msg))) {
-          msg = 'Sesi berakhir, silakan masuk lagi';
-        }
-        return new Error(msg);
-      }
-
-      async function requireSession() {
-        var r = await client().auth.getSession();
-        if (r.error && !(r.data && r.data.session)) {
-          // Gangguan koneksi saat memperbarui sesi: jangan dianggap logout
-          throw new Error('Koneksi ke server bermasalah. Periksa internet Anda lalu coba lagi.');
-        }
-        if (!r.data || !r.data.session) throw new Error('Sesi berakhir, silakan masuk lagi');
-      }
-
-      async function rpc(fn, args) {
-        await requireSession();
-        var res = await client().rpc(fn, args || {});
-        if (res.error) throw toError(res.error);
-        return res.data;
-      }
-
-      async function adminUsers(body) {
-        await requireSession();
-        var res = await client().functions.invoke('admin-users', { body: body });
-        if (res.error) {
-          var m = res.error.message;
-          try {
-            if (res.error.context && typeof res.error.context.json === 'function') {
-              var j = await res.error.context.json();
-              if (j && j.error) m = j.error;
-            }
-          } catch (e) {}
-          throw new Error(m);
-        }
-        if (res.data && res.data.error) throw new Error(res.data.error);
-        return res.data;
-      }
-
+    (function initBackendAdapter() {
+      // Semua komunikasi ke backend (login, fungsi database, Edge Function) ada di js/backend.js.
+      var BE = window.BarberSyncBackend;
+      if (!BE) throw new Error('js/backend.js belum dimuat.');
+      var rpc = BE.call;
+      function adminUsers(body) { return BE.invoke('admin-users', body); }
       // Pengelola platform (bukan pengguna toko): fungsi platform-tenants menolak akun lain.
-      async function platformTenants(body) {
-        await requireSession();
-        var res = await client().functions.invoke('platform-tenants', { body: body });
-        if (res.error) {
-          var m = res.error.message;
-          try {
-            if (res.error.context && typeof res.error.context.json === 'function') {
-              var j = await res.error.context.json();
-              if (j && j.error) m = j.error;
-            }
-          } catch (e) {}
-          throw new Error(m);
-        }
-        if (res.data && res.data.error) throw new Error(res.data.error);
-        return res.data;
-      }
+      function platformTenants(body) { return BE.invoke('platform-tenants', body); }
 
-      window.__sbSignOut = function() {
-        try { return client().auth.signOut(); } catch (e) {}
-      };
+      BE.onSignedOut(function() {
+        try {
+          if (typeof APP_STATE !== 'undefined' && APP_STATE.currentUser) {
+            handleLogout();
+            if (typeof showToast === 'function') showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
+          }
+        } catch (e) {}
+      });
 
       var serverMethods = {
         loginUser: async function(email, password) {
-          var r = await client().auth.signInWithPassword({
-            email: String(email || '').trim().toLowerCase(),
-            password: String(password || '')
-          });
-          if (r.error) {
-            throw new Error(/invalid login/i.test(r.error.message) ? 'Email atau password tidak sesuai.' : r.error.message);
-          }
+          var r = await BE.signIn(email, password);
           var user;
           try {
             user = await rpc('get_my_profile');
@@ -122,17 +44,16 @@
               var who = null;
               try { who = await platformTenants({ action: 'whoami' }); } catch (e2) {}
               if (who && who.platform_admin) {
-                var au = r.data.user || {};
                 return {
-                  token: r.data.session.access_token,
-                  user: { id: au.id, name: 'Pengelola Platform', email: au.email, role: 'platform', status: 'active', barberProfile: null }
+                  token: r.token,
+                  user: { id: r.user.id, name: 'Pengelola Platform', email: r.user.email, role: 'platform', status: 'active', barberProfile: null }
                 };
               }
             }
-            await client().auth.signOut();
+            await BE.signOut();
             throw e;
           }
-          return { token: r.data.session.access_token, user: user };
+          return { token: r.token, user: user };
         },
 
         getAllAppData: async function() {
@@ -142,11 +63,7 @@
           return r[0];
         },
         // pengumuman platform: boleh tanpa login (halaman masuk)
-        getAnnouncement: async function() {
-          var res = await client().rpc('public_announcement');
-          if (res.error) throw toError(res.error);
-          return res.data;
-        },
+        getAnnouncement: function() { return BE.callOptional('public_announcement'); },
         getLiveUpdates: function() { return rpc('get_live_updates'); },
         getMyTenantInfo: function() { return rpc('public_tenant_info'); },
 
@@ -628,7 +545,7 @@
 
     function handleLogout() {
       stopLiveUpdates();
-      try { if (window.__sbSignOut) window.__sbSignOut(); } catch (e) {}
+      try { if (window.BarberSyncBackend) window.BarberSyncBackend.signOut(); } catch (e) {}
       APP_STATE.currentUser = null;
       APP_STATE.authToken = null;
       APP_STATE.isPlatformAdmin = false;

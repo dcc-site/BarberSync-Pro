@@ -7,3 +7,11 @@ setiap perubahan di branch `main` otomatis di-deploy. Branch lain mendapat alama
 
 Alamat aplikasi: https://barbersync-pro.pages.dev
 Link booking pelanggan: https://barbersync-pro.pages.dev/booking
+
+## Komunikasi ke backend
+
+Semua komunikasi halaman ke backend (login/sesi, fungsi database, Edge Function) ada di
+`barbersync-v2/js/backend.js` (`window.BarberSyncBackend`). `app.js`, `booking.js`, dan
+`landing.js` tidak memanggil Supabase langsung. Bila pindah ke backend lain, ganti isi
+`backend.js` (dan alamat di `config.js`) dengan API yang sama; struktur database ada di
+`supabase/migrations`.
