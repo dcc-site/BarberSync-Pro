@@ -148,6 +148,11 @@
         cancelEmployeeAdvanceRequest: function(t, id) { return rpc('cancel_employee_advance_request', { p_id: id }); },
         reviewEmployeeAdvance: function(t, payload) { return rpc('review_employee_advance', { payload: payload }); },
         getPayroll: function(t, month) { return rpc('payroll_rows', { p_month: month }); },
+        attendanceMonth: function(t, month, barber) { return rpc('attendance_month', { p_month: month, p_barber: barber || null }); },
+        rosterMonth: function(t, month) { return rpc('roster_month', { p_month: month }); },
+        saveBarberRoster: function(t, payload) { return rpc('save_barber_roster', { payload: payload }); },
+        saveAttendanceSettings: function(t, payload) { return rpc('save_attendance_settings', { payload: payload }); },
+        shiftEditHistory: function(t, month, barber) { return rpc('shift_edit_history', { p_month: month, p_barber: barber }); },
         setPayrollProtection: function(t, payload) { return rpc('set_payroll_protection', { payload: payload }); },
         shiftOpen: function(t, payload) { return rpc('shift_open', { payload: payload }); },
         shiftClose: function(t, payload) { return rpc('shift_close', { payload: payload }); },
@@ -273,6 +278,7 @@
       { id: 'pos', section: 'Operasional', label: 'Kasir (POS)', icon: 'shopping-bag', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Transaksi layanan, produk ritel, & cetak struk' },
       { id: 'transactions', section: 'Operasional', label: 'Riwayat Transaksi', icon: 'receipt-text', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Daftar transaksi kasir, cetak ulang struk, dan void transaksi' },
       { id: 'shifts', section: 'Operasional', label: 'Shift Kerja', icon: 'clock', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Buka & tutup shift barber, kehadiran, dan jam kerja' },
+      { id: 'attendance', section: 'Operasional', label: 'Absensi', icon: 'clipboard-check', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Jadwal bulanan, status kehadiran, dan uang harian barber' },
       { id: 'booking', section: 'Operasional', label: 'Booking', icon: 'calendar-check', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Data reservasi pelanggan dari website yang tersinkron ke aplikasi' },
       { id: 'queue', section: 'Operasional', label: 'Antrean', icon: 'users', roles: ['owner', 'manager', 'admin', 'barber'], subtitle: 'Kelola alur antrean kursi barbershop secara real-time' },
       { id: 'schedule', section: 'Operasional', label: 'Jadwal', icon: 'calendar-clock', roles: ['owner', 'manager', 'barber'], subtitle: 'Jam kerja, jadwal booking, cabang, dan hari libur barber' },
@@ -617,6 +623,7 @@
       if (u.role === 'owner') return true;
       if (id === 'transactions') return hasModule('pos');
       if (id === 'shifts') return u.role === 'manager' || !!getMyStaffRow();
+      if (id === 'attendance') return ((APP_STATE.data || {}).settings || {}).att_enabled === 'true' && (u.role === 'manager' || !!getMyStaffRow());
       if (id === 'advances') { if (getMyStaffRow()) return true; if (u.role !== 'manager') return false; }
       var target = MENU_CONFIG.find(function(m) { return m.id === id; });
       var mods = getEffectiveModules();
@@ -1207,6 +1214,7 @@
       else if (page === 'pos') renderPosPage();
       else if (page === 'transactions') renderTransactionsPage();
       else if (page === 'shifts') renderShiftsPage();
+      else if (page === 'attendance') renderAttendancePage();
       else if (page === 'booking') renderBookingPage();
       else if (page === 'queue') renderQueuePage();
       else if (page === 'schedule') renderSchedulePage();
@@ -1224,6 +1232,464 @@
       else if (page === 'platform') renderPlatformPage();
 
       if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    /* =========================================================================
+       ABSENSI & UANG HARIAN (aturan toko, jadwal bulanan per barber, rekap bulanan)
+       Perhitungan status & uang harian dilakukan di database (attendance_month).
+       ========================================================================= */
+    var ATT_STATUS = {
+      on_time: { label: 'Tepat waktu', cls: 'badge-green' },
+      light: { label: 'Telat ringan', cls: 'badge-amber' },
+      light_over: { label: 'Telat ringan (lewat toleransi)', cls: 'badge-red' },
+      late: { label: 'Telat', cls: 'badge-red' },
+      absent: { label: 'Tidak hadir', cls: 'badge-red' },
+      off: { label: 'Libur', cls: 'badge-gray' },
+      sick: { label: 'Sakit', cls: 'badge-blue' },
+      pending: { label: 'Sedang bertugas', cls: 'badge-blue' },
+      upcoming: { label: 'Belum tiba', cls: 'badge-gray' },
+      unscheduled: { label: 'Di luar jadwal', cls: 'badge-gray' }
+    };
+    var ATT_WD = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+    function attState() {
+      if (!APP_STATE.att) APP_STATE.att = { tab: 'recap', month: '', barber: '', rosterBarber: '', draft: null };
+      var a = APP_STATE.att;
+      var cur = (APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10)).slice(0, 7);
+      if (!a.month) a.month = cur;
+      return a;
+    }
+    function attCanManage() { var r = (APP_STATE.currentUser || {}).role; return r === 'owner' || r === 'manager'; }
+    function attIsOwner() { return (APP_STATE.currentUser || {}).role === 'owner'; }
+    function attMonthDays(month) {
+      var p = month.split('-'), n = new Date(Date.UTC(Number(p[0]), Number(p[1]), 0)).getUTCDate(), out = [];
+      for (var i = 1; i <= n; i++) out.push(month + '-' + (i < 10 ? '0' : '') + i);
+      return out;
+    }
+    function attWd(date) { return new Date(String(date).slice(0, 10) + 'T00:00:00Z').getUTCDay(); }
+    function attDayLabel(date) { return ATT_WD[attWd(date)] + ' ' + Number(String(date).slice(8, 10)); }
+    function attStaffList() {
+      return (APP_STATE.data.barbers || []).filter(function(b) { return (b.staff_role || 'barber') !== 'cashier' && !b.archived_at; });
+    }
+    function attErrBox(err) {
+      return '<div class="card" style="color:var(--danger);">Gagal memuat: ' + escapeHtml((err && err.message) || String(err)) + '</div>';
+    }
+
+    function setAttTab(t) { attState().tab = t; attState().barber = ''; renderAttendancePage(); }
+    function shiftAttMonth(n) {
+      var a = attState(), p = a.month.split('-'), d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1 + n, 1));
+      a.month = d.toISOString().slice(0, 7); a.draft = null; renderAttendancePage();
+    }
+    function setAttMonth(m) { if (/^\d{4}-\d{2}$/.test(m || '')) { attState().month = m; attState().draft = null; renderAttendancePage(); } }
+    function openAttBarber(id) { attState().barber = id; renderAttendancePage(); window.scrollTo(0, 0); }
+
+    function renderAttendancePage() {
+      var a = attState();
+      var owner = attIsOwner();
+      var on = (APP_STATE.data.settings || {}).att_enabled === 'true';
+      if (a.tab === 'rules' && !owner) a.tab = 'recap';
+      var tabBtn = function(id, label) {
+        return '<button type="button" class="' + (a.tab === id ? 'on' : '') + '" aria-pressed="' + (a.tab === id) + '" onclick="setAttTab(\'' + id + '\')">' + label + '</button>';
+      };
+      var html = '<div class="pr-tabs" role="group" aria-label="Bagian absensi">' +
+          tabBtn('recap', 'Rekap') + tabBtn('roster', 'Jadwal Bulanan') + (owner ? tabBtn('rules', 'Aturan') : '') +
+        '</div>';
+      if (!on && owner && a.tab !== 'rules') {
+        html += '<div class="att-off"><i data-lucide="info"></i><div>Absensi & uang harian belum dinyalakan, jadi uang harian belum masuk gaji. Atur jenis shift dan nominalnya di tab <b>Aturan</b>, lalu nyalakan.</div></div>';
+      }
+      if (a.tab !== 'rules') {
+        html += '<div class="card" style="margin-bottom:16px;"><div class="pr-head">' +
+          '<div><div class="pr-eyebrow">Periode</div><div class="pr-month">' + escapeHtml(payrollMonthLabel(a.month)) + '</div></div>' +
+          '<div class="pr-nav">' +
+            '<button type="button" class="square-btn" style="width:42px;height:42px;" onclick="shiftAttMonth(-1)" aria-label="Bulan sebelumnya"><i data-lucide="chevron-left" style="width:18px;height:18px;"></i></button>' +
+            '<input type="month" class="form-control" style="width:auto;min-height:42px;" value="' + a.month + '" onchange="setAttMonth(this.value)">' +
+            '<button type="button" class="square-btn" style="width:42px;height:42px;" onclick="shiftAttMonth(1)" aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
+          '</div></div></div>';
+      }
+      html += '<div id="attBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Memuat...</div></div>';
+      document.getElementById('mainContent').innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+
+      if (a.tab === 'rules') return drawAttRules();
+      if (a.tab === 'roster') return loadAttRoster();
+      loadAttRecap();
+    }
+
+    function attPaint(html) {
+      var box = document.getElementById('attBody');
+      if (!box || APP_STATE.activePage !== 'attendance') return;
+      box.innerHTML = html;
+      if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    /* ---------- Rekap ---------- */
+    function loadAttRecap() {
+      var a = attState(), month = a.month, manage = attCanManage();
+      var bid = manage ? a.barber : '';
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (attState().month !== month || attState().tab !== 'recap') return;
+          if (manage && !bid) attPaint(attRecapListHtml(res));
+          else attPaint(attRecapDetailHtml(res, (res.barbers || [])[0]));
+          var b = (res.barbers || [])[0];
+          if ((!manage || bid) && b) loadAttEdits(month, b.barber_id);
+        })
+        .withFailureHandler(function(err) { attPaint(attErrBox(err)); })
+        .attendanceMonth(APP_STATE.authToken, month, bid || null);
+    }
+
+    function attWarnHtml(s) {
+      var w = [];
+      if (s.warn_not_on_time) w.push('Tidak tepat waktu ' + s.not_on_time + ' kali (batas ' + s.offtime_limit + ' kali): pertimbangkan bonus hangus & teguran tertulis.');
+      if (s.warn_leave) w.push('Libur ' + s.off_days + ' hari, melebihi jatah ' + s.leave_quota + ' hari (lebih ' + s.leave_over + ' hari).');
+      if (!w.length) return '';
+      return '<div class="att-warn"><i data-lucide="alert-triangle"></i><div>' + w.map(escapeHtml).join('<br>') + '<div class="att-warn-sub">Owner yang memutuskan tindak lanjutnya; aplikasi tidak memotong bonus otomatis.</div></div></div>';
+    }
+
+    function attRecapListHtml(res) {
+      var list = (res.barbers || []).filter(function(b) { return (b.staff_role || 'barber') !== 'cashier' || Number(b.summary.scheduled_days) > 0; });
+      if (!list.length) return '<div class="card" style="text-align:center;color:var(--text-muted);padding:28px;">Belum ada data barber.</div>';
+      var total = list.reduce(function(t, b) { return t + Number(b.summary.allowance_total || 0); }, 0);
+      var warn = list.filter(function(b) { return b.summary.warn_not_on_time || b.summary.warn_leave; }).length;
+      var html = '<div class="kpi-grid shift-kpi" style="margin-bottom:16px;">' +
+          '<div class="card kpi-card dark"><div class="kpi-label">Total uang harian</div><div class="kpi-val">' + formatRupiah(total) + '</div></div>' +
+          '<div class="card kpi-card"><div class="kpi-label">Barber diberi peringatan</div><div class="kpi-val"' + (warn ? ' style="color:var(--danger);"' : '') + '>' + warn + '</div></div>' +
+        '</div>';
+      html += list.map(function(b) {
+        var s = b.summary || {};
+        var none = Number(s.scheduled_days) === 0 && Number(s.off_days) === 0 && Number(s.sick_days) === 0;
+        return '<button type="button" class="card att-card' + (s.warn_not_on_time || s.warn_leave ? ' warn' : '') + '" onclick="openAttBarber(\'' + b.barber_id + '\')">' +
+          '<div class="att-card-head"><div><div class="att-name">' + escapeHtml(b.name) + '</div>' +
+            (none ? '<div class="att-sub">Belum ada jadwal bulanan</div>' : '<div class="att-sub">Hadir ' + s.present_days + ' dari ' + s.scheduled_days + ' hari terjadwal</div>') +
+          '</div><div class="att-money">' + formatRupiah(s.allowance_total) + '<small>uang harian</small></div></div>' +
+          (none ? '' : '<div class="att-chips">' +
+            '<span>Tepat waktu <b>' + s.on_time + '</b></span>' +
+            '<span>Telat ringan <b>' + s.light_total + '</b> <small>(' + s.light_tolerated + ' ditoleransi)</small></span>' +
+            '<span class="' + (s.warn_not_on_time ? 'bad' : '') + '">Tidak tepat waktu <b>' + s.not_on_time + '</b></span>' +
+            '<span class="' + (s.warn_leave ? 'bad' : '') + '">Libur <b>' + s.off_days + '/' + s.leave_quota + '</b></span>' +
+            (Number(s.sick_days) ? '<span>Sakit <b>' + s.sick_days + '</b></span>' : '') +
+            (Number(s.no_checkout) ? '<span class="bad">Lupa tutup shift <b>' + s.no_checkout + '</b></span>' : '') +
+          '</div>') +
+          attWarnHtml(s) +
+        '</button>';
+      }).join('');
+      return html;
+    }
+
+    function attTimeRange(d) {
+      if (d.kind !== 'shift') return '';
+      return escapeHtml(d.shift_code) + ' &middot; ' + escapeHtml(d.start_time) + '&ndash;' + escapeHtml(d.end_time) +
+        (d.break_start ? ' <span class="att-break">istirahat ' + escapeHtml(d.break_start) + '&ndash;' + escapeHtml(d.break_end) + (Number(d.break_minutes) ? ' (' + Math.round(d.break_minutes / 6) / 10 + ' jam)' : '') + '</span>' : '');
+    }
+
+    function attRecapDetailHtml(res, b) {
+      var manage = attCanManage();
+      if (!b) return '<div class="card">Akun Anda belum terhubung ke data barber/staf. Hubungi Owner.</div>';
+      var s = b.summary || {}, cfg = res.settings || {};
+      var back = manage ? '<button type="button" class="btn btn-secondary" style="margin-bottom:12px;" onclick="openAttBarber(\'\')"><i data-lucide="arrow-left" style="width:16px;height:16px;"></i> Semua barber</button>' : '';
+      var html = back +
+        '<div class="card" style="margin-bottom:16px;">' +
+          '<div class="att-card-head"><div><div class="att-name" style="font-size:1.1rem;">' + escapeHtml(b.name) + '</div><div class="att-sub">Rekap ' + escapeHtml(payrollMonthLabel(res.month)) + '</div></div>' +
+          '<div class="att-money">' + formatRupiah(s.allowance_total) + '<small>' + s.allowance_days + ' hari dapat uang harian</small></div></div>' +
+          '<div class="att-grid">' +
+            '<div><span>Hari terjadwal</span><b>' + s.scheduled_days + '</b></div>' +
+            '<div><span>Hadir</span><b>' + s.present_days + '</b></div>' +
+            '<div class="' + (s.warn_leave ? 'bad' : '') + '"><span>Libur dipakai</span><b>' + s.off_days + ' / ' + s.leave_quota + '</b></div>' +
+            '<div><span>Sakit</span><b>' + s.sick_days + '</b></div>' +
+            '<div><span>Tepat waktu</span><b>' + s.on_time + '</b></div>' +
+            '<div><span>Telat ringan</span><b>' + s.light_total + ' <small>(' + s.light_tolerated + ' ditoleransi)</small></b></div>' +
+            '<div><span>Telat</span><b>' + s.late + '</b></div>' +
+            '<div><span>Tidak hadir</span><b>' + s.absent + '</b></div>' +
+            '<div class="' + (s.warn_not_on_time ? 'bad' : '') + '"><span>Tidak tepat waktu</span><b>' + s.not_on_time + '</b></div>' +
+            (Number(s.unscheduled_worked) ? '<div><span>Masuk di luar jadwal</span><b>' + s.unscheduled_worked + '</b></div>' : '') +
+          '</div>' +
+          attWarnHtml(s) +
+          '<details class="pr-how" style="margin-top:10px;"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Aturan yang berlaku</summary><div class="pr-note">' +
+            'Telat 1&ndash;' + cfg.light_max + ' menit = telat ringan (' + cfg.light_tolerance + ' kali pertama per bulan hanya dicatat). ' +
+            'Telat ' + (Number(cfg.light_max) + 1) + '&ndash;' + cfg.late_max + ' menit = telat. Lebih dari ' + cfg.late_max + ' menit atau tidak absen tanpa izin = tidak hadir. ' +
+            'Pelanggaran = menit telat + menit pulang cepat. Uang harian ' + formatRupiah(cfg.daily_allowance) + ' untuk tepat waktu & telat ringan yang ditoleransi; dibayar bersama gaji, terpisah dari omzet dan bagi hasil. ' +
+            'Hari tanpa jadwal bulanan tidak mendapat uang harian. Hari lupa tutup shift belum mendapat uang harian sampai jam pulangnya dikoreksi.' +
+          '</div></details>' +
+        '</div>';
+      var days = b.days || [];
+      var rows = days.filter(function(d) { return d.kind || d.check_in; }).map(function(d) {
+        var st = ATT_STATUS[d.status] || { label: d.status, cls: 'badge-gray' };
+        var times = d.check_in ? 'Masuk ' + escapeHtml(d.check_in) + ' &middot; Pulang ' + (d.check_out ? escapeHtml(d.check_out) : (d.no_checkout ? '<b style="color:var(--danger);">lupa tutup shift</b>' : '&ndash;')) : '';
+        var viol = [];
+        if (Number(d.late_min) > 0) viol.push('telat ' + d.late_min + ' mnt');
+        if (Number(d.early_min) > 0) viol.push('pulang cepat ' + d.early_min + ' mnt');
+        return '<div class="att-day' + (d.day === res.today ? ' today' : '') + '">' +
+          '<div class="att-day-date">' + attDayLabel(d.day) + '</div>' +
+          '<div class="att-day-main">' +
+            '<div class="att-day-top"><span class="badge ' + st.cls + '">' + escapeHtml(st.label) + (d.status === 'light' || d.status === 'light_over' ? ' ke-' + d.light_seq : '') + '</span>' +
+              (d.corrected ? '<span class="badge badge-gray">dikoreksi</span>' : '') +
+              (Number(d.allowance) > 0 ? '<span class="att-allow">+' + formatRupiah(d.allowance) + '</span>' : '') + '</div>' +
+            (d.kind === 'shift' ? '<div class="att-day-line">' + attTimeRange(d) + '</div>' : '') +
+            (times ? '<div class="att-day-line">' + times + (viol.length ? ' <span class="att-viol">(' + viol.join(' + ') + ' = ' + d.violation_min + ' mnt)</span>' : '') + '</div>' : '') +
+            (d.note ? '<div class="att-day-line muted">' + escapeHtml(d.note) + '</div>' : '') +
+          '</div></div>';
+      }).join('');
+      html += '<div class="card" style="padding:8px 16px;margin-bottom:16px;"><h3 style="font-size:1rem;font-weight:800;margin:8px 0;">Absensi Harian</h3>' +
+        (rows || '<div style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada jadwal bulanan atau absen di bulan ini.</div>') + '</div>';
+      html += '<div class="card" style="padding:8px 16px;"><h3 style="font-size:1rem;font-weight:800;margin:8px 0;">Riwayat Koreksi Jam</h3><div id="attEdits" style="color:var(--text-muted);font-size:0.85rem;padding:6px 0 12px;">Memuat...</div></div>';
+      return html;
+    }
+
+    function loadAttEdits(month, bid) {
+      google.script.run
+        .withSuccessHandler(function(list) {
+          var box = document.getElementById('attEdits');
+          if (!box) return;
+          list = list || [];
+          box.innerHTML = list.length ? list.map(function(e) {
+            var oldT = (e.old_open || '-') + '–' + (e.old_close || '-'), newT = (e.new_open || '-') + '–' + (e.new_close || '-');
+            return '<div class="att-edit"><div><b>' + escapeHtml(shortDate(e.new_date || e.old_date)) + '</b>: ' + escapeHtml(oldT) + ' &rarr; ' + escapeHtml(newT) + '</div>' +
+              '<div>Alasan: ' + escapeHtml(e.reason) + '</div>' +
+              '<div class="muted">Oleh ' + escapeHtml(e.edited_by || '-') + ' &middot; ' + escapeHtml(e.edited_at) + '</div></div>';
+          }).join('') : 'Tidak ada koreksi jam di bulan ini.';
+        })
+        .withFailureHandler(function() { var box = document.getElementById('attEdits'); if (box) box.textContent = 'Gagal memuat riwayat koreksi.'; })
+        .shiftEditHistory(APP_STATE.authToken, month, bid);
+    }
+
+    /* ---------- Jadwal bulanan ---------- */
+    function loadAttRoster() {
+      var a = attState(), month = a.month;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (attState().month !== month || attState().tab !== 'roster') return;
+          a.roster = res;
+          attPaint(attRosterHtml());
+        })
+        .withFailureHandler(function(err) { attPaint(attErrBox(err)); })
+        .rosterMonth(APP_STATE.authToken, month);
+    }
+
+    function attRosterBarber() {
+      var a = attState(), mine = getMyStaffRow();
+      if (!attCanManage()) return mine ? mine.id : '';
+      var list = attStaffList();
+      if (!list.some(function(b) { return b.id === a.rosterBarber; })) a.rosterBarber = list[0] ? list[0].id : '';
+      return a.rosterBarber;
+    }
+    function onAttRosterBarber(sel) {
+      var a = attState();
+      if (a.draft && a.draft.dirty && !confirm('Perubahan jadwal barber ini belum disimpan. Tinggalkan?')) { sel.value = a.rosterBarber; return; }
+      a.rosterBarber = sel.value; a.draft = null; attPaint(attRosterHtml());
+    }
+
+    function attDraftFor(bid) {
+      var a = attState();
+      if (a.draft && a.draft.bid === bid && a.draft.month === a.month) return a.draft;
+      var days = {};
+      ((a.roster && a.roster.rows) || []).forEach(function(r) {
+        if (r.barber_id === bid) days[String(r.date).slice(0, 10)] = { kind: r.kind, code: r.shift_code || '', note: r.note || '', r: r };
+      });
+      a.draft = { bid: bid, month: a.month, days: days, orig: JSON.stringify(days), dirty: false };
+      return a.draft;
+    }
+
+    function attRosterHtml() {
+      var a = attState(), owner = attIsOwner(), bid = attRosterBarber();
+      if (!bid) return '<div class="card">' + (attCanManage() ? 'Belum ada data barber.' : 'Akun Anda belum terhubung ke data barber/staf. Hubungi Owner.') + '</div>';
+      var cfg = (a.roster && a.roster.settings) || {}, types = cfg.shift_types || [];
+      var dr = attDraftFor(bid);
+      var today = APP_STATE.data.serverDate || '';
+      var picker = attCanManage() ? '<div class="form-group" style="max-width:320px;"><label class="form-label">' + (owner ? 'Atur jadwal untuk' : 'Lihat jadwal') + '</label><select class="form-control" onchange="onAttRosterBarber(this)">' +
+        attStaffList().map(function(b) { return '<option value="' + b.id + '"' + (b.id === bid ? ' selected' : '') + '>' + escapeHtml(b.name) + '</option>'; }).join('') + '</select></div>' : '';
+      var cnt = { shift: 0, off: 0, sick: 0 };
+      Object.keys(dr.days).forEach(function(k) { if (cnt[dr.days[k].kind] != null) cnt[dr.days[k].kind]++; });
+      var legend = types.map(function(t) {
+        return '<span><b>' + escapeHtml(t.code) + '</b> ' + escapeHtml(t.name) + ' ' + escapeHtml(t.start) + '&ndash;' + escapeHtml(t.end) + (t.break_start ? ', istirahat ' + escapeHtml(t.break_start) + '&ndash;' + escapeHtml(t.break_end) : '') + '</span>';
+      }).join('');
+      var rows = attMonthDays(a.month).map(function(date) {
+        var v = dr.days[date] || { kind: '', code: '', note: '' };
+        var val = v.kind === 'shift' ? 'S:' + v.code : v.kind;
+        var cls = v.kind === 'off' ? ' off' : (v.kind === 'sick' ? ' sick' : (v.kind === 'shift' ? ' on' : ''));
+        if (!owner) {
+          var label = v.kind === 'shift' ? '<b>' + escapeHtml(v.code) + '</b> ' + escapeHtml((v.r && v.r.start_time) || '') + '&ndash;' + escapeHtml((v.r && v.r.end_time) || '') : (v.kind === 'off' ? 'Libur' : (v.kind === 'sick' ? 'Sakit' : '<span class="muted">&ndash;</span>'));
+          return '<div class="att-ro' + cls + (date === today ? ' today' : '') + '"><div class="att-ro-date">' + attDayLabel(date) + '</div><div class="att-ro-val">' + label + (v.kind === 'sick' && v.note ? '<div class="muted">' + escapeHtml(v.note) + '</div>' : '') + '</div></div>';
+        }
+        var opts = '<option value=""' + (val === '' ? ' selected' : '') + '>&ndash; belum diatur</option>' +
+          types.map(function(t) { return '<option value="S:' + escapeHtml(t.code) + '"' + (val === 'S:' + t.code ? ' selected' : '') + '>' + escapeHtml(t.code) + ' ' + escapeHtml(t.start) + '–' + escapeHtml(t.end) + '</option>'; }).join('') +
+          (v.kind === 'shift' && !types.some(function(t) { return t.code === v.code; }) ? '<option value="S:' + escapeHtml(v.code) + '" selected>' + escapeHtml(v.code) + ' (dihapus dari aturan)</option>' : '') +
+          '<option value="off"' + (val === 'off' ? ' selected' : '') + '>Libur</option>' +
+          '<option value="sick"' + (val === 'sick' ? ' selected' : '') + '>Sakit (izin)</option>';
+        return '<div class="att-ro' + cls + (date === today ? ' today' : '') + '"><div class="att-ro-date">' + attDayLabel(date) + '</div>' +
+          '<div class="att-ro-val"><select class="form-control" onchange="onAttRosterCell(\'' + date + '\', this.value)">' + opts + '</select>' +
+          (v.kind === 'sick' ? '<input type="text" class="form-control" maxlength="200" placeholder="Catatan sakit (wajib)" value="' + escapeHtml(v.note) + '" oninput="onAttRosterNote(\'' + date + '\', this.value)">' : '') +
+          '</div></div>';
+      }).join('');
+      var quota = Number(cfg.leave_quota || 0);
+      return '<div class="card">' +
+          picker +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px;">' + (owner ? 'Tentukan shift, libur, atau sakit (izin yang disetujui Owner) untuk setiap tanggal. Hari yang belum diatur tidak dihitung absensi dan tidak mendapat uang harian.' : 'Jadwal bulanan dari Owner.') + '</p>' +
+          '<div class="att-legend">' + legend + '</div>' +
+          '<div class="att-chips" style="margin:10px 0;"><span>Shift <b>' + cnt.shift + '</b></span><span class="' + (cnt.off > quota ? 'bad' : '') + '">Libur <b>' + cnt.off + '/' + quota + '</b></span><span>Sakit <b>' + cnt.sick + '</b></span></div>' +
+          (owner ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
+            '<button type="button" class="btn btn-secondary" onclick="fillAttRosterFromWeekly()"><i data-lucide="wand-2" style="width:16px;height:16px;"></i> Isi dari jadwal kerja mingguan</button>' +
+          '</div>' : '') +
+          '<div class="att-roster">' + rows + '</div>' +
+          (owner ? '<div class="att-save"><button type="button" class="btn btn-primary" id="attSaveRoster" onclick="saveAttRoster()"' + (dr.dirty ? '' : ' disabled') + '>Simpan Jadwal Bulanan</button></div>' : '') +
+        '</div>';
+    }
+
+    function attMarkDirty() {
+      var dr = attState().draft;
+      dr.dirty = JSON.stringify(attDraftPlain(dr.days)) !== JSON.stringify(attDraftPlain(JSON.parse(dr.orig)));
+      var btn = document.getElementById('attSaveRoster');
+      if (btn) btn.disabled = !dr.dirty;
+    }
+    function attDraftPlain(days) {
+      var o = {};
+      Object.keys(days).sort().forEach(function(k) { var v = days[k]; if (v.kind) o[k] = [v.kind, v.kind === 'shift' ? v.code : '', v.kind === 'sick' ? (v.note || '') : '']; });
+      return o;
+    }
+    function onAttRosterCell(date, val) {
+      var dr = attState().draft, old = dr.days[date] || {};
+      if (!val) delete dr.days[date];
+      else if (val.indexOf('S:') === 0) dr.days[date] = { kind: 'shift', code: val.slice(2), note: '' };
+      else dr.days[date] = { kind: val, code: '', note: val === 'sick' ? (old.kind === 'sick' ? old.note : '') : '' };
+      attMarkDirty();
+      var y = window.scrollY;
+      attPaint(attRosterHtml());
+      window.scrollTo(0, y);
+    }
+    function onAttRosterNote(date, v) {
+      var dr = attState().draft;
+      if (dr.days[date]) dr.days[date].note = v;
+      attMarkDirty();
+    }
+
+    function fillAttRosterFromWeekly() {
+      var a = attState(), bid = attRosterBarber(), dr = attDraftFor(bid);
+      var types = ((a.roster && a.roster.settings) || {}).shift_types || [];
+      if (!types.length) return showToast('warning', 'Belum ada jenis shift di Aturan.');
+      var sched = (APP_STATE.data.barberSchedules || []).filter(function(s) { return s.barber_id === bid; });
+      var offs = (APP_STATE.data.barberTimeOff || []).filter(function(t) { return t.barber_id === bid; });
+      var filled = 0;
+      attMonthDays(a.month).forEach(function(date) {
+        if (dr.days[date]) return; // tanggal yang sudah diatur tidak ditimpa
+        var s = sched.find(function(x) { return Number(x.weekday) === attWd(date); });
+        var working = s ? s.is_working : true;
+        var dayOff = offs.some(function(t) { return String(t.off_date).slice(0, 10) === date && (!t.start_time || !t.end_time); });
+        if (!working || dayOff) { dr.days[date] = { kind: 'off', code: '', note: '' }; filled++; return; }
+        var st = s ? s.start_time : '';
+        var t = types.find(function(x) { return x.start === st; }) || types[0];
+        dr.days[date] = { kind: 'shift', code: t.code, note: '' }; filled++;
+      });
+      attMarkDirty();
+      attPaint(attRosterHtml());
+      showToast(filled ? 'success' : 'info', filled ? filled + ' tanggal terisi. Periksa lalu Simpan.' : 'Semua tanggal sudah diatur.');
+    }
+
+    function saveAttRoster() {
+      var a = attState(), dr = a.draft;
+      if (!dr || !dr.dirty) return;
+      var orig = attDraftPlain(JSON.parse(dr.orig)), now = attDraftPlain(dr.days), days = [];
+      Object.keys(Object.assign({}, orig, now)).forEach(function(k) {
+        if (JSON.stringify(orig[k]) === JSON.stringify(now[k])) return;
+        var v = dr.days[k];
+        if (v && v.kind === 'sick' && !String(v.note || '').trim()) { days.push({ bad: k }); return; }
+        days.push(v ? { date: k, kind: v.kind, shift_code: v.code || '', note: v.note || '' } : { date: k, kind: '' });
+      });
+      var bad = days.filter(function(x) { return x.bad; });
+      if (bad.length) return showToast('warning', 'Catatan sakit wajib diisi (' + attDayLabel(bad[0].bad) + ').');
+      showLoading('Menyimpan jadwal...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          hideLoading(); showToast('success', r.message);
+          a.draft = null; APP_STATE.payrollCache = null;
+          loadAttRoster();
+        })
+        .withFailureHandler(handleServerError)
+        .saveBarberRoster(APP_STATE.authToken, { barber_id: dr.bid, days: days });
+    }
+
+    /* ---------- Aturan (Owner) ---------- */
+    function drawAttRules() {
+      attPaint('<div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Memuat aturan...</div>');
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (attState().tab !== 'rules') return;
+          attState().rulesTypes = (res.settings.shift_types || []).map(function(t) { return Object.assign({}, t); });
+          attState().rules = res.settings;
+          attPaint(attRulesHtml());
+        })
+        .withFailureHandler(function(err) { attPaint(attErrBox(err)); })
+        .rosterMonth(APP_STATE.authToken, attState().month);
+    }
+
+    function attRulesHtml() {
+      var a = attState(), s = a.rules || {}, types = a.rulesTypes || [];
+      var num = function(id, label, val, hint) {
+        return '<div class="form-group"><label class="form-label" for="' + id + '">' + label + '</label><input type="number" min="0" step="1" id="' + id + '" class="form-control" value="' + escapeHtml(val) + '">' + (hint ? '<div class="att-hint">' + hint + '</div>' : '') + '</div>';
+      };
+      var typeRows = types.map(function(t, i) {
+        var f = function(k, type, ph, extra) { return '<input type="' + type + '" class="form-control" data-k="' + k + '" data-i="' + i + '" value="' + escapeHtml(t[k] == null ? '' : t[k]) + '" placeholder="' + (ph || '') + '" oninput="onAttTypeInput(this)"' + (extra || '') + '>'; };
+        return '<div class="att-type">' +
+          '<div class="att-type-head"><b>Shift ' + (i + 1) + '</b>' + (types.length > 1 ? '<button type="button" class="btn btn-secondary btn-sm" onclick="removeAttType(' + i + ')">Hapus</button>' : '') + '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Kode</label>' + f('code', 'text', 'S1', ' maxlength="6" style="text-transform:uppercase;"') + '</div>' +
+            '<div class="form-group"><label class="form-label">Nama</label>' + f('name', 'text', 'Shift 1', ' maxlength="30"') + '</div>' +
+            '<div class="form-group"><label class="form-label">Jam masuk</label>' + f('start', 'time') + '</div>' +
+            '<div class="form-group"><label class="form-label">Jam pulang</label>' + f('end', 'time') + '</div>' +
+            '<div class="form-group"><label class="form-label">Istirahat mulai (boleh kosong)</label>' + f('break_start', 'time') + '</div>' +
+            '<div class="form-group"><label class="form-label">Istirahat selesai</label>' + f('break_end', 'time') + '</div>' +
+            '<div class="form-group"><label class="form-label">Lama istirahat (menit)</label>' + f('break_minutes', 'number', '0', ' min="0" step="5"') + '</div>' +
+          '</div></div>';
+      }).join('');
+      return '<div class="card" style="margin-bottom:16px;">' +
+          '<label class="att-switch"><input type="checkbox" id="attEnabled"' + (s.enabled ? ' checked' : '') + '> <span><b>Nyalakan absensi & uang harian</b><br><small>Jika mati, rekap tetap bisa dilihat tetapi uang harian tidak masuk gaji.</small></span></label>' +
+        '</div>' +
+        '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">Jenis Shift</h3>' +
+          '<p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 12px;">Istirahat hanya dicatat di jadwal, barber tidak perlu absen keluar-masuk saat istirahat. Mengubah jam di sini berlaku untuk jadwal yang disimpan berikutnya; jadwal yang sudah tersimpan tetap memakai jam lamanya.</p>' +
+          typeRows +
+          (types.length < 6 ? '<button type="button" class="btn btn-secondary" onclick="addAttType()"><i data-lucide="plus" style="width:16px;height:16px;"></i> Tambah jenis shift</button>' : '') +
+        '</div>' +
+        '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1.05rem;font-weight:800;margin-bottom:12px;">Uang Harian & Batas</h3>' +
+          '<div class="grid-2">' +
+            num('attAllow', 'Uang harian per hari (Rp)', s.daily_allowance, 'Untuk tepat waktu & telat ringan yang ditoleransi.') +
+            num('attQuota', 'Jatah libur per bulan (hari)', s.leave_quota, 'Sakit tidak dihitung libur.') +
+            num('attLight', 'Telat ringan sampai (menit)', s.light_max, 'Telat 1 sampai angka ini = telat ringan.') +
+            num('attLate', 'Telat sampai (menit)', s.late_max, 'Lebih dari angka ini = tidak hadir.') +
+            num('attTol', 'Telat ringan yang ditoleransi per bulan (kali)', s.light_tolerance, 'Telat ringan berikutnya dihitung seperti telat.') +
+            num('attLimit', 'Batas tidak tepat waktu per bulan (kali)', s.offtime_limit, 'Lebih dari ini = peringatan merah.') +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" onclick="saveAttRules()">Simpan Aturan</button>' +
+        '</div>';
+    }
+    function onAttTypeInput(el) {
+      var t = attState().rulesTypes[Number(el.getAttribute('data-i'))];
+      if (t) t[el.getAttribute('data-k')] = el.value;
+    }
+    function addAttType() {
+      var a = attState(), n = a.rulesTypes.length + 1;
+      a.rulesTypes.push({ code: 'S' + n, name: 'Shift ' + n, start: '10:00', end: '21:00', break_start: '', break_end: '', break_minutes: 0 });
+      attPaint(attRulesHtml());
+    }
+    function removeAttType(i) { attState().rulesTypes.splice(i, 1); attPaint(attRulesHtml()); }
+    function saveAttRules() {
+      var a = attState();
+      var v = function(id) { return document.getElementById(id).value; };
+      var payload = {
+        enabled: document.getElementById('attEnabled').checked,
+        shift_types: a.rulesTypes.map(function(t) { return Object.assign({}, t, { code: String(t.code || '').toUpperCase().trim() }); }),
+        daily_allowance: v('attAllow'), leave_quota: v('attQuota'), light_max: v('attLight'),
+        late_max: v('attLate'), light_tolerance: v('attTol'), offtime_limit: v('attLimit')
+      };
+      showLoading('Menyimpan aturan...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          hideLoading(); showToast('success', r.message);
+          APP_STATE.payrollCache = null;
+          if (APP_STATE.data.settings) APP_STATE.data.settings.att_enabled = payload.enabled ? 'true' : 'false';
+          a.rules = r.settings; a.rulesTypes = (r.settings.shift_types || []).map(function(t) { return Object.assign({}, t); });
+          renderSidebarMenu();
+          renderAttendancePage();
+        })
+        .withFailureHandler(handleServerError)
+        .saveAttendanceSettings(APP_STATE.authToken, payload);
     }
 
     /* =========================================================================
@@ -2862,7 +3328,7 @@
             '<div class="form-group"><label class="form-label">Jam buka</label><input type="time" id="shOpen" class="form-control" value="' + wibTime(s.opened_at) + '" required></div>' +
             '<div class="form-group"><label class="form-label">Jam tutup</label><input type="time" id="shClose" class="form-control" value="' + (s.closed_at && !s.forgot_close ? wibTime(s.closed_at) : '') + '"></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label">Alasan koreksi</label><input type="text" id="shNote" class="form-control" maxlength="200" placeholder="Contoh: lupa tutup shift, pulang 21:00"></div>' +
+          '<div class="form-group"><label class="form-label">Alasan koreksi (wajib)</label><input type="text" id="shNote" class="form-control" maxlength="200" placeholder="Contoh: lupa tutup shift, pulang 21:00" required></div>' +
           '<div style="font-size:0.74rem;color:var(--text-muted);margin-bottom:12px;">Kosongkan jam tutup jika barber masih bertugas.</div>' +
           '<div style="display:flex;gap:8px;justify-content:flex-end;"><button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>' +
         '</form>';
@@ -2871,7 +3337,8 @@
 
     function submitShiftEdit(event, id) {
       event.preventDefault();
-      var payload = { id: id, open_time: document.getElementById('shOpen').value, close_time: document.getElementById('shClose').value, note: document.getElementById('shNote').value };
+      var payload = { id: id, open_time: document.getElementById('shOpen').value, close_time: document.getElementById('shClose').value, note: document.getElementById('shNote').value.trim() };
+      if (!payload.note) { showToast('warning', 'Alasan koreksi wajib diisi.'); return; }
       closeModal();
       showLoading('Menyimpan koreksi...');
       google.script.run
@@ -5841,7 +6308,7 @@
               '<button type="button" class="square-btn" style="width:42px;height:42px;' + (month >= cur ? 'opacity:.4;' : '') + '" onclick="shiftPayrollMonth(1)" ' + (month >= cur ? 'disabled' : '') + ' aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
             '</div>' +
           '</div>' +
-          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + tambahan proteksi gaji + bonus target. Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan, produk tanpa komisi). Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan, produk tanpa komisi). Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
         '</div>' +
         '<div id="payrollBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Menghitung gaji ' + escapeHtml(payrollMonthLabel(month)) + '...</div></div>';
       document.getElementById('mainContent').innerHTML = html;
@@ -6058,6 +6525,7 @@
             '<div><span>Komisi layanan <small>(' + commRule + ')</small></span><b>' + formatRupiah(r.commission) + '</b></div>' +
             (Number(r.salary_protection) > 0 ? payrollProtectionHtml(r) : '') +
             '<div><span>Bonus <small>(' + escapeHtml(bonusRule) + ')</small></span><b>' + formatRupiah(r.bonus) + '</b></div>' +
+            (Number(r.allowance) > 0 ? '<div><span>Uang harian <small>(absensi)</small></span><b>' + formatRupiah(r.allowance) + '</b></div>' : '') +
             '<div class="pr-total"><span>Total hak</span><b>' + formatRupiah(total) + '</b></div>' +
             (Number(r.advance) > 0 ? '<div class="pr-adv"><span>Potongan bon <small>(' + r.advance_count + ' bon)</small></span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' +
               '<div class="pr-total"><span>Gaji bersih</span><b>' + formatRupiah(r.net_total) + '</b></div>' : '') +
@@ -6206,6 +6674,8 @@
       var base = Math.min(Number(r.remaining_base), remain);
       var comm = Math.min(Number(r.remaining_commission), remain - base);
       var bonus = Math.min(Number(r.remaining_bonus), remain - base - comm);
+      var allow = Math.max(0, Math.min(Number(r.remaining_allowance || 0), remain - base - comm - bonus));
+      var showAllow = Number(r.allowance || 0) > 0 || Number(r.remaining_allowance || 0) !== 0;
       var html =
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">Catat Pembayaran Gaji</h3>' +
         '<div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(r.name) + (Number(r.branch_count || 1) > 1 ? ' &middot; ' + escapeHtml(getBranchName(r.branch_id)) : '') + ' &middot; ' + escapeHtml(payrollMonthLabel(r.month)) + ' &middot; sisa ' + formatRupiah(remain) + '</div>' +
@@ -6216,10 +6686,12 @@
           '</div>' +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Bonus (Rp)</label><input type="number" min="0" id="payBonus" class="form-control" value="' + Math.max(bonus, 0) + '" oninput="updatePayoutTotal()"></div>' +
+            (showAllow ? '<div class="form-group"><label class="form-label">Uang harian (Rp)</label><input type="number" min="0" id="payAllow" class="form-control" value="' + allow + '" oninput="updatePayoutTotal()"></div>' : '') +
+          (showAllow ? '</div><div class="grid-2">' : '') +
             '<div class="form-group"><label class="form-label">Status</label><select id="payStatus" class="form-control"><option value="paid">Sudah dibayar</option><option value="unpaid">Dicatat, belum dibayar</option></select></div>' +
           '</div>' +
           '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="payNotes" class="form-control" maxlength="200" placeholder="Contoh: transfer BCA, kasbon dipotong, dll."></div>' +
-          '<div class="reward-strip" style="margin-bottom:14px;padding:12px 14px;"><div class="tx"><b>Total dicatat</b><span id="payTotalHint">maks. ' + formatRupiah(remain) + '</span></div><b id="payTotal" style="font-size:1.1rem;color:var(--primary);">' + formatRupiah(base + comm + bonus) + '</b></div>' +
+          '<div class="reward-strip" style="margin-bottom:14px;padding:12px 14px;"><div class="tx"><b>Total dicatat</b><span id="payTotalHint">maks. ' + formatRupiah(remain) + '</span></div><b id="payTotal" style="font-size:1.1rem;color:var(--primary);">' + formatRupiah(base + comm + bonus + allow) + '</b></div>' +
           '<input type="hidden" id="payMax" value="' + remain + '">' +
           '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
@@ -6231,7 +6703,7 @@
 
     function updatePayoutTotal() {
       var v = function(id) { return Math.max(0, Number((document.getElementById(id) || {}).value || 0)); };
-      var t = v('payBase') + v('payComm') + v('payBonus');
+      var t = v('payBase') + v('payComm') + v('payBonus') + v('payAllow');
       var max = Number(document.getElementById('payMax').value || 0);
       var el = document.getElementById('payTotal');
       if (el) { el.textContent = formatRupiah(t); el.style.color = t > max ? 'var(--danger)' : 'var(--primary)'; }
@@ -6249,10 +6721,11 @@
         base_salary: Number(document.getElementById('payBase').value || 0),
         total_commission: Number(document.getElementById('payComm').value || 0),
         bonus_amount: Number(document.getElementById('payBonus').value || 0),
+        allowance_amount: Number((document.getElementById('payAllow') || {}).value || 0),
         status: document.getElementById('payStatus').value,
         notes: document.getElementById('payNotes').value
       };
-      var total = payload.base_salary + payload.total_commission + payload.bonus_amount;
+      var total = payload.base_salary + payload.total_commission + payload.bonus_amount + payload.allowance_amount;
       if (total <= 0) { showToast('warning', 'Total pembayaran harus lebih dari 0.'); return; }
       if (total > Number(r.remaining || 0) + 0.5) { showToast('warning', 'Total melebihi sisa gaji ' + formatRupiah(r.remaining) + '.'); return; }
       closeModal();
@@ -6285,7 +6758,9 @@
         'Layanan: ' + r.service_count + ' (omzet ' + formatRupiah(r.service_revenue) + ')',
         L('Gaji pokok', r.base_salary), L('Komisi layanan', r.commission)];
       if (Number(r.protection) > 0) t.push(L('Tambahan proteksi gaji', r.protection));
-      t.push(L('Bonus', r.bonus), '------------------', L('*Total hak*', r.total));
+      t.push(L('Bonus', r.bonus));
+      if (Number(r.allowance) > 0) t.push(L('Uang harian (absensi)', r.allowance));
+      t.push('------------------', L('*Total hak*', r.total));
       if (Number(r.advance) > 0) t.push('Potongan bon: -' + formatRupiah(r.advance), L('*Gaji bersih*', r.net_total));
       t.push(L('Sudah dibayar', r.paid));
       if (Number(r.recorded_unpaid) > 0) t.push(L('Dicatat belum dibayar', r.recorded_unpaid));
@@ -6312,6 +6787,7 @@
           line('Gaji pokok', r.base_salary) + line('Komisi layanan', r.commission) +
           (Number(r.protection) > 0 ? line('Tambahan proteksi gaji', r.protection) : '') +
           line('Bonus', r.bonus) +
+          (Number(r.allowance) > 0 ? line('Uang harian (absensi)', r.allowance) : '') +
           '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">' +
           line('Total hak', r.total, true) +
           (Number(r.advance) > 0 ? '<div class="pr-line"><span>Potongan bon (' + r.advance_count + ')</span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' + line('Gaji bersih', r.net_total, true) : '') +

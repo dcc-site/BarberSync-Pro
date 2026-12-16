@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v43",
-  "note": "Kasir: barber yang sudah buka shift tidak lagi tampil \"belum buka shift\"."
+  "version": "barbersync-shell-v44",
+  "note": "Fitur baru: Absensi & uang harian (jadwal bulanan, status telat, rekap, uang harian masuk gaji)."
 }
