@@ -5884,7 +5884,7 @@
         }
         // QR berisi nomor pelanggan (id), supaya mudah dicari/dipindai kasir
         var qr = qrcode(0, 'M'); qr.addData('BSM|' + c.id); qr.make();
-        var n = qr.getModuleCount(), box = 300, pad = 22, mod = Math.floor((box - pad * 2) / n), qs = mod * n;
+        var n = qr.getModuleCount(), box = 300, mod = Math.floor(box / (n + 8)), qs = mod * n; // zona tenang 4 modul di tiap sisi
         var bx = W - 64 - box, by = 150;
         ctx.fillStyle = '#fff'; rr(bx, by, box, box, 28); ctx.fill();
         var ox = bx + Math.round((box - qs) / 2), oy = by + Math.round((box - qs) / 2);
