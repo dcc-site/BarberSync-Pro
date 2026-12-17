@@ -4424,6 +4424,99 @@
       }, 50);
     }
 
+    /* --- Scan kartu member di Kasir: kamera membaca QR "BSM|<id pelanggan>" lalu memilih pelanggan --- */
+    function stopMemberScan() {
+      var sc = APP_STATE.memberScan;
+      if (!sc) return;
+      sc.stop = true;
+      if (sc.stream) sc.stream.getTracks().forEach(function(t) { t.stop(); });
+      APP_STATE.memberScan = null;
+    }
+    function memberScanResult(text) {
+      text = String(text || '').trim();
+      if (text.indexOf('BSM|') !== 0) return { error: 'QR ini bukan kartu member toko.' };
+      var id = text.slice(4);
+      var c = (APP_STATE.data.customers || []).find(function(x) { return x.id === id; });
+      return c ? { customer: c } : { error: 'Pelanggan tidak ditemukan di toko ini.' };
+    }
+    function memberScanPick(c) {
+      stopMemberScan();
+      closeModal();
+      setPosCustomer(c.id);
+      showToast('success', c.name + ' terpilih');
+    }
+    function openMemberScan() {
+      stopMemberScan();
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:10px;">Scan Kartu Member</h3>' +
+        '<div style="position:relative;background:#0B1B3F;border-radius:14px;overflow:hidden;aspect-ratio:1/1;">' +
+          '<video id="memberScanVideo" playsinline muted style="width:100%;height:100%;object-fit:cover;display:block;"></video>' +
+          '<div style="position:absolute;inset:18% 18%;border:3px solid rgba(255,255,255,.85);border-radius:18px;pointer-events:none;"></div>' +
+        '</div>' +
+        '<div id="memberScanMsg" style="font-size:0.82rem;color:var(--text-muted);margin:10px 0;min-height:20px;">Mengarahkan kamera ke QR di kartu pelanggan...</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">' +
+          '<label class="btn btn-secondary" style="cursor:pointer;margin:0;">Pilih foto QR<input type="file" accept="image/*" style="display:none;" onchange="onMemberScanImage(this)"></label>' +
+          '<button type="button" class="btn btn-secondary" onclick="stopMemberScan();closeModal()">Tutup</button>' +
+        '</div>');
+      var msg = function(t, bad) { var m = document.getElementById('memberScanMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--danger)' : 'var(--text-muted)'; } };
+      var sc = APP_STATE.memberScan = { stop: false, stream: null, last: '' };
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg('Kamera tidak tersedia di perangkat ini. Gunakan "Pilih foto QR".', true); return; }
+      Promise.all([loadQrisLib('decode'), navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })]).then(function(r) {
+        if (sc.stop || APP_STATE.memberScan !== sc) { r[1].getTracks().forEach(function(t) { t.stop(); }); return; }
+        sc.stream = r[1];
+        var v = document.getElementById('memberScanVideo');
+        if (!v) { stopMemberScan(); return; }
+        v.srcObject = sc.stream; v.play().catch(function() {});
+        var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+        var tick = function() {
+          if (sc.stop || !document.body.contains(v)) { stopMemberScan(); return; }
+          if (v.videoWidth) {
+            var scale = Math.min(1, 640 / v.videoWidth);
+            cv.width = Math.round(v.videoWidth * scale); cv.height = Math.round(v.videoHeight * scale);
+            cx.drawImage(v, 0, 0, cv.width, cv.height);
+            var d = cx.getImageData(0, 0, cv.width, cv.height);
+            var res = jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
+            if (res && res.data && res.data !== sc.last) {
+              sc.last = res.data;
+              var out = memberScanResult(res.data);
+              if (out.customer) { memberScanPick(out.customer); return; }
+              msg(out.error, true);
+            }
+          }
+          setTimeout(tick, 150);
+        };
+        tick();
+      }).catch(function(e) {
+        var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+        msg(denied ? 'Izin kamera ditolak. Izinkan kamera di browser, atau gunakan "Pilih foto QR".' : 'Kamera tidak bisa dibuka. Gunakan "Pilih foto QR".', true);
+      });
+    }
+    function onMemberScanImage(input) {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var msg = function(t) { var m = document.getElementById('memberScanMsg'); if (m) { m.textContent = t; m.style.color = 'var(--danger)'; } };
+      loadQrisLib('decode').then(function() {
+        return new Promise(function(resolve, reject) {
+          var img = new Image();
+          img.onload = function() {
+            var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+            var cv = document.createElement('canvas'); cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+            var cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, cv.width, cv.height);
+            var d = cx.getImageData(0, 0, cv.width, cv.height);
+            var res = jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
+            URL.revokeObjectURL(img.src);
+            res ? resolve(res.data) : reject(new Error('QR tidak terbaca. Gunakan foto yang jelas dan tidak terpotong.'));
+          };
+          img.onerror = function() { reject(new Error('File bukan gambar yang dapat dibaca.')); };
+          img.src = URL.createObjectURL(file);
+        });
+      }).then(function(text) {
+        var out = memberScanResult(text);
+        out.customer ? memberScanPick(out.customer) : msg(out.error);
+      }).catch(function(e) { msg(e.message); });
+      input.value = '';
+    }
+
     function posCustomerBlockHtml() {
       var pos = APP_STATE.pos;
       var c = pos.selectedCustomerId ? (APP_STATE.data.customers || []).find(function(x) { return x.id === pos.selectedCustomerId; }) : null;
@@ -4447,7 +4540,10 @@
       return '<div class="form-group cs-wrap">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">' +
             '<label class="form-label" for="posCustName" style="margin:0;">Pelanggan</label>' +
-            '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="saveTypedCustomer()">+ Pelanggan Baru</button>' +
+            '<span style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="openMemberScan()"><i data-lucide="scan-line" style="width:13px;height:13px;"></i> Scan Kartu</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="saveTypedCustomer()">+ Pelanggan Baru</button>' +
+            '</span>' +
           '</div>' +
           '<label class="pos-search" style="max-width:none;"><i data-lucide="user"></i><input type="text" id="posCustName" class="form-control" autocomplete="off" placeholder="Ketik nama pelanggan..." value="' + escapeHtml(pos.custQuery || '') + '" oninput="onPosCustInput(this.value)"></label>' +
           '<div id="posCustSuggest">' + custSuggestHtml() + '</div>' +
@@ -5705,6 +5801,7 @@
           '<td><span class="badge badge-amber"><i data-lucide="star" style="width:12px;height:12px;"></i> ' + (c.loyalty_points || 0) + ' Pts</span></td>' +
           '<td>' +
             '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openMemberCard(\'' + c.id + '\')"><i data-lucide="id-card" style="width:13px;height:13px;"></i> Kartu</button>' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="openCustomerModal(\'' + c.id + '\')">Edit</button>' +
               (isOwnerOrManager ? '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteCustomer(\'' + c.id + '\')">Hapus</button>' : '') +
             '</div>' +
@@ -5738,6 +5835,122 @@
 
       document.getElementById('mainContent').innerHTML = html;
       if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    /* =========================================================================
+       KARTU MEMBER DIGITAL (gambar PNG ukuran kartu 85,6 x 54 mm, bisa diunduh, dibagikan, atau dicetak)
+       Dibuat di perangkat dari data pelanggan; tidak memuat poin karena poin berubah setiap transaksi.
+       ========================================================================= */
+    function memberNo(c) { return 'M-' + String(c.id).replace(/[^A-Za-z0-9]/g, '').slice(-6).toUpperCase(); }
+    function memberFitText(ctx, text, maxW, size, weight) {
+      var s = size;
+      do { ctx.font = weight + ' ' + s + 'px Poppins, Arial, sans-serif'; if (ctx.measureText(text).width <= maxW || s <= 24) break; s -= 2; } while (true);
+      var t = String(text);
+      while (ctx.measureText(t).width > maxW && t.length > 1) t = t.slice(0, -1);
+      return t === String(text) ? t : t.replace(/\s+$/, '') + '…';
+    }
+    function drawMemberCard(c, canvas) {
+      var W = 1011, H = 638, shop = (APP_STATE.data.settings || {}).shop_name || 'BarberSync Pro';
+      canvas.width = W; canvas.height = H;
+      var ctx = canvas.getContext('2d');
+      var rr = function(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+      var fontsReady = (document.fonts && document.fonts.load) ? Promise.all([document.fonts.load('700 40px Poppins'), document.fonts.load('500 40px Poppins')]).catch(function() {}) : Promise.resolve();
+      return Promise.all([loadQrisLib('encode'), fontsReady]).then(function() {
+        ctx.clearRect(0, 0, W, H);
+        rr(0, 0, W, H, 44); ctx.save(); ctx.clip();
+        var g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0F2A66'); g.addColorStop(1, '#1D4FCB');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.arc(W - 40, -20, 340, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.beginPath(); ctx.arc(120, H + 80, 300, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+        var left = 64, textW = 540;
+        ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '500 26px Poppins, Arial, sans-serif';
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
+        ctx.fillText('KARTU MEMBER', left, 92);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+        ctx.fillStyle = '#fff';
+        ctx.fillText(memberFitText(ctx, shop, textW, 46, '700'), left, 160);
+        ctx.fillStyle = '#F6C453'; ctx.fillRect(left, 190, 90, 6);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(memberFitText(ctx, c.name, textW, 56, '700'), left, 440);
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.font = '500 32px Poppins, Arial, sans-serif';
+        ctx.fillText(memberNo(c), left, 500);
+        var since = c.created_at ? new Date(c.created_at) : null;
+        if (since && !isNaN(since)) {
+          ctx.font = '500 24px Poppins, Arial, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.fillText('Member sejak ' + ID_MONTHS_FULL[since.getMonth()] + ' ' + since.getFullYear(), left, 548);
+        }
+        // QR berisi nomor pelanggan (id), supaya mudah dicari/dipindai kasir
+        var qr = qrcode(0, 'M'); qr.addData('BSM|' + c.id); qr.make();
+        var n = qr.getModuleCount(), box = 300, mod = Math.floor(box / (n + 8)), qs = mod * n; // zona tenang 4 modul di tiap sisi
+        var bx = W - 64 - box, by = 150;
+        ctx.fillStyle = '#fff'; rr(bx, by, box, box, 28); ctx.fill();
+        var ox = bx + Math.round((box - qs) / 2), oy = by + Math.round((box - qs) / 2);
+        ctx.fillStyle = '#0B1B3F';
+        for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(ox + k * mod, oy + r * mod, mod, mod);
+        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center'; ctx.font = '500 22px Poppins, Arial, sans-serif';
+        ctx.fillText('Tunjukkan ke kasir', bx + box / 2, by + box + 44);
+      });
+    }
+    function openMemberCard(id) {
+      var c = APP_STATE.data.customers.find(function(x) { return x.id === id; });
+      if (!c) return;
+      APP_STATE.memberCardId = id;
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:12px;">Kartu Member</h3>' +
+        '<canvas id="memberCanvas" style="width:100%;height:auto;aspect-ratio:1011/638;border-radius:14px;box-shadow:0 6px 18px rgba(15,23,42,.18);display:block;"></canvas>' +
+        '<div style="font-size:0.76rem;color:var(--text-muted);margin:10px 0 14px;">Gambar berukuran kartu (85,6 x 54 mm). Unduh untuk dicetak sendiri, atau kirim ke pelanggan.</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">' +
+          '<button type="button" class="btn btn-secondary" onclick="closeModal()">Tutup</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="printMemberCard()"><i data-lucide="printer" style="width:15px;height:15px;"></i> Cetak</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="downloadMemberCard()"><i data-lucide="download" style="width:15px;height:15px;"></i> Unduh</button>' +
+          '<button type="button" class="btn btn-primary" onclick="shareMemberCard()"><i data-lucide="send" style="width:15px;height:15px;"></i> Kirim</button>' +
+        '</div>');
+      drawMemberCard(c, document.getElementById('memberCanvas')).catch(function(e) { showToast('error', (e && e.message) || 'Gagal membuat kartu.'); });
+    }
+    function memberCardBlob() {
+      return new Promise(function(resolve, reject) {
+        var cv = document.getElementById('memberCanvas');
+        if (!cv) return reject(new Error('Kartu belum siap.'));
+        cv.toBlob(function(b) { b ? resolve(b) : reject(new Error('Gagal membuat gambar.')); }, 'image/png');
+      });
+    }
+    function memberCardFileName() {
+      var c = APP_STATE.data.customers.find(function(x) { return x.id === APP_STATE.memberCardId; }) || {};
+      return 'kartu-member-' + String(c.name || 'pelanggan').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.png';
+    }
+    function downloadMemberCard() {
+      memberCardBlob().then(function(b) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = memberCardFileName();
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
+      }).catch(function(e) { showToast('error', e.message); });
+    }
+    function shareMemberCard() {
+      var c = APP_STATE.data.customers.find(function(x) { return x.id === APP_STATE.memberCardId; });
+      if (!c) return;
+      var shop = (APP_STATE.data.settings || {}).shop_name || 'BarberSync Pro';
+      var text = 'Kartu member ' + shop + ' untuk ' + c.name + ' (' + memberNo(c) + '). Simpan gambar ini dan tunjukkan saat berkunjung.';
+      memberCardBlob().then(function(b) {
+        var file = new File([b], memberCardFileName(), { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          return navigator.share({ files: [file], text: text }).catch(function(e) { if (e && e.name !== 'AbortError') throw e; });
+        }
+        // perangkat tanpa fitur bagikan gambar: unduh dulu, lalu buka WhatsApp untuk dilampirkan manual
+        downloadMemberCard();
+        showToast('info', 'Gambar diunduh. Lampirkan di WhatsApp.');
+        window.open('https://wa.me/' + waPhone(c.phone) + '?text=' + encodeURIComponent(text), '_blank');
+      }).catch(function(e) { showToast('error', (e && e.message) || 'Gagal membagikan kartu.'); });
+    }
+    function printMemberCard() {
+      var cv = document.getElementById('memberCanvas');
+      if (!cv) return;
+      var w = window.open('', '_blank');
+      if (!w) { showToast('warning', 'Pop-up diblokir. Gunakan tombol Unduh lalu cetak gambarnya.'); return; }
+      w.document.write('<!DOCTYPE html><html><head><title>Kartu Member</title><style>@page{size:A4;margin:12mm}body{margin:0}img{width:85.6mm;height:54mm;display:block}</style></head><body><img src="' + cv.toDataURL('image/png') + '"></body></html>');
+      w.document.close();
+      w.onload = function() { w.focus(); w.print(); };
     }
 
     function setCustomerSearch(v) {
