@@ -5855,7 +5855,17 @@
       var ctx = canvas.getContext('2d');
       var rr = function(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
       var fontsReady = (document.fonts && document.fonts.load) ? Promise.all([document.fonts.load('700 40px Poppins'), document.fonts.load('500 40px Poppins')]).catch(function() {}) : Promise.resolve();
-      return Promise.all([loadQrisLib('encode'), fontsReady]).then(function() {
+      // logo toko = URL logo kustom di Pengaturan Toko (logo bawaan BarberSync tidak dipakai); gagal dimuat -> kartu tanpa logo
+      var logoUrl = String((APP_STATE.data.settings || {}).logo_url || '').trim();
+      var logoP = logoUrl ? new Promise(function(resolve) {
+        var im = new Image(); im.crossOrigin = 'anonymous';
+        var t = setTimeout(function() { resolve(null); }, 8000);
+        im.onload = function() { clearTimeout(t); resolve(im.naturalWidth ? im : null); };
+        im.onerror = function() { clearTimeout(t); resolve(null); };
+        im.src = logoUrl;
+      }) : Promise.resolve(null);
+      return Promise.all([loadQrisLib('encode'), fontsReady, logoP]).then(function(rs) {
+        var logo = rs[2];
         ctx.clearRect(0, 0, W, H);
         rr(0, 0, W, H, 44); ctx.save(); ctx.clip();
         var g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0F2A66'); g.addColorStop(1, '#1D4FCB');
@@ -5864,14 +5874,23 @@
         ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.beginPath(); ctx.arc(120, H + 80, 300, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
         ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
-        var left = 64, textW = 540;
+        var left = 64, textW = 540, hx = left;
+        if (logo) {
+          // logo di kotak putih bersudut bulat, diskalakan utuh tanpa terpotong
+          var ls = 112, lx = left, ly = 52;
+          ctx.fillStyle = '#fff'; rr(lx, ly, ls, ls, 24); ctx.fill();
+          var k = Math.min((ls - 20) / logo.naturalWidth, (ls - 20) / logo.naturalHeight);
+          var lw = logo.naturalWidth * k, lh = logo.naturalHeight * k;
+          ctx.drawImage(logo, lx + (ls - lw) / 2, ly + (ls - lh) / 2, lw, lh);
+          hx = left + ls + 28; textW = 540 - (ls + 28);
+        }
         ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '500 26px Poppins, Arial, sans-serif';
         if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
-        ctx.fillText('KARTU MEMBER', left, 92);
+        ctx.fillText('KARTU MEMBER', hx, logo ? 92 : 92);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
         ctx.fillStyle = '#fff';
-        ctx.fillText(memberFitText(ctx, shop, textW, 46, '700'), left, 160);
-        ctx.fillStyle = '#F6C453'; ctx.fillRect(left, 190, 90, 6);
+        ctx.fillText(memberFitText(ctx, shop, textW, 46, '700'), hx, logo ? 146 : 160);
+        ctx.fillStyle = '#F6C453'; ctx.fillRect(left, logo ? 190 : 190, 90, 6);
         ctx.fillStyle = '#fff';
         ctx.fillText(memberFitText(ctx, c.name, textW, 56, '700'), left, 440);
         ctx.fillStyle = 'rgba(255,255,255,0.85)';
@@ -5892,6 +5911,7 @@
         for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(ox + k * mod, oy + r * mod, mod, mod);
         ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center'; ctx.font = '500 22px Poppins, Arial, sans-serif';
         ctx.fillText('Tunjukkan ke kasir', bx + box / 2, by + box + 44);
+        return { hadLogoUrl: !!logoUrl, logo: !!logo };
       });
     }
     function openMemberCard(id) {
@@ -5908,7 +5928,9 @@
           '<button type="button" class="btn btn-secondary" onclick="downloadMemberCard()"><i data-lucide="download" style="width:15px;height:15px;"></i> Unduh</button>' +
           '<button type="button" class="btn btn-primary" onclick="shareMemberCard()"><i data-lucide="send" style="width:15px;height:15px;"></i> Kirim</button>' +
         '</div>');
-      drawMemberCard(c, document.getElementById('memberCanvas')).catch(function(e) { showToast('error', (e && e.message) || 'Gagal membuat kartu.'); });
+      drawMemberCard(c, document.getElementById('memberCanvas')).then(function(r) {
+        if (r && r.hadLogoUrl && !r.logo) showToast('warning', 'Logo toko tidak bisa dimuat, kartu dibuat tanpa logo.');
+      }).catch(function(e) { showToast('error', (e && e.message) || 'Gagal membuat kartu.'); });
     }
     function memberCardBlob() {
       return new Promise(function(resolve, reject) {

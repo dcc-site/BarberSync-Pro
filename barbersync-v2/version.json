@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v45",
-  "note": "Fitur baru: Kartu Member digital (gambar kartu per pelanggan, bisa diunduh, dikirim, atau dicetak)."
+  "version": "barbersync-shell-v46",
+  "note": "Kartu member kini memuat logo toko (dari URL logo di Pengaturan Toko)."
 }
