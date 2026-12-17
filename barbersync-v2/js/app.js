@@ -7850,7 +7850,20 @@
               '<div class="form-group"><label class="form-label">Nama Barbershop</label><input type="text" id="setShopName" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_name || '') + '" required></div>' +
               '<div class="form-group"><label class="form-label">Alamat Lengkap</label><input type="text" id="setShopAddr" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_address || '') + '"></div>' +
               '<div class="form-group"><label class="form-label">Nomor WhatsApp Toko</label><input type="text" id="setShopPhone" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_phone || '') + '"></div>' +
-              '<div class="form-group"><label class="form-label">URL Logo Kustom (Opsional)</label><input type="text" id="setLogoUrl" class="form-control" placeholder="Kosongkan untuk logo bawaan BarberSync Pro" value="' + escapeHtml(s.logo_url || '') + '"></div>' +
+              '<div class="form-group"><label class="form-label">Logo Toko (Opsional)</label>' +
+                '<input type="hidden" id="setLogoUrl" value="' + escapeHtml(s.logo_url || '') + '">' +
+                '<div class="logo-up">' +
+                  '<div class="logo-prev" id="logoPrev"></div>' +
+                  '<div class="logo-up-side">' +
+                    '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                      '<label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;"><i data-lucide="upload" style="width:14px;height:14px;"></i> Unggah Logo<input type="file" accept="image/*" style="display:none;" onchange="onLogoPicked(this)"></label>' +
+                      '<button type="button" class="btn btn-secondary btn-sm" id="logoRemove" onclick="clearLogo()">Hapus Logo</button>' +
+                    '</div>' +
+                    '<label class="logo-chk"><input type="checkbox" id="logoRmBg" onchange="logoApply()"> Hapus latar putih/polos otomatis</label>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="att-hint">Kosongkan untuk logo bawaan BarberSync Pro. PNG dengan latar transparan paling bagus. JPG tidak punya transparansi; centang opsi di atas untuk menghapus latar polosnya. Ketuk Simpan setelah memilih logo.</div>' +
+                '<details class="pr-how" style="margin-top:8px;"><summary>Atau pakai link gambar</summary><input type="text" id="setLogoLink" class="form-control" style="margin-top:8px;" placeholder="https://..." value="' + escapeHtml(/^https?:/i.test(s.logo_url || '') ? s.logo_url : '') + '" oninput="onLogoLink(this.value)"></details></div>' +
               '<div class="set-sub">Format Struk</div>' +
               '<div class="grid-2">' +
                 '<div class="form-group"><label class="form-label">Lebar kertas</label><select id="setPaper" class="form-control" onchange="drawReceiptPreview()">' +
@@ -7898,7 +7911,7 @@
         '</div>';
 
       document.getElementById('mainContent').innerHTML = html;
-      drawReceiptPreview();
+      drawReceiptPreview(); logoPreviewRefresh();
     }
 
     function confirmClearSampleData() {
@@ -8178,6 +8191,67 @@
             .deleteUserAccount(APP_STATE.authToken, id);
         }
       });
+    }
+
+    /* --- Unggah logo toko: dikecilkan di perangkat (maks. 256 px, PNG agar transparansi tetap) lalu disimpan sebagai gambar di pengaturan toko --- */
+    function logoPreviewRefresh() {
+      var box = document.getElementById('logoPrev'), h = document.getElementById('setLogoUrl');
+      if (!box || !h) return;
+      var src = h.value.trim();
+      box.innerHTML = '<img alt="Logo toko" src="' + (src ? escapeHtml(src) : window.getLogoFallbackSvg('icon')) + '" onerror="this.onerror=null;this.src=window.getLogoFallbackSvg(\'icon\')">';
+      var rm = document.getElementById('logoRemove'); if (rm) rm.style.display = src ? '' : 'none';
+    }
+    function logoRemoveBg(cv) {
+      var cx = cv.getContext('2d'), w = cv.width, h = cv.height, img = cx.getImageData(0, 0, w, h), d = img.data;
+      var corners = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]].map(function(p) { var i = (p[1] * w + p[0]) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; });
+      if (corners.some(function(c) { return c[3] < 200; })) return false; // sudah ada bagian transparan di sudut
+      var bg = [0, 1, 2].map(function(k) { return corners.reduce(function(t, c) { return t + c[k]; }, 0) / 4; });
+      var near = function(i) { var dr = d[i] - bg[0], dg = d[i + 1] - bg[1], db = d[i + 2] - bg[2]; return dr * dr + dg * dg + db * db <= 55 * 55; };
+      var seen = new Uint8Array(w * h), stack = [], x, y;
+      var push = function(px, py) { var p = py * w + px; if (!seen[p] && near(p * 4)) { seen[p] = 1; stack.push(p); } };
+      for (x = 0; x < w; x++) { push(x, 0); push(x, h - 1); }
+      for (y = 0; y < h; y++) { push(0, y); push(w - 1, y); }
+      while (stack.length) {
+        var p = stack.pop(); d[p * 4 + 3] = 0; x = p % w; y = (p - x) / w;
+        if (x > 0) push(x - 1, y); if (x < w - 1) push(x + 1, y); if (y > 0) push(x, y - 1); if (y < h - 1) push(x, y + 1);
+      }
+      cx.putImageData(img, 0, 0);
+      return true;
+    }
+    function logoProcess(img, removeBg) {
+      var iw = img.naturalWidth || img.width || 256, ih = img.naturalHeight || img.height || 256, size = 256, out = '';
+      do {
+        var k = Math.min(1, size / Math.max(iw, ih)), cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(iw * k)); cv.height = Math.max(1, Math.round(ih * k));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        if (removeBg) logoRemoveBg(cv);
+        out = cv.toDataURL('image/png');
+        size = Math.round(size * 0.75);
+      } while (out.length > 150000 && size >= 64);
+      return out.length > 150000 ? '' : out;
+    }
+    function logoApply() {
+      var o = APP_STATE.logoOrig, h = document.getElementById('setLogoUrl');
+      if (!o || !h) return;
+      var rm = document.getElementById('logoRmBg'), url = logoProcess(o, !!(rm && rm.checked));
+      if (!url) { showToast('error', 'Gambar terlalu rumit untuk dijadikan logo. Gunakan gambar yang lebih sederhana.'); return; }
+      h.value = url; var l = document.getElementById('setLogoLink'); if (l) l.value = '';
+      logoPreviewRefresh(); drawReceiptPreview();
+    }
+    function onLogoPicked(input) {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { showToast('warning', 'File harus berupa gambar (PNG atau JPG).'); input.value = ''; return; }
+      if (file.size > 8 * 1024 * 1024) { showToast('warning', 'Ukuran file maksimal 8 MB.'); input.value = ''; return; }
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function() { URL.revokeObjectURL(url); APP_STATE.logoOrig = img; logoApply(); showToast('success', 'Logo siap. Ketuk Simpan untuk memakainya.'); };
+      img.onerror = function() { URL.revokeObjectURL(url); showToast('error', 'File gambar tidak bisa dibaca.'); };
+      img.src = url; input.value = '';
+    }
+    function onLogoLink(v) { var h = document.getElementById('setLogoUrl'); if (h) { h.value = String(v || '').trim(); APP_STATE.logoOrig = null; logoPreviewRefresh(); drawReceiptPreview(); } }
+    function clearLogo() {
+      var h = document.getElementById('setLogoUrl'), l = document.getElementById('setLogoLink');
+      if (h) h.value = ''; if (l) l.value = ''; APP_STATE.logoOrig = null; logoPreviewRefresh(); drawReceiptPreview();
     }
 
     function readShopSettingsForm() {

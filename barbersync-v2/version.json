@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v46",
-  "note": "Kartu member kini memuat logo toko (dari URL logo di Pengaturan Toko)."
+  "version": "barbersync-shell-v47",
+  "note": "Pengaturan Toko: tombol Unggah Logo (tanpa perlu link), dengan opsi hapus latar putih otomatis."
 }

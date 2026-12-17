@@ -1579,3 +1579,12 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
 .att-switch { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-size: 0.9rem; }
 .att-switch input { width: 20px; height: 20px; margin-top: 2px; flex-shrink: 0; }
 .att-switch small { color: var(--text-muted); font-size: 0.76rem; }
+
+/* ---------- Unggah logo toko ---------- */
+.logo-up { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.logo-prev { width: 96px; height: 96px; border-radius: 16px; border: 1px solid var(--border); flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  background-color: #fff; background-image: linear-gradient(45deg, #E5EAF2 25%, transparent 25%, transparent 75%, #E5EAF2 75%), linear-gradient(45deg, #E5EAF2 25%, transparent 25%, transparent 75%, #E5EAF2 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px; }
+.logo-prev img { max-width: 88%; max-height: 88%; object-fit: contain; }
+.logo-up-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1; }
+.logo-chk { display: flex; gap: 8px; align-items: center; font-size: 0.8rem; cursor: pointer; }
+.logo-chk input { width: 18px; height: 18px; }
