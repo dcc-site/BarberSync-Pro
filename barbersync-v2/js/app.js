@@ -4424,6 +4424,99 @@
       }, 50);
     }
 
+    /* --- Scan kartu member di Kasir: kamera membaca QR "BSM|<id pelanggan>" lalu memilih pelanggan --- */
+    function stopMemberScan() {
+      var sc = APP_STATE.memberScan;
+      if (!sc) return;
+      sc.stop = true;
+      if (sc.stream) sc.stream.getTracks().forEach(function(t) { t.stop(); });
+      APP_STATE.memberScan = null;
+    }
+    function memberScanResult(text) {
+      text = String(text || '').trim();
+      if (text.indexOf('BSM|') !== 0) return { error: 'QR ini bukan kartu member toko.' };
+      var id = text.slice(4);
+      var c = (APP_STATE.data.customers || []).find(function(x) { return x.id === id; });
+      return c ? { customer: c } : { error: 'Pelanggan tidak ditemukan di toko ini.' };
+    }
+    function memberScanPick(c) {
+      stopMemberScan();
+      closeModal();
+      setPosCustomer(c.id);
+      showToast('success', c.name + ' terpilih');
+    }
+    function openMemberScan() {
+      stopMemberScan();
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:10px;">Scan Kartu Member</h3>' +
+        '<div style="position:relative;background:#0B1B3F;border-radius:14px;overflow:hidden;aspect-ratio:1/1;">' +
+          '<video id="memberScanVideo" playsinline muted style="width:100%;height:100%;object-fit:cover;display:block;"></video>' +
+          '<div style="position:absolute;inset:18% 18%;border:3px solid rgba(255,255,255,.85);border-radius:18px;pointer-events:none;"></div>' +
+        '</div>' +
+        '<div id="memberScanMsg" style="font-size:0.82rem;color:var(--text-muted);margin:10px 0;min-height:20px;">Mengarahkan kamera ke QR di kartu pelanggan...</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">' +
+          '<label class="btn btn-secondary" style="cursor:pointer;margin:0;">Pilih foto QR<input type="file" accept="image/*" style="display:none;" onchange="onMemberScanImage(this)"></label>' +
+          '<button type="button" class="btn btn-secondary" onclick="stopMemberScan();closeModal()">Tutup</button>' +
+        '</div>');
+      var msg = function(t, bad) { var m = document.getElementById('memberScanMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--danger)' : 'var(--text-muted)'; } };
+      var sc = APP_STATE.memberScan = { stop: false, stream: null, last: '' };
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg('Kamera tidak tersedia di perangkat ini. Gunakan "Pilih foto QR".', true); return; }
+      Promise.all([loadQrisLib('decode'), navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })]).then(function(r) {
+        if (sc.stop || APP_STATE.memberScan !== sc) { r[1].getTracks().forEach(function(t) { t.stop(); }); return; }
+        sc.stream = r[1];
+        var v = document.getElementById('memberScanVideo');
+        if (!v) { stopMemberScan(); return; }
+        v.srcObject = sc.stream; v.play().catch(function() {});
+        var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+        var tick = function() {
+          if (sc.stop || !document.body.contains(v)) { stopMemberScan(); return; }
+          if (v.videoWidth) {
+            var scale = Math.min(1, 640 / v.videoWidth);
+            cv.width = Math.round(v.videoWidth * scale); cv.height = Math.round(v.videoHeight * scale);
+            cx.drawImage(v, 0, 0, cv.width, cv.height);
+            var d = cx.getImageData(0, 0, cv.width, cv.height);
+            var res = jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'dontInvert' });
+            if (res && res.data && res.data !== sc.last) {
+              sc.last = res.data;
+              var out = memberScanResult(res.data);
+              if (out.customer) { memberScanPick(out.customer); return; }
+              msg(out.error, true);
+            }
+          }
+          setTimeout(tick, 150);
+        };
+        tick();
+      }).catch(function(e) {
+        var denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+        msg(denied ? 'Izin kamera ditolak. Izinkan kamera di browser, atau gunakan "Pilih foto QR".' : 'Kamera tidak bisa dibuka. Gunakan "Pilih foto QR".', true);
+      });
+    }
+    function onMemberScanImage(input) {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      var msg = function(t) { var m = document.getElementById('memberScanMsg'); if (m) { m.textContent = t; m.style.color = 'var(--danger)'; } };
+      loadQrisLib('decode').then(function() {
+        return new Promise(function(resolve, reject) {
+          var img = new Image();
+          img.onload = function() {
+            var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+            var cv = document.createElement('canvas'); cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+            var cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, cv.width, cv.height);
+            var d = cx.getImageData(0, 0, cv.width, cv.height);
+            var res = jsQR(d.data, cv.width, cv.height, { inversionAttempts: 'attemptBoth' });
+            URL.revokeObjectURL(img.src);
+            res ? resolve(res.data) : reject(new Error('QR tidak terbaca. Gunakan foto yang jelas dan tidak terpotong.'));
+          };
+          img.onerror = function() { reject(new Error('File bukan gambar yang dapat dibaca.')); };
+          img.src = URL.createObjectURL(file);
+        });
+      }).then(function(text) {
+        var out = memberScanResult(text);
+        out.customer ? memberScanPick(out.customer) : msg(out.error);
+      }).catch(function(e) { msg(e.message); });
+      input.value = '';
+    }
+
     function posCustomerBlockHtml() {
       var pos = APP_STATE.pos;
       var c = pos.selectedCustomerId ? (APP_STATE.data.customers || []).find(function(x) { return x.id === pos.selectedCustomerId; }) : null;
@@ -4447,7 +4540,10 @@
       return '<div class="form-group cs-wrap">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">' +
             '<label class="form-label" for="posCustName" style="margin:0;">Pelanggan</label>' +
-            '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="saveTypedCustomer()">+ Pelanggan Baru</button>' +
+            '<span style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="openMemberScan()"><i data-lucide="scan-line" style="width:13px;height:13px;"></i> Scan Kartu</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" style="min-height:28px;padding:2px 10px;font-size:0.72rem;" onclick="saveTypedCustomer()">+ Pelanggan Baru</button>' +
+            '</span>' +
           '</div>' +
           '<label class="pos-search" style="max-width:none;"><i data-lucide="user"></i><input type="text" id="posCustName" class="form-control" autocomplete="off" placeholder="Ketik nama pelanggan..." value="' + escapeHtml(pos.custQuery || '') + '" oninput="onPosCustInput(this.value)"></label>' +
           '<div id="posCustSuggest">' + custSuggestHtml() + '</div>' +
