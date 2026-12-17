@@ -9,9 +9,8 @@ def place(buf,x,t,g=1.0):
     if i<len(buf): buf[i:j]+=x[:j-i]*g
 # --- narration
 narr=np.zeros((N,2),np.float32)
-for k in ['n1','n2','n3','n4','n5','n6','n7','n8']:
-    x=dec(f'audio/{k}.mp3'); x=x/ (np.abs(x).max()+1e-9)*.9
-    place(narr,x,TL[k]['s'])
+x=dec('vm.mp3'); x=x/(np.abs(x).max()+1e-9)*.9
+place(narr,x,0)
 # --- sfx
 base={'whoosh':.45,'scribble':.55,'paper':.55,'cardswish':.55,'pop':.5,'beep':.5,'ding':.45,'kaching':.55,'sparkle':.55,'tick':.4,'thud':.85}
 cache={}
