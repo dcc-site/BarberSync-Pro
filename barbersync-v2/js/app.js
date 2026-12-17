@@ -5795,7 +5795,7 @@
         ctx.fillStyle = '#0B1B3F';
         for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(ox + k * mod, oy + r * mod, mod, mod);
         ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center'; ctx.font = '500 22px Poppins, Arial, sans-serif';
-        ctx.fillText('Tunjukkan saat bayar', bx + box / 2, by + box + 44);
+        ctx.fillText('Tunjukkan ke kasir', bx + box / 2, by + box + 44);
       });
     }
     function openMemberCard(id) {
