@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1920px;overflow:hidden;background:#0B1B3F;font-family:Inter,'Liberation Sans',sans-serif;-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:0;top:0;width:1080px;height:1920px;overflow:hidden;background:#10162a}
+.abs{position:absolute}.fill{left:0;top:0;width:1080px;height:1920px}
+.gold{color:#F6C453}
+/* background */
+#bg0{background:linear-gradient(180deg,#232b42,#10162a)}
+#bg1{background:radial-gradient(1000px 900px at 85% 8%,#2f6dff 0%,rgba(47,109,255,0) 62%),radial-gradient(1100px 1000px at 0% 100%,#1a45b0 0%,rgba(26,69,176,0) 60%),linear-gradient(165deg,#0F2A66,#091a45 75%)}
+#grid{background-image:linear-gradient(rgba(255,255,255,.045) 2px,transparent 2px),linear-gradient(90deg,rgba(255,255,255,.045) 2px,transparent 2px);background-size:90px 90px}
+.pt{position:absolute;border-radius:50%;background:#fff}
+/* titles */
+.title{position:absolute;left:40px;width:1000px;text-align:center;color:#fff;font-weight:800;font-size:86px;line-height:1.06;letter-spacing:-1.5px;text-shadow:0 6px 30px rgba(0,0,0,.3)}
+.title em{font-style:normal;color:#F6C453}
+.w{display:inline-block;margin:0 10px}
+/* subtitles */
+#sub{position:absolute;left:50px;width:980px;top:1585px;text-align:center;color:#fff;font-weight:800;font-size:58px;line-height:1.18;text-shadow:0 4px 18px rgba(0,0,0,.65),0 0 4px rgba(0,0,0,.4);letter-spacing:-.5px}
+#sub .sh{color:#F6C453}
+/* hero card */
+#card{position:absolute;left:0;top:0;width:1011px;height:638px;will-change:transform}
+.cbody{position:absolute;inset:0;border-radius:44px;overflow:hidden;background:linear-gradient(135deg,#0F2A66,#1D4FCB);box-shadow:0 50px 110px rgba(0,0,0,.5),0 0 0 2px rgba(255,255,255,.12) inset}
+.c1{position:absolute;width:680px;height:680px;border-radius:50%;background:rgba(255,255,255,.07);left:631px;top:-360px}
+.c2{position:absolute;width:600px;height:600px;border-radius:50%;background:rgba(255,255,255,.05);left:-180px;top:418px}
+.clogo{position:absolute;left:64px;top:52px;width:112px;height:112px;border-radius:24px;background:#fff;display:flex;align-items:center;justify-content:center}
+.ckick{position:absolute;left:204px;top:62px;font-size:26px;font-weight:500;letter-spacing:6px;color:rgba(255,255,255,.75)}
+.cshop{position:absolute;left:204px;top:104px;font-size:48px;font-weight:700;color:#fff;white-space:nowrap}
+.cgold{position:absolute;left:64px;top:190px;width:90px;height:6px;background:#F6C453}
+.cname{position:absolute;left:64px;top:386px;font-size:58px;font-weight:700;color:#fff;white-space:nowrap}
+.cno{position:absolute;left:64px;top:462px;font-size:34px;font-weight:500;color:rgba(255,255,255,.85)}
+.csince{position:absolute;left:64px;top:524px;font-size:25px;font-weight:500;color:rgba(255,255,255,.65)}
+.cqr{position:absolute;left:647px;top:150px;width:300px;height:300px;border-radius:28px;background:#fff;padding:37px}
+.cqrl{position:absolute;left:647px;width:300px;top:468px;text-align:center;font-size:23px;font-weight:500;color:rgba(255,255,255,.85)}
+.cshine{position:absolute;top:-100px;left:-400px;width:260px;height:900px;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.28),rgba(255,255,255,0));transform:rotate(18deg)}
+.hl{position:absolute;border:6px solid #F6C453;border-radius:26px;box-shadow:0 0 40px rgba(246,196,83,.8),0 0 0 4px rgba(246,196,83,.18);opacity:0}
+.tag{position:absolute;background:#F6C453;color:#0B1B3F;font-weight:800;font-size:34px;padding:8px 26px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.35);opacity:0;white-space:nowrap}
+/* chips */
+.chip{position:absolute;width:300px;height:112px;border-radius:999px;background:#fff;color:#0F2A66;font-weight:800;font-size:38px;display:flex;align-items:center;justify-content:center;gap:16px;box-shadow:0 16px 40px rgba(0,0,0,.3);opacity:0}
+.chip .ci{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+/* phone */
+#phone{position:absolute;left:240px;top:370px;width:600px;height:1130px;border-radius:88px;background:linear-gradient(145deg,#2a3350,#0a0e1c);box-shadow:0 60px 120px rgba(0,0,0,.55),0 0 0 3px #3a4466 inset;padding:18px}
+#screen{position:relative;width:564px;height:1094px;border-radius:72px;overflow:hidden;background:#F5F7FB}
+#island{position:absolute;left:50%;top:14px;width:150px;height:40px;margin-left:-75px;border-radius:20px;background:#05070f;z-index:20}
+.scr{position:absolute;left:0;top:0;width:364px;height:706px;transform:scale(1.55);transform-origin:0 0;background:#F5F7FB;color:#14213D;font-size:16px;overflow:hidden}
+.st{height:36px;display:flex;justify-content:space-between;align-items:center;padding:6px 26px 0;font-size:12px;font-weight:700}
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:8px 16px 10px;font-weight:800;font-size:1.2rem}
+.pill{background:#EAF0FE;color:#1D4FCB;border-radius:999px;padding:7px 12px;font-weight:700;font-size:.72rem;display:inline-flex;gap:5px;align-items:center}
+.fl{font-size:.78rem;font-weight:700;color:#6B7690;padding:0 16px;margin:8px 0 6px}
+.member-card{margin:0 16px;background:#EAF0FE;border:1px solid #D3DEFB;border-radius:18px;padding:12px}
+.mc-top{display:flex;align-items:center;gap:10px}
+.mc-av{width:40px;height:40px;border-radius:50%;background:#1D4FCB;color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center}
+.mc-id{flex:1;display:flex;flex-direction:column}.mc-id b{font-size:.9rem;font-weight:600}.mc-id span{font-size:.75rem;color:#6B7690}
+.btn2{border:1px solid #E4E9F2;background:#fff;border-radius:10px;padding:5px 10px;font-size:.72rem;font-weight:600}
+.mc-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.mc-stats div{background:#fff;border-radius:12px;padding:6px 8px;text-align:center}
+.mc-stats small{display:block;font-size:.65rem;color:#6B7690}.mc-stats b{font-size:.82rem;font-weight:700}
+.mc-note{font-size:.75rem;margin-top:8px;display:flex;gap:6px;align-items:flex-start}
+.crow{margin:0 16px 8px;background:#fff;border:1px solid #E4E9F2;border-radius:14px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;font-size:.86rem}
+.crow b{font-weight:700;display:block}.crow small{color:#6B7690;font-size:.7rem}
+.crow span{font-weight:700}
+.trow{display:flex;justify-content:space-between;margin:0 16px 6px;font-size:.86rem}
+.trow.big{font-size:1.1rem;font-weight:800;margin-top:8px}
+.payb{position:absolute;left:16px;right:16px;bottom:22px;height:52px;border-radius:16px;background:#1D4FCB;color:#fff;font-weight:700;font-size:1rem;display:flex;align-items:center;justify-content:center;gap:8px}
+.lbox{margin:0 16px 10px;background:#FBEFD9;border:1px solid #F3D98F;border-radius:14px;padding:10px}
+.toast{position:absolute;left:30px;right:30px;top:40px;background:#fff;border:1px solid #E4E9F2;border-radius:16px;padding:10px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 18px 40px rgba(13,42,112,.22);font-size:.8rem;font-weight:700;z-index:5}
+/* misc */
+.sticker{position:absolute;background:#F6C453;color:#0B1B3F;font-weight:800;border-radius:28px;box-shadow:0 18px 40px rgba(0,0,0,.4);opacity:0;white-space:nowrap}
+#paper{position:absolute;left:0;top:0;width:840px;height:800px;background:#F7F0DB;border-radius:10px;box-shadow:0 40px 90px rgba(0,0,0,.55);background-image:repeating-linear-gradient(transparent 0 69px,#a9c1de 69px 71px);overflow:hidden}
+#paper:before{content:'';position:absolute;left:96px;top:0;bottom:0;width:3px;background:#e46b6b}
+.prow{position:absolute;left:130px;font-family:'DejaVu Serif',Georgia,serif;font-style:italic;font-size:46px;color:#1f2a55;white-space:nowrap;line-height:70px}
+#wipe{position:absolute;left:-300px;top:-300px;width:1700px;height:520px;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.28) 50%,rgba(255,255,255,0));transform-origin:50% 50%;opacity:0;pointer-events:none}
+</style>
+<script src="timeline5.js"></script>
+</head>
+<body>
+<div id="stage">
+ <div id="bg0" class="abs fill"></div>
+ <div id="bg1" class="abs fill"></div>
+ <div id="grid" class="abs fill"></div>
+ <div id="pts" class="abs fill"></div>
+ <div id="brand" class="abs" style="left:0;width:1080px;top:56px;text-align:center;color:#fff;font-weight:700;font-size:26px;letter-spacing:8px;opacity:0">HM BARBERSHOP</div>
+
+ <!-- S1 -->
+ <div id="s1" class="abs fill">
+  <div id="t1" class="title" style="top:150px;font-size:80px"></div>
+  <div id="paper">
+    <div class="prow" id="ptitle" style="top:12px;font-weight:700;font-size:54px;text-decoration:underline;left:130px">Struk Cukur</div>
+    <div class="prow" id="pr1" style="top:84px">Potong Rambut .. 50.000</div>
+    <div class="prow" id="pr2" style="top:154px">Creambath ...... 35.000</div>
+    <div class="prow" id="pr3" style="top:224px">Total .......... 85.000</div>
+    <div class="prow" id="pr4" style="top:294px">Poin kamu ........ -</div>
+    <div class="prow" id="pr5" style="top:364px">Terima kasih.</div>
+    
+    <div id="stamp" class="abs" style="left:300px;top:590px;border:12px solid #d62d2d;color:#d62d2d;font-weight:900;font-size:64px;padding:6px 24px;border-radius:18px;letter-spacing:3px;white-space:nowrap;opacity:0;background:rgba(247,240,219,.6)">TANPA POIN</div>
+  </div>
+  <div id="qm1" class="abs" style="font-size:150px;font-weight:900;color:#ff6b6b;opacity:0">?</div>
+  <div id="qm2" class="abs" style="font-size:110px;font-weight:900;color:#ff9f9f;opacity:0">?</div>
+  <div id="qm3" class="abs" style="font-size:120px;font-weight:900;color:#ff6b6b;opacity:0">?</div>
+ </div>
+
+ <!-- S2 -->
+ <div id="s2" class="abs fill">
+  <div id="s2k" class="abs" style="left:0;width:1080px;top:170px;text-align:center;font-size:38px;letter-spacing:14px;font-weight:700;color:#F6C453">SEKARANG ADA</div>
+  <div id="t2" class="title" style="top:236px;font-size:118px;line-height:1.02">Kartu Member<br>Digital</div>
+  <div id="s2p" class="abs" style="left:150px;width:780px;top:520px;height:84px;border-radius:999px;background:#fff;display:flex;align-items:center;justify-content:center;gap:14px;font-weight:800;font-size:36px;color:#0F2A66;box-shadow:0 14px 40px rgba(0,0,0,.3)"><span style="width:18px;height:18px;border-radius:50%;background:#1D4FCB;display:inline-block"></span>Daftar <span style="color:#1E8A55;margin:0 8px">GRATIS</span> di HM Barbershop</div>
+  <div id="burst" class="abs fill"></div>
+ </div>
+
+ <!-- S3 -->
+ <div id="s3" class="abs fill">
+  <div id="t3" class="title" style="top:130px">Kartu member<br><em>buat kamu</em></div>
+  <div id="chips">
+   <div class="chip" id="chWa" style="left:80px;top:1130px"><span class="ci" style="background:#25D366"><svg id="icWa" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg></span>WhatsApp</div>
+   <div class="chip" id="chDl" style="left:390px;top:1130px;width:270px"><span class="ci" style="background:#1D4FCB"><svg id="icDl" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg></span>Unduh</div>
+   <div class="chip" id="chPr" style="left:690px;top:1130px;width:270px"><span class="ci" style="background:#0F2A66"><svg id="icPr" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></svg></span>Cetak</div>
+  </div>
+<div id="nd1" class="chip" style="left:90px;top:1135px;width:420px;font-size:40px;overflow:hidden">Kartu hilang<span id="x1" style="position:absolute;left:24px;top:51px;height:10px;width:0;background:#E53935;border-radius:5px"></span></div>
+  <div id="nd2" class="chip" style="left:560px;top:1135px;width:420px;font-size:40px;overflow:hidden">Lupa bawa<span id="x2" style="position:absolute;left:24px;top:51px;height:10px;width:0;background:#E53935;border-radius:5px"></span></div>
+  <div id="nd3" class="chip" style="left:150px;top:1300px;width:780px;height:120px;background:#1E8A55;color:#fff;font-size:42px"><svg id="icNd" width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></svg>Selalu ada di HP kamu</div>
+  <div id="bub" class="abs" style="left:150px;top:1290px;width:780px;height:190px;border-radius:32px 32px 8px 32px;background:#D9FDD3;box-shadow:0 18px 44px rgba(0,0,0,.35);opacity:0;padding:20px;display:flex;gap:22px;align-items:center">
+    <div id="thumb" style="width:222px;height:140px;border-radius:12px;overflow:hidden;position:relative;flex:none"></div>
+    <div style="color:#14213D;font-size:34px;line-height:1.25;font-weight:600">Halo Budi!<br>Ini kartu member kamu.<div style="font-size:24px;color:#4a8f5b;text-align:right;margin-top:4px">&#10003;&#10003;</div></div>
+  </div>
+ </div>
+
+ <!-- S4..S7 titles -->
+ <div id="t4" class="title" style="top:120px">Cukup <em>scan</em><br>di kasir</div>
+ <div id="t5" class="title" style="top:120px">Cukur = <em>dapat poin</em></div>
+ <div id="t6" class="title" style="top:120px">Tukar jadi diskon<br><em>bahkan cukur gratis</em></div>
+ <div id="t7" class="title" style="top:120px">Poin <em>tercatat</em><br>di struk</div>
+ <div id="nxt" class="abs" style="left:330px;width:420px;top:316px;height:44px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:26px;text-align:center;line-height:46px;opacity:0">Kunjungan berikutnya</div>
+
+
+ <!-- phone -->
+ <div id="phone"><div id="island"></div><div id="screen">
+   <!-- scan -->
+   <div class="scr" id="scrScan">
+     <div class="st"><span>09:41</span><span>&#9679;&#9679;&#9679;</span></div>
+     <div class="hdr"><span>Scan Kartu Member</span><span style="font-size:1.3rem;color:#6B7690">&times;</span></div>
+     <div class="abs" style="left:30px;top:130px;width:304px;height:304px;border-radius:22px;overflow:hidden;background:radial-gradient(160px 120px at 30% 30%,#2b394f,transparent),radial-gradient(200px 160px at 80% 80%,#1d2a40,transparent),#0f172a"></div>
+     <div id="scanMsg" style="position:absolute;left:0;right:0;top:456px;text-align:center;font-size:.82rem;color:#6B7690">Mengarahkan kamera ke QR di kartu pelanggan...</div>
+     <div style="position:absolute;left:0;right:0;top:500px;text-align:center"><span class="pill" style="background:#fff;border:1px solid #E4E9F2;color:#14213D">Pilih foto QR</span></div>
+   </div>
+   <!-- pos1 -->
+   <div class="scr" id="scrPos1">
+     <div class="st"><span>09:42</span><span>&#9679;&#9679;&#9679;</span></div>
+     <div class="hdr"><span>Kasir</span><span class="pill"><svg class="icScan" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></svg>Scan Kartu</span></div>
+     <div class="fl">Pelanggan</div>
+     <div id="cust1" class="member-card">
+       <div class="mc-top"><span class="mc-av">B</span><div class="mc-id"><b>Budi Santoso</b><span>0812-3456-7890</span></div><span class="btn2">Ganti</span></div>
+       <div class="mc-stats"><div id="ptsTile1"><small>Poin</small><div style="height:9px;border-radius:5px;background:#dbe4f7;margin-top:8px;overflow:hidden"><div id="ptsFill1" style="height:100%;width:30%;background:linear-gradient(90deg,#F6C453,#E8A317)"></div></div></div><div><small>Kunjungan</small><b>12x</b></div><div><small>Terakhir</small><b>2 Mar</b></div></div>
+       <div class="mc-note"><svg class="icScis" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1D4FCB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-top:2px"></svg>Barber favorit: Rendy</div>
+     </div>
+     <div class="fl" style="margin-top:14px">Keranjang</div>
+     <div id="cr1a" class="crow"><div><b>Potong Rambut</b><small>Rendy &middot; 1x</small></div><span>Rp50.000</span></div>
+     <div id="cr1b" class="crow"><div><b>Creambath</b><small>Rendy &middot; 1x</small></div><span>Rp35.000</span></div>
+     <div id="tot1" class="trow big" style="margin-top:14px"><span>Total</span><span id="tot1v">Rp0</span></div>
+     <div id="pm1" style="margin:16px 16px 0"><div class="fl" style="padding:0;margin:0 0 6px">Metode pembayaran</div><div style="display:flex;gap:8px"><span class="pill" style="background:#1D4FCB;color:#fff;padding:8px 16px">Tunai</span><span class="pill" style="background:#fff;border:1px solid #E4E9F2;color:#14213D;padding:8px 16px">QRIS</span><span class="pill" style="background:#fff;border:1px solid #E4E9F2;color:#14213D;padding:8px 16px">Debit</span></div></div>
+     <div id="toast1" class="toast"><svg class="icCheck" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1E8A55" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></svg>Pembayaran Rp85.000 diterima</div>
+     <div id="pay1" class="payb"><span id="pay1t">Bayar Rp85.000</span></div>
+   </div>
+   <!-- pos2 -->
+   <div class="scr" id="scrPos2">
+     <div class="st"><span>10:15</span><span>&#9679;&#9679;&#9679;</span></div>
+     <div class="hdr"><span>Kasir</span><span class="pill"><svg class="icScan" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></svg>Scan Kartu</span></div>
+     <div class="member-card" style="margin-top:2px">
+       <div class="mc-top"><span class="mc-av">B</span><div class="mc-id"><b>Budi Santoso</b><span>0812-3456-7890</span></div><span class="btn2">Ganti</span></div>
+       <div class="mc-stats"><div id="ptsTile2"><small>Poin</small><div style="height:9px;border-radius:5px;background:#dbe4f7;margin-top:8px;overflow:hidden"><div id="ptsFill2" style="height:100%;width:100%;background:linear-gradient(90deg,#F6C453,#E8A317)"></div></div></div><div><small>Kunjungan</small><b>13x</b></div><div><small>Terakhir</small><b>Hari ini</b></div></div>
+     </div>
+     <div class="fl" style="margin-top:12px">Keranjang</div>
+     <div id="cr2a" class="crow"><div><b>Potong Rambut</b><small>Rendy &middot; 1x</small></div><span>Rp50.000</span></div>
+     <div id="lbox" class="lbox">
+       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px"><span style="font-size:.8rem;font-weight:700;color:#8A5A12;display:flex;gap:5px;align-items:center"><svg class="icStar" width="14" height="14" viewBox="0 0 24 24" fill="#C98A1E" stroke="#C98A1E" stroke-width="2" stroke-linejoin="round"></svg>Poin Pelanggan</span><span style="font-size:.75rem;color:#6E470F">Bisa ditukar</span></div>
+       <div style="display:flex;gap:6px;align-items:center"><div id="redIn" style="flex:1;background:#fff;border:1px solid #E4E9F2;border-radius:10px;height:36px;padding:0 10px;font-size:.82rem;display:flex;align-items:center;color:#9aa4b8">Tukar rupiah poin...</div><div id="redBtn" class="btn2" style="height:36px;display:flex;align-items:center;font-weight:700;color:#14213D;white-space:nowrap">Tukar Semua</div></div>
+     </div>
+     <div class="trow"><span>Subtotal</span><span>Rp50.000</span></div>
+     <div id="discRow" class="trow" style="color:#B7791F;font-weight:700"><span>Tukar Poin Loyalitas</span><span>-Rp50.000</span></div>
+     <div class="trow big"><span>Total</span><span id="tot2v">Rp50.000</span></div>
+     <div id="pay2" class="payb"><span id="pay2t">Bayar Rp50.000</span></div>
+   </div>
+   <!-- chat -->
+   <div class="scr" id="scrChat" style="background:#ECE5DD">
+     <div style="background:#075E54;color:#fff;padding:0 0 10px"><div class="st" style="color:#fff"><span>10:16</span><span>&#9679;&#9679;&#9679;</span></div>
+       <div style="display:flex;align-items:center;gap:10px;padding:6px 14px"><span style="font-size:1.2rem">&#8592;</span><span class="mc-av" style="background:#cfd8dc;color:#37474f;width:36px;height:36px">B</span><div><b style="font-size:.95rem">Budi Santoso</b><div style="font-size:.68rem;opacity:.8">online</div></div></div></div>
+     <div style="text-align:center;margin:12px 0 8px"><span style="background:#e1f2fb;border-radius:8px;padding:4px 10px;font-size:.68rem;color:#54656f">Hari ini</span></div>
+     <div id="rcpt" style="margin:0 12px 0 40px;background:#D9FDD3;border-radius:12px 12px 2px 12px;padding:10px 12px;font-size:.74rem;line-height:1.5;color:#111b21;box-shadow:0 1px 1px rgba(0,0,0,.15);position:relative">
+       <b>HM Barbershop</b><br>------------------------<br>No: INV-0142<br>Pelanggan: Budi Santoso<br>------------------------<br>- Potong Rambut: Rp50.000<br>------------------------<br>Subtotal: Rp50.000<br>Diskon/poin: -Rp50.000<br><b>Total: Rp0</b><br>Pembayaran: Tunai<br>------------------------<br>
+       <div id="ptL1" style="position:relative;display:inline-block"><span id="mk1" style="position:absolute;left:-3px;top:2px;bottom:2px;width:0;background:#F6C453;border-radius:4px;opacity:.85"></span><span style="position:relative">Poin didapat: +<i style="filter:blur(4px)">00</i> | Ditukar: -<i style="filter:blur(4px)">00</i></span></div><br>
+       <div id="ptL2" style="position:relative;display:inline-block"><span id="mk2" style="position:absolute;left:-3px;top:2px;bottom:2px;width:0;background:#F6C453;border-radius:4px;opacity:.85"></span><b style="position:relative">Total poin Anda: <i style="filter:blur(4px)">00</i></b></div><br><br>Terima kasih!
+       <div style="text-align:right;font-size:.62rem;color:#667781;margin-top:2px">10:16 <span style="color:#53bdeb">&#10003;&#10003;</span></div>
+     </div>
+     <div id="reply" style="margin:10px 60px 0 12px;background:#fff;border-radius:2px 12px 12px 12px;padding:9px 12px;font-size:.8rem;color:#111b21;box-shadow:0 1px 1px rgba(0,0,0,.15);width:230px;opacity:0">Mantap! Poinku aman &#128077;<div style="text-align:right;font-size:.62rem;color:#667781;margin-top:2px">10:17</div></div>
+   </div>
+ </div></div>
+
+ <!-- hero card -->
+ <div id="card"></div>
+ <!-- overlays -->
+ <div id="vf" class="abs" style="left:320px;top:605px;width:440px;height:440px;opacity:0">
+   <div id="vfRing" class="abs" style="inset:0;border:7px solid rgba(255,255,255,.9);border-radius:36px"></div>
+   <div id="vfLine" class="abs" style="left:14px;right:14px;top:0;height:6px;border-radius:3px;background:linear-gradient(90deg,transparent,#5ee0ff,transparent);box-shadow:0 0 30px 8px rgba(94,224,255,.7)"></div>
+   <div id="vfOk" class="abs" style="left:150px;top:150px;width:140px;height:140px;border-radius:50%;background:#22C55E;display:flex;align-items:center;justify-content:center;box-shadow:0 0 60px rgba(34,197,94,.8);opacity:0"><svg id="icOk" width="84" height="84" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></svg></div>
+ </div>
+ <div id="flash" class="abs fill" style="background:#fff;opacity:0"></div>
+ <div id="earn" class="abs" style="width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFE9A3,#F6C453 55%,#D9981E);box-shadow:0 20px 60px rgba(0,0,0,.45),0 0 90px rgba(246,196,83,.7);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#5c3b00;opacity:0"><svg id="icStarBig" width="70" height="70" viewBox="0 0 24 24" fill="#fff" stroke="#8a5a12" stroke-width="1.4" stroke-linejoin="round"></svg><div style="font-weight:900;font-size:68px;line-height:.95;letter-spacing:-1px">POIN</div><div style="font-weight:800;font-size:32px">bertambah!</div></div>
+ <div id="coins" class="abs fill"></div>
+ <div id="rule" class="sticker" style="left:560px;top:1190px;font-size:34px;padding:16px 28px;line-height:1.2">Makin sering cukur,<br>makin banyak poin</div>
+ <div id="save" class="sticker" style="left:520px;top:1190px;font-size:46px;padding:18px 32px;line-height:1.15;text-align:center"><div style="font-size:26px;font-weight:700">BISA</div>CUKUR GRATIS!</div>
+ <div id="ripple" class="abs" style="width:120px;height:120px;border-radius:50%;border:8px solid rgba(255,255,255,.9);background:rgba(246,196,83,.35);opacity:0"></div>
+
+ <!-- S8 -->
+ <div id="s8" class="abs fill">
+  <div id="lg" class="abs" style="left:230px;top:100px;width:620px;height:520px;border-radius:56px;background:#fff;box-shadow:0 40px 90px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center"><div style="text-align:center"><div style="width:190px;height:190px;border-radius:50%;background:#1D4FCB;margin:0 auto 26px;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 24 24" width="110" height="110" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg></div><div style="font-size:70px;font-weight:900;color:#0F2A66;letter-spacing:-2px">HM Barbershop</div><div style="font-size:32px;font-weight:700;letter-spacing:10px;color:#6B7690;margin-top:6px">MEMBER CLUB</div></div></div>
+  <div id="t8" class="title" style="top:650px;font-size:62px;line-height:1.08">Cukur rapi, poin menumpuk<br><em>Bisa gratis cukur</em></div>
+  <div id="cta" class="abs" style="left:220px;width:640px;top:1405px;height:104px;border-radius:999px;background:#F6C453;color:#0B1B3F;font-weight:900;font-size:42px;display:flex;align-items:center;justify-content:center;box-shadow:0 20px 50px rgba(246,196,83,.45)">Daftar member GRATIS</div>
+  <div id="url" class="abs" style="left:0;width:1080px;top:1525px;text-align:center;color:#fff;font-size:30px;font-weight:700;opacity:.9">Tanya kasir kami &middot; didukung BarberSync Pro</div>
+  <div id="ptsChip" class="abs" style="left:650px;top:885px;background:#F6C453;color:#0B1B3F;font-weight:900;font-size:40px;padding:12px 26px;border-radius:999px;box-shadow:0 14px 34px rgba(0,0,0,.4);opacity:0;display:flex;gap:10px;align-items:center"><svg id="icStarS" width="38" height="38" viewBox="0 0 24 24" fill="#fff" stroke="#8a5a12" stroke-width="1.6" stroke-linejoin="round"></svg>Daftar GRATIS</div>
+ </div>
+
+ <div id="sub"></div>
+ <div id="wipe"></div>
+</div>
+
+<script>
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const E={lin:x=>x,out:x=>1-Math.pow(1-x,3),out5:x=>1-Math.pow(1-x,5),in:x=>x*x*x,inOut:x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,
+ back:x=>{const c1=1.8,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2)}};
+const P=(t,s,d,e='out')=>E[e](clamp((t-s)/d));
+const $=id=>document.getElementById(id);
+const rp=n=>'Rp'+String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const ICON={
+ star:'<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21l1.2-6.9-5-4.9 6.9-1z"/>',
+ check:'<path d="M20 6 9 17l-5-5"/>',
+ scissors:'<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+ printer:'<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3h12v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
+ download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>',
+ msg:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/>',
+ scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>'
+};
+['icWa','icDl','icPr','icOk','icStarBig','icStarS'].forEach(()=>{});
+$('icWa').innerHTML=ICON.msg;$('icDl').innerHTML=ICON.download;$('icPr').innerHTML=ICON.printer;$('icOk').innerHTML=ICON.check;$('icNd').innerHTML=ICON.check;
+$('icStarBig').innerHTML=ICON.star;$('icStarS').innerHTML=ICON.star;
+document.querySelectorAll('.icScan').forEach(e=>e.innerHTML=ICON.scan);
+document.querySelectorAll('.icScis').forEach(e=>e.innerHTML=ICON.scissors);
+document.querySelectorAll('.icCheck').forEach(e=>e.innerHTML=ICON.check);
+document.querySelectorAll('.icStar').forEach(e=>e.innerHTML=ICON.star);
+
+/* ---------- card ---------- */
+function qrSVG(){
+ const n=25,r=mulberry(11),g=[...Array(n)].map(()=>Array(n).fill(0)),res=[...Array(n)].map(()=>Array(n).fill(0));
+ const fin=(x,y)=>{for(let i=-1;i<8;i++)for(let j=-1;j<8;j++){const yy=y+i,xx=x+j;if(yy<0||xx<0||yy>=n||xx>=n)continue;res[yy][xx]=1;
+   if(i>=0&&i<7&&j>=0&&j<7){const e=i==0||j==0||i==6||j==6,c=i>=2&&i<=4&&j>=2&&j<=4;g[yy][xx]=(e||c)?1:0}}};
+ fin(0,0);fin(n-7,0);fin(0,n-7);
+ for(let i=8;i<n-8;i++){g[6][i]=g[i][6]=i%2==0?1:0;res[6][i]=res[i][6]=1}
+ for(let i=0;i<5;i++)for(let j=0;j<5;j++){const e=i==0||j==0||i==4||j==4,c=i==2&&j==2;g[16+i][16+j]=(e||c)?1:0;res[16+i][16+j]=1}
+ let d='';for(let y=0;y<n;y++)for(let x=0;x<n;x++){if(!res[y][x])g[y][x]=r()>.5?1:0;if(g[y][x])d+=`M${x} ${y}h1v1h-1z`}
+ return `<svg viewBox="0 0 25 25" width="226" height="226" shape-rendering="crispEdges"><path d="${d}" fill="#0B1B3F"/></svg>`;
+}
+function cardHTML(extra){return `<div class="cbody"><div class="c1"></div><div class="c2"></div>
+ <div class="clogo"><svg viewBox="0 0 24 24" width="70" height="70" fill="none" stroke="#1D4FCB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON.scissors}</svg></div>
+ <div class="ckick">KARTU MEMBER</div><div class="cshop">HM Barbershop</div><div class="cgold"></div>
+ <div class="cname">Budi Santoso</div><div class="cno">M-7F3A21</div><div class="csince">Member sejak Maret 2026</div>
+ <div class="cqr">${qrSVG()}</div><div class="cqrl">Tunjukkan ke kasir</div><div class="cshine"></div></div>`+(extra||'')}
+$('card').innerHTML=cardHTML(`
+ <div class="hl" id="hlShop" style="left:186px;top:46px;width:480px;height:126px"></div>
+ <div class="tag" id="tagShop" style="left:64px;top:222px">Nama toko</div>
+ <div class="hl" id="hlNo" style="left:48px;top:452px;width:290px;height:62px;border-radius:18px"></div>
+ <div class="tag" id="tagNo" style="left:366px;top:450px">Nomor member</div>
+ <div class="hl" id="hlQr" style="left:634px;top:137px;width:326px;height:326px;border-radius:36px"></div>
+ <div class="tag" id="tagQr" style="left:690px;top:70px">Kode QR</div>`);
+$('thumb').innerHTML='<div style="position:absolute;left:0;top:0;width:1011px;height:638px;transform:scale(.2196);transform-origin:0 0">'+cardHTML()+'</div>';
+
+/* ---------- timeline anchors ---------- */
+const n=k=>TL[k].s;
+function at(k,ph,occ=0){const txt=TL[k].chars.join('').toLowerCase();let i=-1,f=0;for(let q=0;q<=occ;q++){i=txt.indexOf(ph.toLowerCase(),f);f=i+1}
+ if(i<0){console.warn('cue miss',k,ph);return TL[k].s}return TL[k].s+TL[k].t0[i]}
+function endAt(k,ph){const txt=TL[k].chars.join('').toLowerCase();const i=txt.indexOf(ph.toLowerCase());if(i<0)return TL[k].s;return TL[k].s+TL[k].t1[i+ph.length-1]}
+const T={s1:[0,n('n2')-.4],s2:[n('n2')-.4,n('n3')-.35],s3:[n('n3')-.35,n('n4')-.35],s4:[n('n4')-.35,n('n5')-.35],
+ s5:[n('n5')-.35,n('n6')-.35],s6:[n('n6')-.35,n('n7')-.35],s7:[n('n7')-.35,n('n8')-.35],s8:[n('n8')-.35,TL.total]};
+const sa=(t,s,fin=.45,fout=.3)=>clamp((t-s[0])/fin)*clamp((s[1]+fout-t)/fout);
+
+/* cue times */
+const C={
+ words1:['Cukur','rutin,','tapi','cuma','bayar','lalu','pulang?'],
+ salah:at('n1','cuma bayar'),hilang:at('n1','sayang'),gak:at('n3','gak ada'),hl2:at('n3','hilang'),lp:at('n3','lupa'),
+ nama:at('n3','nama toko'),nomor:at('n3','nomor member'),qr:at('n3','kode qr'),wa:at('n3','whatsapp'),cetak:at('n3','cetak'),
+ scan:at('n4','scan'),data:at('n4','data pelanggan'),poinnya:at('n4','poinnya'),
+ poinbt:at('n5','bertambah'),aturan:at('n5','otomatis'),
+ ditukar:at('n6','tukar'),sekali:at('n6','sekali tekan'),diskon:at('n6','diskon'),gratis:at('n6','gratis'),
+ tercetak:at('n7','tercatat'),tahu:at('n7','selalu tahu'),
+ bsp:at('n8','poin menumpuk'),coba:at('n8','tanya kasir')
+};
+C.dl=(C.wa+C.cetak)/2;
+const A4=C.scan-.65, LOCK=C.scan+.12;
+const PAYT=C.poinbt-.5;       // press Bayar
+const EARN0=C.poinbt+.05;     // earn animation starts
+const PRESS2=C.diskon-.1;
+
+/* sfx cues */
+const CUES=[];const cue=(t,s,v=1)=>CUES.push({t:Math.max(0,t),s,v});
+cue(.3,'paper',.8);cue(C.salah+.05,'pop',.9);cue(C.hilang+.15,'thud',1);
+cue(T.s2[0]-.1,'whoosh',.8);cue(n('n2')-.15,'cardswish',1);
+cue(C.nama,'pop',.8);cue(C.nomor,'pop',.8);cue(C.qr,'pop',.8);
+cue(C.wa,'pop',.9);cue(C.dl,'pop',.8);cue(C.cetak,'pop',.9);cue(C.wa+.35,'ding',.6);cue(C.gak+.15,'pop',.8);cue(C.hl2+.05,'scribble',.9);cue(C.lp+.08,'scribble',.9);cue(C.lp+.75,'ding',.9);
+cue(T.s4[0]-.1,'whoosh',.7);cue(LOCK,'beep',1);cue(C.data,'pop',.9);cue(C.poinnya,'ding',.5);
+cue(PAYT,'kaching',.9);cue(EARN0,'ding',.8);
+for(let i=0;i<18;i++)cue(EARN0+.55+i*.065,'tick',.35);cue(EARN0+1.8,'ding',.9);
+cue(T.s6[0]-.1,'whoosh',.6);cue(PRESS2,'pop',1);
+for(let i=0;i<9;i++)cue(PRESS2+.25+i*.07,'tick',.3);cue(C.gratis,'kaching',.9);
+cue(T.s7[0]-.05,'whoosh',.6);cue(T.s7[0]+.35,'pop',.9);cue(C.tercetak,'ding',.7);cue(C.tahu,'ding',.9);
+cue(T.s8[0]-.05,'whoosh',.9);cue(C.bsp-.1,'sparkle',1);cue(C.coba+.1,'pop',.8);
+window.CUES=CUES;
+
+/* ---------- build subtitles ---------- */
+const SUBS=[];
+['n1','n2','n3','n4','n5','n6','n7','n8'].forEach(k=>{const d=TL[k],txt=d.chars.join('');const re=/[^.,?!]+[.,?!]*/g;let m;const arr=[];
+ while((m=re.exec(txt))){const s=m.index+(m[0].length-m[0].trimStart().length);const e=m.index+m[0].trimEnd().length-1;if(m[0].trim().replace(/[.,?!]/g,'').length<2)continue;
+  arr.push({text:m[0].trim().replace(/\.\.\.$/,'…'),s:d.s+d.t0[s],e:d.s+d.t1[e]+.3})}
+ arr.forEach((a,i)=>{if(arr[i+1])a.e=Math.min(a.e,arr[i+1].s);SUBS.push(a)})});
+const HLR=/(drama|gratis|member|hemat|cukur|poin|kartu member|QR|WhatsApp|scan|struk|BarberSync Pro|potongan harga|otomatis|untung|betah)/gi;
+let lastSub=-2;
+
+/* ---------- background particles ---------- */
+const pts=[];for(let i=0;i<26;i++){const d=document.createElement('div');d.className='pt';$('pts').appendChild(d);pts.push(d)}
+
+/* ---------- hero card pose ---------- */
+const CAMY=825;
+const SEG=[
+ {a:n('n2')-.15,d:.95,f:{x:540,y:2380,s:.8,r:20},t:{x:540,y:985,s:.94,r:-3},e:'back'},
+ {a:T.s3[0]+.05,d:.85,f:{x:540,y:985,s:.94,r:-3},t:{x:540,y:775,s:.88,r:0},e:'inOut'},
+ {a:A4-.7,d:.7,f:{x:540,y:775,s:.88,r:0},t:{x:540,y:CAMY,s:.355,r:-4},e:'inOut'},
+ {a:C.data-.25,d:.45,f:{x:540,y:CAMY,s:.355,r:-4},t:{x:540,y:2300,s:.355,r:-14},e:'in'},
+ {a:T.s8[0]+.5,d:1,f:{x:540,y:2300,s:.6,r:10},t:{x:540,y:1120,s:.6,r:-4},e:'back'}
+];
+function cardPose(t){let cur=null,p=0;const pose0={x:540,y:2380,s:.8,r:20};
+ for(const g of SEG){if(t>=g.a)cur=g}
+ if(!cur)return {...pose0,fl:0};
+ p=clamp((t-cur.a)/cur.d);const k=E[cur.e](p);
+ const o={};for(const key of ['x','y','s','r'])o[key]=lerp(cur.f[key],cur.t[key],k);
+ o.fl=p>=1?clamp((t-cur.a-cur.d)/.6):0;return o}
+
+function tf(el,x,y,s,r,extra){el.style.transform=`translate3d(${x}px,${y}px,0) rotate(${r||0}deg) scale(${s==null?1:s})${extra||''}`}
+
+function seek(t){
+ /* ===== background ===== */
+ const bg1=P(t,T.s1[1]-.2,.8,'inOut');
+ $('bg1').style.opacity=bg1;$('grid').style.opacity=.3+.7*bg1;$('grid').style.backgroundPosition=`${(t*8)%90}px ${(t*14)%90}px`;
+ pts.forEach((d,i)=>{const sz=8+(i%4)*6,sp=14+(i%5)*9,x=(i*173)%1000+40+Math.sin(t*.6+i)*20,y=1960-((t*sp+i*217)%2060);
+  d.style.cssText+=`width:${sz}px;height:${sz}px;opacity:${(.1+.1*(i%3))*bg1};transform:translate(${x}px,${y}px)`});
+ $('brand').style.opacity=.55*clamp((t-T.s2[0])/.6)*(1-P(t,T.s8[0],.4));
+
+ /* ===== S1 ===== */
+ {const a=sa(t,T.s1,.01,.4);$('s1').style.opacity=a;$('s1').style.display=a>0?'block':'none';
+  const el=$('t1');if(!el.dataset.built){el.innerHTML=C.words1.map(w=>`<span class="w" style="opacity:0">${w}</span>`).join('');el.dataset.built=1;
+   let f=0;const txt=TL.n1.chars.join('').toLowerCase();el._tt=C.words1.map(w=>{const i=txt.indexOf(w.toLowerCase().replace('?',''),f);f=i+1;return TL.n1.s+TL.n1.t0[i]})}
+  [...el.children].forEach((sp,i)=>{const p=P(t,el._tt[i]-.08,.35,'back');sp.style.opacity=clamp(p*2);sp.style.transform=`translateY(${(1-p)*40}px)`});
+  const exit=P(t,T.s1[1]-.35,.6,'in');
+  const pIn=P(t,.15,.8,'back');
+  tf($('paper'),540-420+Math.sin(t*1.3)*4,1010-400+(1-pIn)*1200-exit*1700,1,-2.5+(1-pIn)*12-exit*22);
+  [['pr1',.9],['pr2',1.5],['pr3',2.1],['pr4',2.7],['pr5',3.3]].forEach(([id,st])=>{const p=P(t,st*.55+.25,.55,'out');const e=$(id);e.style.clipPath=`inset(0 ${100-100*p}% 0 0)`;});
+  const dash=(id,st,len,d)=>{const e=$(id),L=e.getTotalLength();e.style.strokeDasharray=L;e.style.strokeDashoffset=L*(1-P(t,st,d,'out'))};
+  
+  const sp=P(t,C.hilang,.22,'out5');const sh=t>C.hilang&&t<C.hilang+.4?Math.sin((t-C.hilang)*60)*6*(1-(t-C.hilang)/.4):0;
+  $('stamp').style.opacity=clamp(sp*3);tf($('stamp'),0,0,2.4-1.4*sp,-12+sh);
+  [['qm1',60,470,-14],['qm2',880,500,12],['qm3',860,1290,-8]].forEach(([id,x,y,r],i)=>{const q=$(id),p=P(t,C.salah+.1*i,.4,'back');
+   q.style.opacity=clamp(p*2)*(1-exit);tf(q,x,y+Math.sin(t*2+i)*10,.4+.6*p,r)});
+ }
+
+ /* ===== S2 ===== */
+ {const a=sa(t,T.s2,.01,.35),inn=P(t,T.s2[0]+.3,.6,'out5');$('s2').style.opacity=a;$('s2').style.display=a>0?'block':'none';
+  $('s2k').style.opacity=P(t,n('n2')+.0,.4);tf($('s2k'),0,(1-P(t,n('n2'),.5))*-30,1,0);
+  $('t2').style.opacity=P(t,n('n2')+.1,.4);tf($('t2'),0,(1-P(t,n('n2')+.1,.6,'out5'))*60,1,0);
+  $('s2p').style.opacity=P(t,n('n2')+.9,.3);tf($('s2p'),0,(1-P(t,n('n2')+.9,.5,'back'))*40,1,0);
+  /* sparkle burst at landing */
+  const land=n('n2')+.8,bp=P(t,land,.9,'out');const b=$('burst');if(!b.children.length){for(let i=0;i<14;i++){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('width',i%2?34:50);s.setAttribute('height',i%2?34:50);s.style.position='absolute';s.style.left='0';s.style.top='0';s.setAttribute('fill','#F6C453');s.innerHTML=ICON.star;b.appendChild(s)}}
+  [...b.children].forEach((s,i)=>{const ang=i/14*Math.PI*2,rad=(300+(i%3)*90)*bp;s.style.opacity=bp>0&&bp<1?1-bp:0;s.style.transform=`translate(${540+Math.cos(ang)*rad*1.2-25}px,${985+Math.sin(ang)*rad*.8-25}px) rotate(${bp*200}deg) scale(${1-bp*.4})`});
+ }
+
+ /* ===== hero card ===== */
+ {const p=cardPose(t),fy=Math.sin(t*1.7)*9*p.fl,fr=Math.sin(t*1.1)*.6*p.fl;
+  const ry=Math.sin(t*1.2)*6*p.fl,rx=Math.cos(t*.9)*3*p.fl;
+  $('card').style.transform=`translate3d(${p.x-505.5}px,${p.y+fy-319}px,0) perspective(1800px) rotateX(${rx}deg) rotateY(${ry}deg) rotate(${p.r+fr}deg) scale(${p.s})`;
+  const sh=document.querySelector('#card .cshine');const st=[n('n2')+.5,C.qr+.2][0];
+  const sp=(P(t,n('n2')+.55,.9,'inOut'));const sp2=P(t,T.s3[0]+1.2,1,'inOut');
+  const up=Math.max(sp*(t<T.s3[0]?1:0),sp2*(t>=T.s3[0]?1:0));
+  sh.style.transform=`translateX(${up*1500}px) rotate(18deg)`;sh.style.opacity=(up>0&&up<1)?1:0;
+  /* highlights */
+  const H=(id,tid,a,b)=>{const p1=P(t,a,.25,'back')*(1-P(t,b,.2));const e=$(id),g=$(tid);e.style.opacity=clamp(p1*1.5);g.style.opacity=clamp(p1*1.5);
+   e.style.transform=`scale(${1+.025*Math.sin(t*9)})`;g.style.transform=`translateY(${(1-p1)*14}px) scale(${.8+.2*p1})`};
+  H('hlShop','tagShop',C.nama-.1,C.nomor-.05);H('hlNo','tagNo',C.nomor-.1,C.qr-.05);H('hlQr','tagQr',C.qr-.1,C.wa-.15);
+ }
+
+ /* ===== S3 ===== */
+ {const a=sa(t,T.s3,.5,.3);$('s3').style.opacity=a;$('s3').style.display=a>0?'block':'none';
+  $('t3').style.opacity=P(t,T.s3[0]+.1,.4);tf($('t3'),0,(1-P(t,T.s3[0]+.1,.6,'out5'))*50,1,0);
+  [['chWa',C.wa-.1],['chDl',C.dl-.1],['chPr',C.cetak-.15]].forEach(([id,st])=>{const p=P(t,st,.45,'back');$(id).style.opacity=clamp(p*2);tf($(id),0,(1-p)*60,.7+.3*p,0)});
+  const bp=P(t,C.wa+.25,.5,'back'),fd=1-P(t,C.gak-.15,.3);$('chips').style.opacity=fd;$('bub').style.opacity=clamp(bp*2)*fd;tf($('bub'),0,(1-bp)*60,.8+.2*bp,0);
+  [['nd1',C.gak+.1],['nd2',C.gak+.35],['nd3',C.lp+.65]].forEach(([id,st])=>{const p=P(t,st,.4,'back');$(id).style.opacity=clamp(p*2);tf($(id),0,(1-p)*50,.7+.3*p,0)});
+  $('x1').style.width=(P(t,C.hl2,.3)*372)+'px';$('x2').style.width=(P(t,C.lp+.05,.3)*372)+'px';
+ }
+
+ /* ===== titles S4-S7 ===== */
+ [['t4',T.s4],['t5',T.s5],['t6',T.s6],['t7',T.s7]].forEach(([id,s])=>{const a=clamp((t-(s[0]+.18))/.35)*clamp((s[1]+.12-t)/.2);const e=$(id);e.style.opacity=a;
+  e.style.transform=`translateY(${(1-P(t,s[0]+.18,.55,'out5'))*50-(1-clamp((s[1]+.12-t)/.2))*30}px)`;e.style.display=a>0?'block':'none'});
+ $('nxt').style.opacity=clamp((t-(T.s6[0]+.3))/.3)*clamp((T.s6[1]+.12-t)/.2);
+
+ /* ===== phone ===== */
+ {const pin=P(t,T.s4[0]+.05,.85,'out5'),pout=P(t,T.s8[0]-.05,.6,'in');
+  const py=(1-pin)*1500+pout*1600;
+  tf($('phone'),0,py,1,0,'');$('phone').style.display=(pin>0&&pout<1)?'block':'none';
+  const scr=(id,a)=>{const e=$(id);e.style.opacity=a;e.style.display=a>0.001?'block':'none'};
+  const sScan=1-P(t,C.data-.05,.3),sP1=P(t,C.data-.05,.3)*(1-P(t,T.s6[0]-.05,.3)),sP2=P(t,T.s6[0]-.05,.3)*(1-P(t,T.s7[0]-.05,.3)),sCh=P(t,T.s7[0]-.05,.3);
+  scr('scrScan',sScan);scr('scrPos1',sP1);scr('scrPos2',sP2);scr('scrChat',sCh);
+ }
+
+ /* ===== S4 scan overlay ===== */
+ {const show=P(t,A4-.2,.3)*(1-P(t,C.data-.1,.25));const vf=$('vf');vf.style.opacity=show;
+  const locked=t>=LOCK;const k=P(t,LOCK,.3,'back');
+  $('vfRing').style.borderColor=locked?'#22C55E':'rgba(255,255,255,.9)';$('vfRing').style.boxShadow=locked?'0 0 50px rgba(34,197,94,.9)':'none';
+  tf(vf,0,0,1+(locked?.05*Math.sin(Math.min(1,(t-LOCK)/.4)*Math.PI):0),0);
+  const ph=((t-A4)*1.6)%2,ly=ph<1?ph:2-ph;$('vfLine').style.top=(ly*420)+'px';$('vfLine').style.opacity=locked?0:1;
+  $('vfOk').style.opacity=clamp(k*2);tf($('vfOk'),0,0,.5+.5*k,0);
+  $('flash').style.opacity=locked?.5*(1-P(t,LOCK,.25)):0;
+  $('scanMsg').innerHTML=locked?'<b style="color:#1E8A55">&#10003; Kartu dikenali: Budi Santoso</b>':'Mengarahkan kamera ke QR di kartu pelanggan...';
+ }
+
+ /* ===== POS1 (S4 end / S5) ===== */
+ {const cp=P(t,C.data,.5,'back');tf($('cust1'),0,(1-cp)*80,1,0);$('cust1').style.opacity=clamp(cp*2);
+  const gl=(el,k)=>{el.style.boxShadow=k>0?`0 0 0 ${4*k}px rgba(246,196,83,${k}),0 0 ${34*k}px rgba(246,196,83,${.8*k})`:'none';el.style.background=k>0?'#FFF4D2':'#fff'};
+  const eP=P(t,EARN0+.55,1.2,'inOut');
+  const pulse=Math.max(P(t,C.poinnya-.1,.2)*(1-P(t,C.poinnya+.7,.3)),(t>EARN0+.4&&t<EARN0+2.6)?1:0);
+  gl($('ptsTile1'),pulse);$('ptsFill1').style.width=(30+70*eP)+'%';
+  tf($('ptsTile1'),0,0,1+.06*pulse*Math.abs(Math.sin(t*10)),0);
+  const r1=P(t,n('n5')+.05,.45,'back'),r2=P(t,n('n5')+.4,.45,'back');
+  $('cr1a').style.opacity=clamp(r1*2);tf($('cr1a'),(1-r1)*120,0,1,0);$('cr1b').style.opacity=clamp(r2*2);tf($('cr1b'),(1-r2)*120,0,1,0);
+  const tv=50000*P(t,n('n5')+.2,.4)+35000*P(t,n('n5')+.55,.4);$('tot1v').textContent=rp(tv);$('tot1').style.opacity=clamp(P(t,n('n5')+.2,.3)*2);
+  const paid=t>=PAYT+.15;const pb=$('pay1');pb.style.background=paid?'#1E8A55':'#1D4FCB';$('pay1t').textContent=paid?'\u2713 Lunas':'Bayar Rp85.000';
+  tf(pb,0,0,t>PAYT&&t<PAYT+.18?.95:1,0);
+  const ty=-140+140*P(t,PAYT+.2,.35,'out5')-140*P(t,PAYT+1.6,.35,'in');tf($('toast1'),0,ty,1,0);
+ }
+ /* ripple (Bayar & Tukar) */
+ {const r=$('ripple');let k=0,cx=0,cy=0;
+  const pr=P(t,PAYT-.05,.5,'out'),pr2=P(t,PRESS2-.05,.5,'out');
+  if(t>PAYT-.05&&t<PAYT+.5){k=pr;const b=$('pay1').getBoundingClientRect();cx=b.left+b.width/2;cy=b.top+b.height/2}
+  else if(t>PRESS2-.05&&t<PRESS2+.5){k=pr2;const b=$('redBtn').getBoundingClientRect();cx=b.left+b.width/2;cy=b.top+b.height/2}
+  r.style.opacity=k>0&&k<1?1-k:0;tf(r,cx-60,cy-60,.3+1.4*k,0)}
+ /* earn badge + coins */
+ {const ep=P(t,EARN0,.5,'back'),fly=P(t,EARN0+.75,.6,'inOut');
+  const tile=$('ptsTile1').getBoundingClientRect();const tx=tile.left+tile.width/2,ty=tile.top+tile.height/2;
+  const x=lerp(540,tx,fly),y=lerp(960,ty,fly),s=lerp(.3+.7*ep,.25,fly);
+  const e=$('earn');e.style.opacity=t<EARN0?0:(1-P(t,EARN0+1.2,.25));tf(e,x-130,y-130,s,(1-ep)*-20);
+  const cn=$('coins');if(!cn.children.length){for(let i=0;i<16;i++){const d=document.createElementNS('http://www.w3.org/2000/svg','svg');d.setAttribute('viewBox','0 0 24 24');d.setAttribute('width',30+(i%3)*10);d.setAttribute('height',30+(i%3)*10);d.style.cssText='position:absolute;left:0;top:0';d.setAttribute('fill','#F6C453');d.setAttribute('stroke','#B7791F');d.setAttribute('stroke-width','1.2');d.innerHTML=ICON.star;cn.appendChild(d)}}
+  const bb=P(t,PAYT,1.1,'out');const pb=$('pay1').getBoundingClientRect();
+  [...cn.children].forEach((d,i)=>{const ang=-Math.PI/2+(i/16-.5)*Math.PI*1.7,rad=(260+(i%4)*70)*bb;
+   d.style.opacity=(t>PAYT&&t<PAYT+1.1)?1-bb:0;d.style.transform=`translate(${pb.left+pb.width/2+Math.cos(ang)*rad}px,${pb.top+Math.sin(ang)*rad+bb*bb*220}px) rotate(${bb*320}deg)`});
+  const rs=P(t,C.aturan-.05,.45,'back')*(1-P(t,T.s5[1]-.05,.3));$('rule').style.opacity=clamp(rs*2);tf($('rule'),0,(1-rs)*30,.8+.2*rs,3);
+ }
+
+ /* ===== POS2 (S6) ===== */
+ {const a=T.s6[0];
+  [['cr2a',0]].forEach(([id,d])=>{const p=P(t,a+.15+d,.4,'back');$(id).style.opacity=clamp(p*2);tf($(id),(1-p)*100,0,1,0)});
+  const lb=P(t,C.ditukar-.1,.4,'back');$('lbox').style.opacity=clamp(P(t,a+.5,.3)*2);
+  const lg=P(t,C.ditukar-.3,.3)*(1-P(t,PRESS2-.05,.2));$('lbox').style.boxShadow=lg>0?`0 0 0 ${4*lg}px rgba(246,196,83,${lg}),0 0 ${30*lg}px rgba(246,196,83,${.7*lg})`:'none';
+  const pressed=t>=PRESS2,typ=P(t,PRESS2+.05,.3);
+  const ri=$('redIn');ri.style.color=pressed?'#14213D':'#9aa4b8';ri.textContent=pressed?'50.000':'Tukar rupiah poin...';
+  tf($('redBtn'),0,0,t>PRESS2&&t<PRESS2+.18?.92:1,0);$('redBtn').style.background=pressed?'#F6C453':'#fff';
+  const dr=P(t,PRESS2+.1,.45,'back');$('discRow').style.opacity=clamp(dr*2);tf($('discRow'),(1-dr)*60,0,1,0);
+  const cnt=P(t,PRESS2+.25,.65,'inOut');$('tot2v').textContent=rp(lerp(50000,0,cnt));$('pay2t').textContent='Bayar '+rp(lerp(50000,0,cnt));
+  const sv=P(t,C.gratis-.05,.45,'back')*(1-P(t,T.s6[1]-.05,.3));$('save').style.opacity=clamp(sv*2);tf($('save'),0,(1-sv)*40,.7+.3*sv,-5);
+ }
+
+ /* ===== chat receipt (S7) ===== */
+ {const rp_=P(t,T.s7[0]+.25,.55,'back');$('rcpt').style.opacity=clamp(rp_*2);tf($('rcpt'),0,(1-rp_)*140,1,0);
+  {const rr=P(t,C.tahu+.35,.45,'back');$('reply').style.opacity=clamp(rr*2);tf($('reply'),(1-rr)*-80,0,1,0)}
+  $('mk1').style.width=(P(t,C.tercetak-.1,.5,'out')*100)+'%';$('mk2').style.width=(P(t,C.tahu-.15,.5,'out')*100)+'%'}
+
+ /* ===== S8 ===== */
+ {const a=P(t,T.s8[0]+.1,.01);$('s8').style.display=a>0?'block':'none';$('s8').style.opacity=a;
+  const lg=P(t,T.s8[0]+.1,.7,'back');$('lg').style.opacity=clamp(lg*2);tf($('lg'),0,(1-lg)*-300,.7+.3*lg,0);
+  const t8=P(t,n('n8')+.1,.6,'out5');$('t8').style.opacity=t8;tf($('t8'),0,(1-t8)*60,1,0);
+  const cp=P(t,C.bsp-.05,.5,'back');$('cta').style.opacity=clamp(P(t,C.coba-.4,.3));
+  const pulse=t>C.coba?1+.035*Math.sin((t-C.coba)*7):1;tf($('cta'),0,(1-P(t,C.coba-.4,.5,'back'))*80,pulse,0);
+  $('url').style.opacity=.9*P(t,C.coba+.2,.5);
+  const chip=P(t,T.s8[0]+1.4,.5,'back');$('ptsChip').style.opacity=clamp(chip*2);tf($('ptsChip'),0,(1-chip)*40+Math.sin(t*2.4)*5,.7+.3*chip,4);
+ }
+
+ /* ===== subtitles ===== */
+ {let idx=-1;for(let i=0;i<SUBS.length;i++)if(t>=SUBS[i].s-.04&&t<SUBS[i].e){idx=i}
+  const s=$('sub');if(idx!==lastSub){s.innerHTML=idx>=0?SUBS[idx].text.replace(HLR,'<span class="sh">$1</span>'):'';lastSub=idx}
+  if(idx>=0){const p=P(t,SUBS[idx].s-.04,.18);s.style.opacity=p;s.style.transform=`translateY(${(1-p)*18}px)`}
+  s.style.top=(t>T.s8[0]+1?1580:1585)+'px'}
+
+ /* ===== wipes ===== */
+ {const W=[[T.s2[0]-.15,0],[T.s4[0]-.05,1],[T.s8[0]-.1,0]];let o=0,x=0,y=0,r=0;
+  for(const [w0,dir] of W){const p=(t-w0)/.55;if(p>0&&p<1){o=Math.sin(p*Math.PI);x=lerp(-1500,1100,E.inOut(p));r=-18;}}
+  const e=$('wipe');e.style.opacity=o;e.style.transform=`translate(${x}px,${700}px) rotate(${r}deg)`}
+}
+window.seek=seek;
+document.fonts.ready.then(()=>{window.READY=true});
+</script>
+</body></html>
