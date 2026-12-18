@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8">
+<style>
+@page{size:210mm 297mm;margin:0}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:794px;height:1123px;font-family:Inter,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#p{position:relative;width:794px;height:1123px;overflow:hidden;background:#fff}
+.top{position:absolute;left:0;top:0;width:794px;height:690px;background:radial-gradient(700px 500px at 90% 0%,#2f6dff,rgba(47,109,255,0) 65%),linear-gradient(165deg,#0F2A66,#0A1B45 80%);clip-path:polygon(0 0,100% 0,100% 88%,0 100%)}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1.5px,transparent 1.5px),linear-gradient(90deg,rgba(255,255,255,.05) 1.5px,transparent 1.5px);background-size:48px 48px}
+.shop{position:absolute;left:0;width:794px;top:44px;text-align:center;color:#fff;font-weight:800;font-size:22px;letter-spacing:10px;opacity:.85}
+.kick{position:absolute;left:0;width:794px;top:92px;text-align:center;color:#F6C453;font-weight:800;font-size:26px;letter-spacing:12px}
+h1{position:absolute;left:40px;width:714px;top:150px;text-align:center;color:#fff;font-weight:900;font-size:74px;line-height:1;letter-spacing:-2.5px}
+h1 em{font-style:normal;color:#F6C453}
+.badge{position:absolute;left:612px;top:22px;width:136px;height:136px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFE9A3,#F6C453 55%,#D9981E);color:#0B1B3F;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(12deg);box-shadow:0 14px 30px rgba(0,0,0,.35);font-weight:900;text-align:center;line-height:1}
+.badge b{font-size:33px;letter-spacing:-1px}.badge span{font-size:15px;font-weight:800;margin-top:4px}
+/* card */
+#card{position:absolute;left:0;top:0;width:1011px;height:638px;transform-origin:0 0;transform:translate(138px,345px) rotate(-4deg) scale(.52)}
+.cbody{position:absolute;inset:0;border-radius:44px;overflow:hidden;background:linear-gradient(135deg,#1a47b8,#2f6dff 120%);box-shadow:0 40px 80px rgba(0,0,0,.5),0 0 0 3px rgba(255,255,255,.14) inset}
+.c1{position:absolute;width:680px;height:680px;border-radius:50%;background:rgba(255,255,255,.08);left:631px;top:-360px}
+.c2{position:absolute;width:600px;height:600px;border-radius:50%;background:rgba(255,255,255,.05);left:-180px;top:418px}
+.clogo{position:absolute;left:64px;top:52px;width:112px;height:112px;border-radius:24px;background:#fff;display:flex;align-items:center;justify-content:center}
+.ckick{position:absolute;left:204px;top:62px;font-size:26px;font-weight:500;letter-spacing:6px;color:rgba(255,255,255,.75)}
+.cshop{position:absolute;left:204px;top:104px;font-size:48px;font-weight:700;color:#fff;white-space:nowrap}
+.cgold{position:absolute;left:64px;top:190px;width:90px;height:6px;background:#F6C453}
+.cname{position:absolute;left:64px;top:386px;font-size:58px;font-weight:700;color:#fff}
+.cno{position:absolute;left:64px;top:462px;font-size:34px;font-weight:500;color:rgba(255,255,255,.85)}
+.csince{position:absolute;left:64px;top:524px;font-size:25px;font-weight:500;color:rgba(255,255,255,.65)}
+.cqr{position:absolute;left:647px;top:150px;width:300px;height:300px;border-radius:28px;background:#fff;padding:37px}
+.cqrl{position:absolute;left:647px;width:300px;top:468px;text-align:center;font-size:23px;font-weight:500;color:rgba(255,255,255,.85)}
+.steps{position:absolute;left:44px;right:44px;top:696px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.st{background:#F3F6FD;border:2px solid #D3DEFB;border-radius:22px;padding:16px 12px 14px;text-align:center;color:#0F2A66}
+.st .n{width:40px;height:40px;border-radius:50%;background:#1D4FCB;color:#fff;font-weight:900;font-size:21px;display:flex;align-items:center;justify-content:center;margin:0 auto 8px}
+.st .ic{height:46px;display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.st b{display:block;font-size:17px;font-weight:800;line-height:1.15;margin-bottom:4px}
+.st span{display:block;font-size:13px;line-height:1.3;color:#4a5878;font-weight:500}
+.free{position:absolute;left:44px;right:44px;top:938px;height:84px;border-radius:26px;background:linear-gradient(90deg,#F6C453,#FFD97A);display:flex;align-items:center;justify-content:center;gap:16px;color:#0B1B3F;font-weight:900;font-size:26px;letter-spacing:-.4px;box-shadow:0 10px 24px rgba(217,152,30,.35)}
+.free small{display:block;font-size:16px;font-weight:700;letter-spacing:0;margin-top:3px;color:#5c3b00}
+.cta{position:absolute;left:0;width:794px;top:1042px;text-align:center;color:#0F2A66}
+.cta b{font-size:28px;font-weight:900}
+.cta div{font-size:14px;color:#6B7690;margin-top:6px;font-weight:600;letter-spacing:.5px}
+svg{display:block}
+</style></head><body><div id="p">
+<div class="top"><div class="grid"></div></div>
+<div class="shop">HM BARBERSHOP</div>
+<div class="kick">MEMBER CLUB</div>
+<h1>Cukur terus,<br><em>untung terus</em></h1>
+<div class="badge"><b>GRATIS</b><span>daftar member</span></div>
+<div id="card"></div>
+<div class="steps" id="steps"></div>
+<div class="free"><div style="text-align:center">Poin bisa ditukar diskon, bahkan CUKUR GRATIS!<small>Makin sering cukur, makin banyak keuntungan</small></div></div>
+<div class="cta"><b>Tanya kasir &amp; daftar sekarang</b><div>HM Barbershop &middot; Kartu member digital didukung BarberSync Pro</div></div>
+</div>
+<script>
+const I={sc:'<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+ user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+ card:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+ scan:'<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+ star:'<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21l1.2-6.9-5-4.9 6.9-1z"/>'};
+const svg=(p,c,fill)=>`<svg viewBox="0 0 24 24" width="44" height="44" fill="${fill||'none'}" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const steps=[[I.user,'Daftar di kasir','Gratis, cukup nama &amp; nomor HP'],[I.card,'Terima kartu member','Digital, dikirim lewat WhatsApp atau dicetak'],[I.scan,'Scan tiap cukur','Tunjukkan QR ke kasir, poin masuk otomatis'],[I.star,'Tukar poinmu','Jadi potongan harga, bahkan cukur gratis']];
+document.getElementById('steps').innerHTML=steps.map((s,i)=>`<div class="st"><div class="n">${i+1}</div><div class="ic">${svg(s[0],i==3?'#C98A1E':'#1D4FCB',i==3?'#F6C453':'none')}</div><b>${s[1]}</b><span>${s[2]}</span></div>`).join('');
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function qr(){const n=25,r=mulberry(11),g=[...Array(n)].map(()=>Array(n).fill(0)),res=[...Array(n)].map(()=>Array(n).fill(0));
+ const fin=(x,y)=>{for(let i=-1;i<8;i++)for(let j=-1;j<8;j++){const yy=y+i,xx=x+j;if(yy<0||xx<0||yy>=n||xx>=n)continue;res[yy][xx]=1;if(i>=0&&i<7&&j>=0&&j<7){const e=i==0||j==0||i==6||j==6,c=i>=2&&i<=4&&j>=2&&j<=4;g[yy][xx]=(e||c)?1:0}}};
+ fin(0,0);fin(n-7,0);fin(0,n-7);for(let i=8;i<n-8;i++){g[6][i]=g[i][6]=i%2==0?1:0;res[6][i]=res[i][6]=1}
+ for(let i=0;i<5;i++)for(let j=0;j<5;j++){const e=i==0||j==0||i==4||j==4,c=i==2&&j==2;g[16+i][16+j]=(e||c)?1:0;res[16+i][16+j]=1}
+ let d='';for(let y=0;y<n;y++)for(let x=0;x<n;x++){if(!res[y][x])g[y][x]=r()>.5?1:0;if(g[y][x])d+=`M${x} ${y}h1v1h-1z`}
+ return `<svg viewBox="0 0 25 25" width="226" height="226" shape-rendering="crispEdges"><path d="${d}" fill="#0B1B3F"/></svg>`}
+document.getElementById('card').innerHTML=`<div class="cbody"><div class="c1"></div><div class="c2"></div><div class="clogo"><svg viewBox="0 0 24 24" width="70" height="70" fill="none" stroke="#1D4FCB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I.sc}</svg></div><div class="ckick">KARTU MEMBER</div><div class="cshop">HM Barbershop</div><div class="cgold"></div><div class="cname">Nama Member</div><div class="cno">M-000000</div><div class="csince">Member sejak 2026</div><div class="cqr">${qr()}</div><div class="cqrl">Tunjukkan ke kasir</div></div>`;
+</script></body></html>
