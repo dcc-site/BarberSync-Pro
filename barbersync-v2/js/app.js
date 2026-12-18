@@ -5921,12 +5921,13 @@
       openModal(
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:12px;">Kartu Member</h3>' +
         '<canvas id="memberCanvas" style="width:100%;height:auto;aspect-ratio:1011/638;border-radius:14px;box-shadow:0 6px 18px rgba(15,23,42,.18);display:block;"></canvas>' +
-        '<div style="font-size:0.76rem;color:var(--text-muted);margin:10px 0 14px;">Gambar berukuran kartu (85,6 x 54 mm). Unduh untuk dicetak sendiri, atau kirim ke pelanggan.</div>' +
+        '<div style="font-size:0.76rem;color:var(--text-muted);margin:10px 0 14px;">Gambar berukuran kartu (85,6 x 54 mm). <b>WhatsApp</b> membuka chat pelanggan langsung (gambar tersimpan di HP, lampirkan lewat ikon klip). <b>Bagikan</b> melampirkan gambar, lalu Anda memilih kontaknya sendiri.</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">' +
           '<button type="button" class="btn btn-secondary" onclick="closeModal()">Tutup</button>' +
           '<button type="button" class="btn btn-secondary" onclick="printMemberCard()"><i data-lucide="printer" style="width:15px;height:15px;"></i> Cetak</button>' +
           '<button type="button" class="btn btn-secondary" onclick="downloadMemberCard()"><i data-lucide="download" style="width:15px;height:15px;"></i> Unduh</button>' +
-          '<button type="button" class="btn btn-primary" onclick="shareMemberCard()"><i data-lucide="send" style="width:15px;height:15px;"></i> Kirim</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="shareMemberCard()"><i data-lucide="share-2" style="width:15px;height:15px;"></i> Bagikan</button>' +
+          '<button type="button" class="btn btn-primary" onclick="whatsappMemberCard()"><i data-lucide="message-circle" style="width:15px;height:15px;"></i> WhatsApp</button>' +
         '</div>');
       drawMemberCard(c, document.getElementById('memberCanvas')).then(function(r) {
         if (r && r.hadLogoUrl && !r.logo) showToast('warning', 'Logo toko tidak bisa dimuat, kartu dibuat tanpa logo.');
@@ -5964,6 +5965,21 @@
         showToast('info', 'Gambar diunduh. Lampirkan di WhatsApp.');
         window.open('https://wa.me/' + waPhone(c.phone) + '?text=' + encodeURIComponent(text), '_blank');
       }).catch(function(e) { showToast('error', (e && e.message) || 'Gagal membagikan kartu.'); });
+    }
+    function whatsappMemberCard() {
+      var c = APP_STATE.data.customers.find(function(x) { return x.id === APP_STATE.memberCardId; });
+      if (!c) return;
+      var shop = (APP_STATE.data.settings || {}).shop_name || 'BarberSync Pro';
+      var text = 'Halo ' + c.name + ', ini kartu member ' + shop + ' Anda (' + memberNo(c) + '). Simpan gambar kartu ini dan tunjukkan ke kasir saat berkunjung.';
+      var url = 'https://wa.me/' + waPhone(c.phone) + '?text=' + encodeURIComponent(text);
+      if (!waPhone(c.phone)) showToast('warning', 'Nomor WhatsApp pelanggan belum diisi; pilih kontak sendiri.');
+      // gambar diunduh dulu agar bisa dilampirkan di chat, lalu chat pelanggan dibuka
+      memberCardBlob().then(function(b) {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = memberCardFileName();
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function() { URL.revokeObjectURL(a.href); }, 4000);
+        showToast('success', 'Gambar tersimpan. Di WhatsApp, ketuk ikon klip lalu pilih gambar kartu.');
+        setTimeout(function() { if (!window.open(url, '_blank')) window.location.href = url; }, 700);
+      }).catch(function(e) { showToast('error', (e && e.message) || 'Gagal menyiapkan kartu.'); });
     }
     function printMemberCard() {
       var cv = document.getElementById('memberCanvas');
