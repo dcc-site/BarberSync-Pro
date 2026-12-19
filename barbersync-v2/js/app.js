@@ -1774,8 +1774,8 @@
             '<span>-</span>' +
             '<input type="time" id="schEnd' + wd + '" class="form-control" value="' + en + '"' + dis + '>' +
           '</div>' +
-          '<label class="sch-quota"' + (bkCustomW ? ' style="display:none;"' : '') + '>Kuota/hari ' +
-            '<input type="number" min="1" max="100" id="schMax' + wd + '" class="form-control" placeholder="Bebas" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '"' + dis + '></label>' +
+          // kuota booking kini diatur di tab Booking; nilai lama dipertahankan agar tidak terhapus saat simpan
+          '<input type="hidden" id="schMax' + wd + '" value="' + (s && s.max_bookings != null ? s.max_bookings : '') + '">' +
           (canSetBranch
             ? '<label class="sch-branch"><i data-lucide="map-pin" style="width:14px;height:14px;flex-shrink:0;"></i><select id="schBranch' + wd + '" class="form-control">' +
                 (function() {
@@ -1827,7 +1827,7 @@
         '<label class="auto-open-row" style="display:flex;gap:10px;align-items:flex-start;padding:12px;margin:8px 0 0;border:1px solid var(--border);border-radius:10px;cursor:pointer;">' +
           '<input type="checkbox" id="bookingAutoOpen" style="margin-top:3px;"' + (autoOpen ? ' checked' : '') + ' onchange="toggleBookingAutoOpen(this)">' +
           '<span><strong>Buka booking online otomatis sesuai jadwal kerja</strong>' +
-          '<span style="display:block;font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Berlaku untuk barber yang belum punya Jadwal Booking Mingguan. Pelanggan bisa booking setiap hari kerja barber, pada jam dan kuota/hari di Jadwal Kerja Mingguan, sampai 30 hari ke depan. Hari libur mingguan dan tanggal di Libur / Tidak Tersedia tetap tertutup. Slot tanggal khusus di bawah tetap bisa dipakai untuk mengubah jam atau kuota hari tertentu.</span></span>' +
+          '<span style="display:block;font-size:0.8rem;color:var(--text-muted);margin-top:2px;">Berlaku untuk barber yang belum punya Jadwal Booking Mingguan. Pelanggan bisa booking setiap hari kerja barber, pada jam di Jadwal Kerja Mingguan, sampai 30 hari ke depan. Hari libur mingguan dan tanggal di Libur / Tidak Tersedia tetap tertutup. Slot tanggal khusus di bawah tetap bisa dipakai untuk mengubah jam atau kuota hari tertentu.</span></span>' +
         '</label>' : '';
       var slotFormHtml = canEditSlots ?
           '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">' + ((autoOpen || bkCustomW)
@@ -1903,7 +1903,7 @@
             '<div class="card">' +
               '<h3 style="font-size:1.05rem;font-weight:800;">Jadwal Kerja Mingguan' + (barber && !canPick ? ' - ' + escapeHtml(barber.name) : '') + '</h3>' +
               '<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0 12px;">Jam kerja untuk shift dan POS. ' +
-                (hasSlots ? (bkCustom ? 'Booking online barber ini diatur di tab Booking.' : (autoOpen ? 'Selama Jadwal Booking belum diatur, booking online mengikuti hari, jam, dan kuota/hari di sini.' : 'Booking online diatur di tab Booking.')) : '') +
+                (hasSlots ? (bkCustom ? 'Booking online barber ini diatur di tab Booking.' : (autoOpen ? 'Selama Jadwal Booking belum diatur, booking online mengikuti hari dan jam di sini.' : 'Booking online diatur di tab Booking.')) : '') +
                 ' Jam buka toko: ' + escapeHtml(shopOpen) + ' - ' + escapeHtml(shopClose) + '.' +
                 (branchList.length ? ' Cabang tiap hari menentukan lokasi shift, transaksi POS, dan booking pelanggan pada hari itu' + (canSetBranch && needBranch ? '; setiap hari kerja wajib diisi cabangnya.' : '.') : '') + '</p>' +
               dayRows +

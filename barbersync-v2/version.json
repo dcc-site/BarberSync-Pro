@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v48",
-  "note": "Kartu Member: tombol WhatsApp membuka chat pelanggan langsung; tombol Bagikan untuk memilih kontak sendiri."
+  "version": "barbersync-shell-v49",
+  "note": "Jadwal Kerja: kolom Kuota/hari dihapus; kuota booking kini hanya diatur di tab Booking."
 }
