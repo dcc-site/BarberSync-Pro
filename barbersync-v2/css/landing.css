@@ -47,6 +47,10 @@ a { color: var(--blue); }
 .hero-shot .phone { position: absolute; right: -12px; bottom: 0; }
 .card-shot { margin: 0; justify-self: center; width: 100%; max-width: 460px; }
 .card-shot img { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 24px 60px rgba(15,27,61,.28); transform: rotate(-2deg); }
+.roles { display: grid; gap: 12px; }
+.role { background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--blue); border-radius: 14px; padding: 14px 18px; box-shadow: 0 10px 28px rgba(15,27,61,.08); }
+.role b { display: block; color: var(--navy); font-size: 17px; margin-bottom: 2px; }
+.role span { color: var(--muted); font-size: 15px; }
 .phone.solo { width: 100%; max-width: 300px; justify-self: center; }
 
 /* Sections */
