@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v49",
-  "note": "Jadwal Kerja: kolom Kuota/hari dihapus; kuota booking kini hanya diatur di tab Booking."
+  "version": "barbersync-shell-v50",
+  "note": "Bon Karyawan: bon yang diajukan barber kini selalu tampil di akunnya, meski cabang tugas hari itu berbeda dari cabang utamanya."
 }
