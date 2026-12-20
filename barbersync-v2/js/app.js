@@ -7196,7 +7196,9 @@
       if (!box) return;
       var canManage = advanceCanManage();
       var f = homeBranchFilter();
+      var myRow = getMyStaffRow();
       var all = (APP_STATE.advances || []).filter(function(a) {
+        if (myRow && a.barber_id === myRow.id) return true; // bon milik sendiri selalu tampil, apa pun cabang tugas hari itu
         if (!f) return true;
         var b = findBarberAny(a.barber_id);
         return (a.branch_id || (b && b.branch_id) || '') === f || !(a.branch_id || (b && b.branch_id));
