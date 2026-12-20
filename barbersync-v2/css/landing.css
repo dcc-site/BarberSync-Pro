@@ -45,6 +45,8 @@ a { color: var(--blue); }
 .browser .dots i { width: 10px; height: 10px; border-radius: 50%; background: #CBD5E1; }
 .phone { margin: 0; width: 34%; max-width: 210px; border: 7px solid var(--navy); border-radius: 26px; overflow: hidden; background: #fff; box-shadow: 0 24px 50px rgba(15,27,61,.28); }
 .hero-shot .phone { position: absolute; right: -12px; bottom: 0; }
+.card-shot { margin: 0; justify-self: center; width: 100%; max-width: 460px; }
+.card-shot img { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 24px 60px rgba(15,27,61,.28); transform: rotate(-2deg); }
 .phone.solo { width: 100%; max-width: 300px; justify-self: center; }
 
 /* Sections */
