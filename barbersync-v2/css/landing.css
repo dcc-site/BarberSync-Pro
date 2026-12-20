@@ -147,6 +147,7 @@ details p { margin: 0 0 16px; color: var(--muted); }
   .sec, .final h2 { font-size: 26px; }
   .cards4, .steps, .two { grid-template-columns: 1fr; }
   .feat { margin-top: 48px; }
+  .card-shot img { transform: none; }
   .feat h3 { font-size: 22px; }
   .foot .row { flex-direction: column; align-items: flex-start; }
   .addon { flex-direction: column; align-items: flex-start; gap: 4px; }
