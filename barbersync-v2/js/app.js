@@ -87,6 +87,7 @@
 
         saveCustomer: function(t, payload) { return rpc('save_customer', { payload: payload }); },
         deleteCustomer: function(t, id) { return rpc('delete_customer', { p_id: id }); },
+        mergeCustomers: function(t, ids) { return rpc('merge_customers', { p_ids: ids }); },
 
         saveBarber: async function(t, p) {
           p = p || {};
@@ -5824,8 +5825,15 @@
           (planAllows('loyalty') ? '<button type="button" class="btn btn-primary btn-sm" onclick="openLoyaltySettingsModal()">Atur Poin Loyalitas</button>' : '') +
         '</div>' : '';
 
+      var dupCount = isOwnerOrManager ? customerDupGroups().length : 0;
+      var dupBanner = dupCount ?
+        '<div style="background:#FFF7E6;border:1px solid #F3D08A;border-radius:var(--radius-sm);padding:12px;margin-bottom:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">' +
+          '<div style="font-size:0.85rem;color:#7A4B00;"><strong>' + dupCount + ' nomor WhatsApp dipakai lebih dari satu pelanggan.</strong><br>Gabungkan agar poin dan riwayatnya menjadi satu.</div>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="openMergeCustomers()">Gabungkan Pelanggan</button>' +
+        '</div>' : '';
+
       var html =
-        settingsBanner +
+        settingsBanner + dupBanner +
         '<div class="card">' +
           '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;">' +
             '<input type="text" class="form-control" style="max-width:300px;" placeholder="Cari nama atau nomor WA..." value="' + escapeHtml(APP_STATE.customerSearch) + '" oninput="setCustomerSearch(this.value)">' +
@@ -6146,6 +6154,65 @@
       }
       showToast('success', r.message);
       refreshAllData(false);
+    }
+
+    /* Gabungkan pelanggan ganda (nomor sama). Yang dipertahankan: poin terbanyak, lalu kunjungan terbanyak,
+       lalu yang paling lama terdaftar. Urutan ini sama dengan merge_customers di database. */
+    function customerDupGroups() {
+      var map = {};
+      (APP_STATE.data.customers || []).forEach(function(c) {
+        var k = phoneKey(c.phone);
+        if (k.length >= 8) (map[k] = map[k] || []).push(c);
+      });
+      return Object.keys(map).filter(function(k) { return map[k].length > 1; }).map(function(k) {
+        return map[k].sort(function(a, b) {
+          return Number(b.loyalty_points || 0) - Number(a.loyalty_points || 0) || Number(b.total_visits || 0) - Number(a.total_visits || 0) ||
+            (String(a.created_at) < String(b.created_at) ? -1 : String(a.created_at) > String(b.created_at) ? 1 : (a.id < b.id ? -1 : 1));
+        });
+      });
+    }
+    function openMergeCustomers() {
+      var groups = customerDupGroups();
+      if (!groups.length) { closeModal(); showToast('success', 'Tidak ada nomor pelanggan yang ganda.'); return; }
+      var info = function(c) { return Number(c.loyalty_points || 0).toLocaleString('id-ID') + ' poin, ' + Number(c.total_visits || 0) + 'x kunjungan'; };
+      openModal(
+        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Gabungkan Pelanggan</h3>' +
+        '<p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 14px;">Data dengan poin terbanyak dipertahankan. Poin dan kunjungan dijumlahkan, riwayat transaksi dan booking ikut dipindahkan.</p>' +
+        groups.map(function(g) {
+          return '<div style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:12px;">' +
+            '<div style="font-weight:700;margin-bottom:8px;">' + escapeHtml(g[0].phone) + '</div>' +
+            g.map(function(c, i) {
+              return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;font-size:0.85rem;">' +
+                '<div><strong>' + escapeHtml(c.name) + '</strong><br><span style="color:var(--text-muted);">' + info(c) + '</span></div>' +
+                (i === 0 ? '<span class="badge badge-green">Dipertahankan</span>' : '<span class="badge badge-amber">Digabungkan</span>') + '</div>';
+            }).join('') +
+            '<div style="text-align:right;margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="confirmMergeCustomers(\'' + phoneKey(g[0].phone) + '\')">Gabungkan</button></div>' +
+          '</div>';
+        }).join('') +
+        '<div style="text-align:right;"><button type="button" class="btn btn-secondary" onclick="closeModal()">Tutup</button></div>');
+    }
+    function confirmMergeCustomers(key) {
+      var g = customerDupGroups().find(function(x) { return phoneKey(x[0].phone) === key; });
+      if (!g) { openMergeCustomers(); return; }
+      var sum = function(f) { return g.reduce(function(t, c) { return t + Number(c[f] || 0); }, 0); };
+      Swal.fire({
+        title: 'Gabungkan ' + g.length + ' data?', icon: 'warning', showCancelButton: true, reverseButtons: true,
+        confirmButtonText: 'Ya, gabungkan', cancelButtonText: 'Batal',
+        html: 'Semua menjadi <b>' + escapeHtml(g[0].name) + '</b> dengan <b>' + sum('loyalty_points').toLocaleString('id-ID') + ' poin</b> dan <b>' + sum('total_visits') + 'x</b> kunjungan.' +
+          '<br><br>Penggabungan <b>tidak bisa dibatalkan</b>. Pastikan ini orang yang sama, bukan keluarga yang memakai satu nomor.'
+      }).then(function(res) {
+        if (!res.isConfirmed) return;
+        closeModal();
+        showLoading('Menggabungkan pelanggan...');
+        google.script.run
+          .withSuccessHandler(function(r) {
+            if (g.some(function(c) { return c.id === APP_STATE.pos.selectedCustomerId; })) APP_STATE.pos.selectedCustomerId = r.id;
+            showToast('success', r.message);
+            refreshAllData(false);
+          })
+          .withFailureHandler(handleServerError)
+          .mergeCustomers(APP_STATE.authToken, g.map(function(c) { return c.id; }));
+      });
     }
 
     function confirmDeleteCustomer(id) {
