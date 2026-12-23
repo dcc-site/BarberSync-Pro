@@ -36,7 +36,7 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 16 Desember 2026 (migrasi terakhir `20261216163954`, 66 migrasi). Semua
+Sidik jari produksi per 23 Desember 2026 (migrasi terakhir `20261223151252`, 67 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 126 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
@@ -44,13 +44,17 @@ tidak ada (logika sama; 126 fungsi lainnya identik). Staging identik dengan prod
 column      313  e03b5c32e23c3f91567ceabd0c393277
 constraint  112  c272e1dc1b3789dcbd828fd6d19fbe34
 func_grant  127  d9e5ed1e0e62aa4147c7b64311ce8177
-function    127  11045bdbfe2f8f20e60acc5035657559   (verify.sh: 480e0b5a473de131e2deb2010acc2321)
+function    127  86e28e420fe60232069f9b332e96ea44   (verify.sh: 6efc24ac139ed2a938cd5eafa764d8a9)
 index        57  7420aa77d2b6948159098f372b81944e
 policy       29  91e030f754d1b84310a832be9cfecf57
 rls          30  60f6f09aa49d0ff4521990dc696daf18
 table_grant 210  737d34e3cd1e8f6d8b4428888a7881f1
 trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
 ```
+
+Pelanggan ganda (migrasi `20261223151252`): `save_customer` menolak nomor WhatsApp yang sudah dipakai
+pelanggan aktif di toko yang sama (0812/62812/+62 812/812 dianggap sama; kurang dari 8 digit tidak
+diperiksa) dan memulihkan pelanggan terarsip dengan nomor itu. Data ganda lama tidak diubah.
 
 Absensi & uang harian (migrasi `20261216163954`): aturan per toko di `shop_settings` (kunci `att_*`,
 bawaan mati), jadwal bulanan `barber_rosters` (shift/libur/sakit per tanggal, jam shift disalin saat
