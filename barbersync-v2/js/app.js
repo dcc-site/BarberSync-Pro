@@ -5629,14 +5629,17 @@
           .withFailureHandler(handleServerError)
           .saveAppointment(APP_STATE.authToken, base);
       };
-      closeModal();
-      showLoading('Menyimpan booking...');
+      var begin = function() { closeModal(); showLoading('Menyimpan booking...'); };
       if (custVal === '__new__') {
-        google.script.run
-          .withSuccessHandler(function(r) { saveApt(r.id); })
-          .withFailureHandler(handleServerError)
-          .saveCustomer(APP_STATE.authToken, { name: newName, phone: newPhone, favorite_barber_id: '', hair_notes: '' });
+        checkCustomerDuplicate(newName, newPhone, '', function(c) { begin(); saveApt(c.id); }, function() {
+          begin();
+          google.script.run
+            .withSuccessHandler(function(r) { saveApt(r.id); })
+            .withFailureHandler(handleServerError)
+            .saveCustomer(APP_STATE.authToken, { name: newName, phone: newPhone, favorite_barber_id: '', hair_notes: '' });
+        });
       } else {
+        begin();
         saveApt(custVal);
       }
     }
@@ -6063,6 +6066,44 @@
         .saveShopSettings(APP_STATE.authToken, payload);
     }
 
+    // Kunci pembanding nomor: 0812, 62812, +62 812, dan 812 dianggap sama (aturan yang sama ada di save_customer)
+    function phoneKey(p) { return String(p || '').replace(/[^0-9]/g, '').replace(/^(62)?0*/, ''); }
+    /* Cegah pelanggan ganda sebelum menyimpan. Formulir tetap terbuka agar ketikan tidak hilang.
+       Nomor sama: ditolak (bisa langsung memakai pelanggan yang ada bila onUse diberikan).
+       Nama sama: hanya diperingatkan, karena dua orang bisa bernama sama. */
+    function checkCustomerDuplicate(name, phone, selfId, onUse, proceed) {
+      var list = (APP_STATE.data.customers || []).filter(function(x) { return x.id !== selfId; });
+      var self = selfId ? (APP_STATE.data.customers || []).find(function(x) { return x.id === selfId; }) : null;
+      var nameKey = function(v) { return String(v || '').trim().toLowerCase().replace(/\s+/g, ' '); };
+      var key = phoneKey(phone), nk = nameKey(name);
+      var same = key.length >= 8 && !(self && phoneKey(self.phone) === key) ? list.find(function(x) { return phoneKey(x.phone) === key; }) : null;
+      if (same) {
+        Swal.fire({
+          icon: 'warning',
+          title: 'Nomor sudah terdaftar',
+          html: 'Nomor <b>' + escapeHtml(phone) + '</b> sudah dipakai pelanggan <b>' + escapeHtml(same.name) + '</b>.',
+          showCancelButton: !!onUse,
+          confirmButtonText: onUse ? 'Pakai pelanggan ini' : 'Periksa lagi',
+          cancelButtonText: 'Periksa lagi',
+          reverseButtons: true
+        }).then(function(res) { if (onUse && res.isConfirmed) onUse(same); });
+        return;
+      }
+      var twins = self && nameKey(self.name) === nk ? [] : list.filter(function(x) { return nameKey(x.name) === nk; });
+      if (!twins.length) { proceed(); return; }
+      Swal.fire({
+        icon: 'question',
+        title: 'Nama sudah ada',
+        html: 'Sudah ada pelanggan bernama <b>' + escapeHtml(twins[0].name) + '</b> dengan nomor ' +
+          twins.slice(0, 3).map(function(x) { return '<b>' + escapeHtml(x.phone || '-') + '</b>'; }).join(', ') + (twins.length > 3 ? ', dan lainnya' : '') +
+          '. Simpan hanya bila ini orang yang berbeda.',
+        showCancelButton: true,
+        confirmButtonText: 'Orang berbeda, simpan',
+        cancelButtonText: 'Periksa lagi',
+        reverseButtons: true
+      }).then(function(res) { if (res.isConfirmed) proceed(); });
+    }
+
     function submitCustomerForm(event, custId) {
       event.preventDefault();
       var pointsEl = document.getElementById('cstPoints');
@@ -6074,6 +6115,10 @@
         hair_notes: document.getElementById('cstNotes').value,
         loyalty_points: pointsEl ? Number(pointsEl.value || 0) : undefined
       };
+      var onUse = !custId && APP_STATE.activePage === 'pos' ? function(c) { closeModal(); pickPosCustomer(c.id); } : null;
+      checkCustomerDuplicate(payload.name, payload.phone, custId || '', onUse, function() { sendCustomerForm(payload); });
+    }
+    function sendCustomerForm(payload) {
       closeModal();
       showLoading('Menyimpan pelanggan...');
       google.script.run
