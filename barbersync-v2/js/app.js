@@ -5779,7 +5779,7 @@
     /* =========================================================================
        5. MODUL PELANGGAN & LOYALTY POINTS (CRM BARBERSHOP)
        ========================================================================= */
-    function renderCustomersPage() {
+    function customerRowsHtml() {
       var q = APP_STATE.customerSearch.toLowerCase();
       var list = APP_STATE.data.customers.filter(function(c) {
         if (!q) return true;
@@ -5787,11 +5787,7 @@
       });
 
       var isOwnerOrManager = APP_STATE.currentUser && (APP_STATE.currentUser.role === 'owner' || APP_STATE.currentUser.role === 'manager');
-      var settings = APP_STATE.data.settings || {};
-      var ptsPerAmount = settings.loyalty_points_per_amount || 10000;
-      var ptsEarned = settings.loyalty_points_earned || 10;
-
-      var rows = list.map(function(c) {
+      return list.map(function(c) {
         return '<tr>' +
           '<td><strong>' + escapeHtml(c.name) + '</strong></td>' +
           '<td><a href="https://wa.me/' + waPhone(c.phone) + '" target="_blank" style="color:var(--primary);font-weight:600;">' + escapeHtml(c.phone) + '</a></td>' +
@@ -5807,7 +5803,14 @@
             '</div>' +
           '</td>' +
         '</tr>';
-      }).join('');
+      }).join('') || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-muted);">Data pelanggan tidak ditemukan.</td></tr>';
+    }
+
+    function renderCustomersPage() {
+      var isOwnerOrManager = APP_STATE.currentUser && (APP_STATE.currentUser.role === 'owner' || APP_STATE.currentUser.role === 'manager');
+      var settings = APP_STATE.data.settings || {};
+      var ptsPerAmount = settings.loyalty_points_per_amount || 10000;
+      var ptsEarned = settings.loyalty_points_earned || 10;
 
       var settingsBanner = isOwnerOrManager ?
         '<div style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--radius-sm);padding:12px;margin-bottom:16px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">' +
@@ -5828,7 +5831,7 @@
           '<div class="table-responsive">' +
             '<table class="data-table">' +
               '<thead><tr><th>Nama</th><th>WhatsApp</th><th>Barber Favorit</th><th>Catatan Potongan</th><th>Kunjungan</th><th>Poin Loyalitas</th><th>Aksi</th></tr></thead>' +
-              '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-muted);">Data pelanggan tidak ditemukan.</td></tr>') + '</tbody>' +
+              '<tbody id="custRows">' + customerRowsHtml() + '</tbody>' +
             '</table>' +
           '</div>' +
         '</div>';
@@ -5993,7 +5996,11 @@
 
     function setCustomerSearch(v) {
       APP_STATE.customerSearch = v;
-      renderCustomersPage();
+      // hanya daftar yang digambar ulang; kolom ketik tidak disentuh agar keyboard HP tetap terbuka
+      var body = document.getElementById('custRows');
+      if (!body) { renderCustomersPage(); return; }
+      body.innerHTML = customerRowsHtml();
+      if (typeof lucide !== 'undefined') lucide.createIcons();
     }
 
     function openCustomerModal(custId, prefill) {
