@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v52",
-  "note": "Pelanggan: nomor WhatsApp yang sudah terdaftar tidak bisa disimpan dua kali, dan ada peringatan bila namanya sama."
+  "version": "barbersync-shell-v53",
+  "note": "Pelanggan: Owner dan Manajer bisa menggabungkan pelanggan ganda; poin, kunjungan, dan riwayatnya disatukan."
 }
