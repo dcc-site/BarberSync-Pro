@@ -36,7 +36,7 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 25 Desember 2026 (migrasi terakhir `20261224220304`, 73 migrasi). Semua
+Sidik jari produksi per 25 Desember 2026 (migrasi terakhir `20261224221229`, 74 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 131 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
@@ -69,7 +69,8 @@ toko, bukan hanya data contoh.
 Hak akses (migrasi `20261224220304`): `role_modules()` menentukan modul yang berlaku per jabatan, setiap
 penyimpanan memeriksa izin modulnya, dan `get_all_app_data` tidak mengirim data yang izinnya dicabut. Edge
 function `admin-users` memakai aturan yang sama: manajer perlu izin `barbers`. Hak khusus seseorang dihapus
-saat jabatannya diganti (trigger `profiles_role_changed`).
+saat jabatannya diganti (trigger `profiles_role_changed`). Migrasi `20261224221229` hanya mengubah data: izin
+manajer toko Basic/Pro yang masih bawaan lama disamakan dengan bawaan toko baru.
 
 Perbaikan gaji (migrasi `20261224105253`): pembayaran dikunci per staf dan wajib berbulan gaji; manajer
 tidak bisa mencatat, menandai, atau mengubah gajinya sendiri (`payout_guard`). `barber_pay_rates` menyimpan
