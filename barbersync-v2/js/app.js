@@ -8296,7 +8296,7 @@
         ['pos', 'Kasir (POS)', { manager: 'Membuat transaksi, melihat Riwayat Transaksi, dan membatalkan (void)', all: 'Membuat transaksi dan melihat Riwayat Transaksi' }],
         ['booking', 'Booking', 'Melihat dan mengatur reservasi pelanggan'],
         ['queue', 'Antrean', 'Mengatur antrean pelanggan yang datang langsung'],
-        ['schedule', 'Jadwal', 'Melihat jam kerja dan mengajukan hari libur'],
+        ['schedule', 'Jadwal', { manager: 'Melihat jam kerja dan hari libur staf. Hanya Owner yang bisa mengubah', all: 'Melihat jam kerja dan hari liburnya sendiri. Hanya Owner yang bisa mengubah' }],
         ['booking_slots', 'Slot Booking', 'Mengatur kuota booking miliknya sendiri. Butuh izin Jadwal']]],
       ['Data', [
         ['customers', 'Pelanggan', { manager: 'Melihat, mengubah, menggabungkan, dan mengarsipkan pelanggan', all: 'Melihat dan mengubah data pelanggan' }],
