@@ -6392,6 +6392,7 @@
       var isOwnerRow = !!ownerSelf || !!(linkedUser && linkedUser.role === 'owner');
       if (isOwnerRow && me.role !== 'owner') { showToast('warning', 'Data barber milik Owner hanya dapat diubah oleh Owner.'); return; }
       var formUserId = b ? (b.user_id || '') : (ownerSelf ? me.id : '');
+      var curMonth = (APP_STATE.data.serverDate || new Date().toISOString()).slice(0, 7);
       var bonusType = (b && b.bonus_type) ? b.bonus_type : 'fixed';
       var currentStaffRole = (b && b.staff_role) ? b.staff_role : (linkedUser ? ((linkedUser.role === 'owner' || linkedUser.role === 'manager') ? 'manager' : (linkedUser.role === 'admin' ? 'cashier' : 'barber')) : 'barber');
 
@@ -6420,8 +6421,8 @@
               '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' + (isOwnerRow ? 'Cabang tempat Owner biasa melayani pelanggan. Akses Owner tetap mencakup semua cabang.' : 'Dipakai untuk gaji & bon, dan sebagai cabang awal di Jadwal Kerja. Cabang tugas tiap hari (shift, Kasir, booking) mengikuti Jadwal Kerja. Hanya Owner yang dapat mengubahnya.') + '</div></div>'
             : '<div class="form-group"><label class="form-label">Cabang Utama</label><div class="form-control" style="background:#F5F7FB;">' + escapeHtml(b && b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div><div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Untuk gaji & bon. Cabang tugas harian mengikuti Jadwal Kerja. Hanya dapat diubah oleh Owner.</div></div>') +
           '<div class="grid-2">' +
-            '<div class="form-group"><label class="form-label">Gaji Pokok per Bulan (Rp)</label><input type="number" min="0" id="brbBaseSalary" class="form-control" value="' + (b ? Number(b.base_salary || 0) : (isOwnerRow ? 0 : 2000000)) + '" required></div>' +
-            '<div class="form-group"><label class="form-label">Proteksi Gaji Bulanan (Rp)</label><input type="number" min="0" id="brbSalaryProtection" class="form-control" value="' + (b ? Number(b.salary_protection || 0) : (isOwnerRow ? 0 : 1500000)) + '" title="Jaminan komisi minimum apabila total komisi di bawah nominal ini"></div>' +
+            '<div class="form-group"><label class="form-label" for="brbBaseSalary">Gaji Pokok per Bulan (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="brbBaseSalary" class="form-control" oninput="moneyInput(this)" value="' + moneyText((b ? Number(b.base_salary || 0) : (isOwnerRow ? 0 : 2000000))) + '" required></div>' +
+            '<div class="form-group"><label class="form-label" for="brbSalaryProtection">Proteksi Gaji Bulanan (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="brbSalaryProtection" class="form-control" oninput="moneyInput(this)" value="' + moneyText((b ? Number(b.salary_protection || 0) : (isOwnerRow ? 0 : 1500000))) + '" title="Jaminan komisi minimum apabila total komisi di bawah nominal ini"></div>' +
           '</div>' +
           '<p style="font-size:0.75rem;color:var(--text-muted);margin:-8px 0 12px;">*Proteksi Gaji Bulanan: jika total komisi sebulan di bawah nominal ini, barber menerima tambahan sampai nominal proteksi. Proteksi hanya berlaku di bulan yang dicentang Owner sebagai masuk kerja penuh (min. 8 jam/hari sesuai jadwal, libur maks. 4x sebulan) di menu Gaji & Komisi. Komisi layanan ikut terpotong diskon & tukar poin, minimal Rp10.000 per layanan.</p>' +
           '<div class="grid-2">' +
@@ -6434,7 +6435,7 @@
             '<div class="form-group"><label class="form-label">Nilai Komisi</label><input type="number" min="0" id="brbCommVal" class="form-control" value="' + (b ? Number(b.commission_value || 0) : 40) + '" required></div>' +
           '</div>' +
           '<div class="grid-2">' +
-            '<div class="form-group"><label class="form-label">Target Omzet Bonus (Rp)</label><input type="number" min="0" id="brbBonusTarget" class="form-control" value="' + (b ? Number(b.bonus_target || 0) : (isOwnerRow ? 0 : 3000000)) + '"></div>' +
+            '<div class="form-group"><label class="form-label" for="brbBonusTarget">Target Omzet Bonus (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="brbBonusTarget" class="form-control" oninput="moneyInput(this)" value="' + moneyText((b ? Number(b.bonus_target || 0) : (isOwnerRow ? 0 : 3000000))) + '"></div>' +
             '<div class="form-group"><label class="form-label">Tipe Bonus Target</label>' +
               '<select id="brbBonusType" class="form-control">' +
                 '<option value="fixed" ' + (bonusType === 'fixed' ? 'selected' : '') + '>Nominal Tetap (Rp)</option>' +
@@ -6452,6 +6453,12 @@
               '</select>' +
             '</div>' +
           '</div>' +
+          (me.role === 'owner' ? '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label" for="brbStart">Mulai bekerja (bulan)</label><input type="month" id="brbStart" class="form-control" max="' + curMonth + '" value="' + escapeHtml(b ? (b.start_month || '') : curMonth) + '">' +
+              '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Sebelum bulan ini gaji pokok tidak dihitung.' + (b && !b.start_month ? ' Kosong = mengikuti aktivitas pertamanya.' : '') + '</div></div>' +
+            (b ? '<div class="form-group"><label class="form-label" for="brbPayMonth">Perubahan gaji berlaku mulai</label><input type="month" id="brbPayMonth" class="form-control" max="' + curMonth + '" value="' + curMonth + '" required>' +
+              '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Untuk gaji pokok, proteksi, dan bonus. Bulan sebelumnya tetap memakai angka lama.</div></div>' : '') +
+          '</div>' : '') +
           '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
             '<button type="submit" class="btn btn-primary">Simpan Staff</button>' +
@@ -6470,16 +6477,19 @@
         branch_id: (document.getElementById('brbBranch') || {}).value || '',
         email: document.getElementById('brbEmail').value,
         password: document.getElementById('brbPass').value,
-        base_salary: Number(document.getElementById('brbBaseSalary').value || 0),
-        salary_protection: Number(document.getElementById('brbSalaryProtection').value || 0),
+        base_salary: moneyVal('brbBaseSalary'),
+        salary_protection: moneyVal('brbSalaryProtection'),
         commission_type: document.getElementById('brbCommType').value,
         commission_value: Number(document.getElementById('brbCommVal').value || 0),
-        bonus_target: Number(document.getElementById('brbBonusTarget').value || 0),
+        bonus_target: moneyVal('brbBonusTarget'),
         bonus_type: document.getElementById('brbBonusType').value,
         bonus_amount: Number(document.getElementById('brbBonusAmt').value || 0),
         status: document.getElementById('brbStatus').value
       };
+      if (document.getElementById('brbStart')) payload.start_month = document.getElementById('brbStart').value;
+      if (document.getElementById('brbPayMonth')) payload.pay_month = document.getElementById('brbPayMonth').value;
       closeModal();
+      APP_STATE.payrollCache = null;
       showLoading('Menyimpan data staff...');
       google.script.run
         .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
@@ -6784,7 +6794,7 @@
               '<button type="button" class="square-btn" style="width:42px;height:42px;' + (month >= cur ? 'opacity:.4;' : '') + '" onclick="shiftPayrollMonth(1)" ' + (month >= cur ? 'disabled' : '') + ' aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
             '</div>' +
           '</div>' +
-          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + komisi produk + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan). Komisi produk diatur di menu Produk, untuk barber yang menjual; tidak dihitung dalam proteksi gaji dan target bonus. Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + komisi produk + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon memotong gaji dari gabungan semua cabang; kalau bon lebih besar dari gaji, sisanya dipotong bulan berikutnya. Perubahan gaji pokok, proteksi, dan bonus di Data Barber tidak mengubah bulan yang sudah lewat, kecuali Owner memilih bulan berlakunya. Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan). Komisi produk diatur di menu Produk, untuk barber yang menjual; tidak dihitung dalam proteksi gaji dan target bonus. Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
         '</div>' +
         '<div id="payrollBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Menghitung gaji ' + escapeHtml(payrollMonthLabel(month)) + '...</div></div>';
       document.getElementById('mainContent').innerHTML = html;
@@ -6802,6 +6812,18 @@
         })
         .getPayroll(APP_STATE.authToken, month);
     }
+
+    /* ---------- Isian rupiah dengan titik ribuan ---------- */
+    function moneyText(n) { return Math.max(0, Math.round(Number(n || 0))).toLocaleString('id-ID'); }
+    function moneyInput(el) {
+      var fromEnd = el.value.slice(el.selectionEnd == null ? el.value.length : el.selectionEnd).replace(/\D/g, '').length;
+      var d = el.value.replace(/\D/g, '').slice(0, 12);
+      el.value = d ? Number(d).toLocaleString('id-ID') : '';
+      var pos = el.value.length;
+      while (fromEnd > 0 && pos > 0) { pos--; if (/\d/.test(el.value.charAt(pos))) fromEnd--; }
+      try { el.setSelectionRange(pos, pos); } catch (e) {}
+    }
+    function moneyVal(id) { return Number(String((document.getElementById(id) || {}).value || '').replace(/\D/g, '') || 0); }
 
     /* ---------- Rekap komisi per rentang tanggal (hanya tampilan; gaji tetap per bulan) ---------- */
     function recapAddDays(d, n) {
@@ -6912,8 +6934,8 @@
             pbtn('today', 'Hari Ini') + pbtn('week', '7 Hari') + pbtn('prevweek', 'Minggu Lalu') + pbtn('month', 'Bulan Ini') +
           '</div>' +
           '<div class="rk-range">' +
-            '<div><label>Dari</label><input type="date" class="form-control" value="' + from + '" max="' + today + '" onchange="setRecapDate(\'from\', this.value)"></div>' +
-            '<div><label>Sampai</label><input type="date" class="form-control" value="' + to + '" max="' + today + '" onchange="setRecapDate(\'to\', this.value)"></div>' +
+            '<div><label for="rkFrom">Dari</label><input id="rkFrom" type="date" class="form-control" value="' + from + '" max="' + today + '" onchange="setRecapDate(\'from\', this.value)"></div>' +
+            '<div><label for="rkTo">Sampai</label><input id="rkTo" type="date" class="form-control" value="' + to + '" max="' + today + '" onchange="setRecapDate(\'to\', this.value)"></div>' +
           '</div>' +
           '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Tentang rekap ini</summary><div class="pr-note">Rekap ini hanya untuk melihat komisi, omzet jasa, tip, dan hari kerja pada rentang tanggal yang dipilih. Gaji pokok, proteksi, bonus, potongan bon, dan pembayaran gaji tetap dihitung per bulan di tab Gaji Bulanan. Transaksi void tidak dihitung.</div></details>' +
         '</div>' +
@@ -6969,8 +6991,11 @@
       var canPay = payrollCanPay();
       var month = APP_STATE.payrollMonth;
 
-      var sumTotal = 0, sumPaid = 0, sumRemain = 0;
-      list.forEach(function(r) { sumTotal += Number(r.net_total != null ? r.net_total : r.total); sumPaid += Number(r.paid); sumRemain += Number(r.remaining); });
+      var sumTotal = 0, sumPaid = 0, sumRemain = 0, sumWait = 0;
+      list.forEach(function(r) { sumTotal += Number(r.net_total != null ? r.net_total : r.total); sumPaid += Number(r.paid); sumRemain += Number(r.remaining); sumWait += Number(r.recorded_unpaid || 0); });
+      var own = getMyStaffRow(), open = APP_STATE.payrollOpen = APP_STATE.payrollOpen || {};
+      // gaji manajer sendiri hanya dicatat Owner
+      var payFor = function(id) { return canPay && (me.role === 'owner' || !own || own.id !== id); };
 
       var groupIds = [];
       list.forEach(function(r) { var k = r.branch_id || ''; if (groupIds.indexOf(k) === -1) groupIds.push(k); });
@@ -6979,7 +7004,8 @@
         var remain = Number(r.remaining), total = Number(r.total);
         var status = Number(r.overpaid) > 0 ? '<span class="badge badge-red">Lebih bayar</span>'
           : Number(r.net_total != null ? r.net_total : total) <= 0 ? '<span class="badge badge-gray">' + (Number(r.advance) > 0 ? 'Habis untuk bon' : 'Tidak ada gaji') + '</span>'
-          : (remain <= 0 ? '<span class="badge badge-green">Lunas</span>'
+          : (remain <= 0 && Number(r.recorded_unpaid) > 0 ? '<span class="badge badge-amber">Menunggu dibayar</span>'
+          : remain <= 0 ? '<span class="badge badge-green">Lunas</span>'
           : (Number(r.paid) + Number(r.recorded_unpaid) > 0 ? '<span class="badge badge-amber">Sebagian</span>' : '<span class="badge badge-amber">Belum dibayar</span>'));
         var commRule = r.commission_type === 'percent' ? Number(r.commission_value || 0) + '%' : formatRupiah(r.commission_value) + '/layanan';
         var bonusRule = Number(r.bonus_amount_setting) > 0
@@ -6987,15 +7013,16 @@
             (Number(r.bonus_target) > 0 ? ' jika omzet ≥ ' + formatRupiah(r.bonus_target) : '') +
             (Number(r.branch_count || 1) > 1 ? ', porsi cabang ini' : '')
           : 'Tidak ada bonus';
-        return '<div class="card pr-card">' +
-          '<div class="pr-top">' +
+        var key = payrollKey(r), due = remain + Number(r.recorded_unpaid || 0);
+        return '<details class="card pr-card" ' + ((open[key] === undefined ? list.length === 1 : open[key]) ? 'open' : '') + ' data-key="' + escapeHtml(key) + '" ontoggle="APP_STATE.payrollOpen[this.dataset.key]=this.open">' +
+          '<summary class="pr-top">' +
             '<span class="cs-av" style="width:42px;height:42px;">' + escapeHtml(String(r.name || '?').charAt(0).toUpperCase()) + '</span>' +
-            '<div style="flex:1;min-width:0;"><div class="pr-name">' + escapeHtml(r.name) + '</div>' +
-              '<div class="pr-sub">' + (grouped ? '' : escapeHtml(r.branch_id ? getBranchName(r.branch_id) : 'Semua cabang') + ' &middot; ') + r.service_count + ' layanan &middot; omzet ' + formatRupiah(r.service_revenue) + '</div></div>' +
-            status +
-          '</div>' +
-          payrollShiftHtml(r) +
-          payrollSplitHtml(r) +
+            '<div class="pr-id"><div class="pr-name">' + escapeHtml(r.name) + '</div>' +
+              '<div class="pr-sub">' + (grouped ? '' : escapeHtml(r.branch_id ? getBranchName(r.branch_id) : 'Semua cabang') + ' &middot; ') + Number(r.service_count) + ' layanan &middot; omzet ' + formatRupiah(r.service_revenue) + '</div></div>' +
+            '<div class="pr-amt"><b>' + formatRupiah(due > 0 ? due : (r.net_total != null ? r.net_total : total)) + '</b>' + status + '</div>' +
+            '<i data-lucide="chevron-down" class="pr-chev"></i>' +
+          '</summary>' +
+          '<div class="pr-body">' +
           '<div class="pr-lines">' +
             '<div><span>Gaji pokok</span><b>' + formatRupiah(r.base_salary) + '</b></div>' +
             '<div><span>Komisi layanan <small>(' + commRule + ')</small></span><b>' + formatRupiah(r.commission) + '</b></div>' +
@@ -7004,19 +7031,22 @@
             '<div><span>Bonus <small>(' + escapeHtml(bonusRule) + ')</small></span><b>' + formatRupiah(r.bonus) + '</b></div>' +
             (Number(r.allowance) > 0 ? '<div><span>Uang harian <small>(absensi)</small></span><b>' + formatRupiah(r.allowance) + '</b></div>' : '') +
             '<div class="pr-total"><span>Total hak</span><b>' + formatRupiah(total) + '</b></div>' +
-            (Number(r.advance) > 0 ? '<div class="pr-adv"><span>Potongan bon <small>(' + r.advance_count + ' bon)</small></span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' +
+            (Number(r.advance) > 0 ? '<div class="pr-adv"><span>Potongan bon <small>(' + payrollAdvanceNote(r) + ')</small></span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' +
               '<div class="pr-total"><span>Gaji bersih</span><b>' + formatRupiah(r.net_total) + '</b></div>' : '') +
-            (Number(r.advance_excess) > 0 ? '<div class="pr-over"><span>Bon melebihi gaji</span><b>' + formatRupiah(r.advance_excess) + '</b></div>' : '') +
-            '<div><span>Sudah dicatat dibayar</span><b>' + formatRupiah(r.paid) + '</b></div>' +
-            (Number(r.recorded_unpaid) > 0 ? '<div><span>Dicatat, belum dibayar</span><b>' + formatRupiah(r.recorded_unpaid) + '</b></div>' : '') +
-            '<div class="pr-remain"><span>Sisa</span><b>' + formatRupiah(remain) + '</b></div>' +
+            (Number(r.advance_excess) > 0 ? '<div class="pr-over"><span>Bon melebihi gaji <small>(' + payrollExcessNote(r) + ')</small></span><b>' + formatRupiah(r.advance_excess) + '</b></div>' : '') +
+            '<div><span>Sudah dibayar</span><b>' + formatRupiah(r.paid) + '</b></div>' +
+            (Number(r.recorded_unpaid) > 0 ? '<div><span>Menunggu dibayar</span><b>' + formatRupiah(r.recorded_unpaid) + '</b></div>' : '') +
+            (Number(r.paid_elsewhere) > 0 ? '<div><span>Sudah terbayar lebih di cabang lain</span><b>&minus;' + formatRupiah(r.paid_elsewhere) + '</b></div>' : '') +
+            '<div class="pr-remain"><span>' + (Number(r.recorded_unpaid) > 0 ? 'Sisa yang belum dicatat' : 'Sisa') + '</span><b>' + formatRupiah(remain) + '</b></div>' +
             (Number(r.overpaid) > 0 ? '<div class="pr-over"><span>Kelebihan bayar</span><b>' + formatRupiah(r.overpaid) + '</b></div>' : '') +
           '</div>' +
-          '<div class="pr-actions">' +
-            '<button type="button" class="btn btn-secondary btn-sm" onclick="openPayslip(\'' + payrollKey(r) + '\')"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Slip Gaji</button>' +
-            (canPay && remain > 0 ? '<button type="button" class="btn btn-primary btn-sm" onclick="openPayoutModal(\'' + payrollKey(r) + '\')"><i data-lucide="wallet" style="width:14px;height:14px;"></i> Catat Pembayaran</button>' : '') +
-          '</div>' +
-        '</div>';
+          '<div class="pr-aside">' + payrollShiftHtml(r) + payrollSplitHtml(r) +
+            '<div class="pr-actions">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="openPayslip(\'' + key + '\')"><i data-lucide="file-text" style="width:14px;height:14px;"></i> Slip Gaji</button>' +
+              (payFor(r.barber_id) && remain > 0 ? '<button type="button" class="btn btn-primary btn-sm" onclick="openPayoutModal(\'' + key + '\')"><i data-lucide="wallet" style="width:14px;height:14px;"></i> Catat Pembayaran</button>' : '') +
+            '</div>' +
+            (canPay && !payFor(r.barber_id) ? '<div class="pr-sub" style="margin-top:8px;">Gaji Anda sendiri dicatat oleh Owner.</div>' : '') +
+          '</div></div></details>';
       };
       // Owner tanpa filter cabang: kelompokkan per cabang dengan subtotal
       var cards;
@@ -7024,12 +7054,12 @@
         groupIds.sort(function(a, b) { return (a ? 0 : 1) - (b ? 0 : 1) || getBranchName(a).localeCompare(getBranchName(b)); });
         cards = groupIds.map(function(k) {
           var g = list.filter(function(r) { return (r.branch_id || '') === k; });
-          var t = 0, pd = 0, rm = 0;
-          g.forEach(function(r) { t += Number(r.net_total != null ? r.net_total : r.total); pd += Number(r.paid); rm += Number(r.remaining); });
+          var t = 0, pd = 0, rm = 0, wt = 0;
+          g.forEach(function(r) { wt += Number(r.recorded_unpaid || 0); t += Number(r.net_total != null ? r.net_total : r.total); pd += Number(r.paid); rm += Number(r.remaining); });
           return '<div class="pr-group">' +
             '<div class="pr-group-head"><div class="nm"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> ' + escapeHtml(k ? getBranchName(k) : 'Tanpa cabang') +
               ' <span>' + g.length + ' staf</span></div>' +
-              '<div class="sum"><span>Total <b>' + formatRupiah(t) + '</b></span><span>Dibayar <b>' + formatRupiah(pd) + '</b></span><span>Sisa <b' + (rm > 0 ? ' class="due"' : '') + '>' + formatRupiah(rm) + '</b></span></div>' +
+              '<div class="sum"><span>Total <b>' + formatRupiah(t) + '</b></span><span>Dibayar <b>' + formatRupiah(pd) + '</b></span>' + (wt > 0 ? '<span>Menunggu <b>' + formatRupiah(wt) + '</b></span>' : '') + '<span>Sisa <b' + (rm > 0 ? ' class="due"' : '') + '>' + formatRupiah(rm) + '</b></span></div>' +
             '</div>' +
             '<div class="pr-grid">' + g.map(cardHtml).join('') + '</div>' +
           '</div>';
@@ -7054,16 +7084,17 @@
         if (Number(p.base_salary) > 0) parts.push('Pokok ' + formatRupiah(p.base_salary));
         if (Number(p.total_commission) > 0) parts.push('Komisi ' + formatRupiah(p.total_commission));
         if (Number(p.bonus_amount) > 0) parts.push('Bonus ' + formatRupiah(p.bonus_amount));
+        if (Number(p.allowance_amount) > 0) parts.push('Uang harian ' + formatRupiah(p.allowance_amount));
         return '<div class="trx-row">' +
           '<div class="trx-ic"><i data-lucide="banknote"></i></div>' +
           '<div class="trx-main"><div class="trx-top"><b>' + escapeHtml(getBarberName(p.barber_id)) + '</b>' +
-            '<span class="badge ' + (p.status === 'paid' ? 'badge-green' : 'badge-amber') + '">' + (p.status === 'paid' ? 'Dibayar' : 'Belum dibayar') + '</span></div>' +
+            '<span class="badge ' + (p.status === 'paid' ? 'badge-green' : 'badge-amber') + '">' + (p.status === 'paid' ? 'Dibayar' : 'Menunggu dibayar') + '</span></div>' +
             '<div class="trx-sub">' + escapeHtml(parts.join(' · ') || '-') + (multiBranch ? ' · ' + escapeHtml(getBranchName(payoutBranch(p))) : '') + '</div>' +
             (p.notes ? '<div class="trx-items">' + escapeHtml(p.notes) + '</div>' : '') +
             '<div class="trx-when">' + escapeHtml(String(p.paid_at || p.created_at || '').slice(0, 16).replace('T', ' ')) + '</div></div>' +
           '<div class="trx-side"><div class="trx-total">' + formatRupiah(p.total_paid) + '</div><div class="trx-act">' +
-            (p.status !== 'paid' && canPay ? '<button type="button" class="btn btn-soft btn-sm" style="width:auto;padding:0 10px;" onclick="markPayoutAsPaid(\'' + p.id + '\')">Lunas</button>' : '') +
-            (me.role === 'owner' ? '<button type="button" class="btn btn-danger btn-sm" title="Hapus catatan" onclick="deletePayout(\'' + p.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' : '') +
+            (p.status !== 'paid' && payFor(p.barber_id) ? '<button type="button" class="btn btn-soft btn-sm" style="width:auto;padding:0 12px;" onclick="markPayoutAsPaid(\'' + p.id + '\')">Tandai Dibayar</button>' : '') +
+            (me.role === 'owner' ? '<button type="button" class="btn btn-danger btn-sm" title="Hapus catatan" aria-label="Hapus catatan pembayaran" onclick="deletePayout(\'' + p.id + '\')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' : '') +
           '</div></div>' +
         '</div>';
       }).join('');
@@ -7071,19 +7102,30 @@
       var legacy = (APP_STATE.data.commissionPayouts || []).filter(function(p) { return !p.period_month; }).length;
 
       box.innerHTML =
-        '<div class="kpi-grid trx-kpi">' +
+        '<div class="kpi-grid trx-kpi pr-kpi' + (sumWait > 0 ? ' four' : '') + '">' +
           '<div class="card kpi-card dark"><div class="kpi-label">Total gaji ' + escapeHtml(payrollMonthLabel(month)) + '</div><div class="kpi-val">' + formatRupiah(sumTotal) + '</div></div>' +
           '<div class="card kpi-card"><div class="kpi-label">Sudah dibayar</div><div class="kpi-val">' + formatRupiah(sumPaid) + '</div></div>' +
-          '<div class="card kpi-card"><div class="kpi-label">Sisa</div><div class="kpi-val">' + formatRupiah(sumRemain) + '</div></div>' +
+          (sumWait > 0 ? '<div class="card kpi-card"><div class="kpi-label">Menunggu dibayar</div><div class="kpi-val">' + formatRupiah(sumWait) + '</div></div>' : '') +
+          '<div class="card kpi-card"><div class="kpi-label">' + (sumWait > 0 ? 'Belum dicatat' : 'Sisa') + '</div><div class="kpi-val">' + formatRupiah(sumRemain) + '</div></div>' +
         '</div>' +
         (cards ? cards : '<div class="card" style="text-align:center;color:var(--text-muted);padding:28px;">Tidak ada data gaji untuk ditampilkan.</div>') +
-        '<div class="card" style="margin-top:16px;padding:14px 16px;">' +
+        '<div class="card pr-hist" style="margin-top:16px;padding:14px 16px;">' +
           '<h3 style="font-size:1rem;font-weight:800;margin-bottom:6px;">Riwayat Pembayaran ' + escapeHtml(payrollMonthLabel(month)) + '</h3>' +
           (payoutRows || '<div style="text-align:center;color:var(--text-muted);padding:18px;">Belum ada pembayaran tercatat untuk bulan ini.</div>') +
           (legacy ? '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:8px;">Ada ' + legacy + ' catatan pencairan lama (sebelum sistem bulanan) yang tidak terhubung ke bulan tertentu.</div>' : '') +
         '</div>';
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
+
+    function payrollAdvanceNote(r) {
+      var n = [];
+      if (Number(r.advance_count) > 0) n.push(r.advance_count + ' bon');
+      if (Number(r.advance_carry) > 0) n.push('sisa bulan lalu ' + formatRupiah(r.advance_carry));
+      if (Number(r.advance_shared) > 0) n.push('dari cabang lain ' + formatRupiah(r.advance_shared));
+      return n.join(', ') || 'bon';
+    }
+    // bon bulan 2026-12 ke atas yang melebihi gaji otomatis pindah ke bulan berikutnya (sama dengan payroll_calc)
+    function payrollExcessNote(r) { return String(r.month) >= '2026-12' ? 'dipotong bulan berikutnya' : 'belum terpotong'; }
 
     function payrollProtectionHtml(r) {
       var isOwner = (APP_STATE.currentUser || {}).role === 'owner';
@@ -7158,16 +7200,16 @@
         '<div style="font-size:0.84rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(r.name) + (Number(r.branch_count || 1) > 1 ? ' &middot; ' + escapeHtml(getBranchName(r.branch_id)) : '') + ' &middot; ' + escapeHtml(payrollMonthLabel(r.month)) + ' &middot; sisa ' + formatRupiah(remain) + '</div>' +
         '<form onsubmit="submitPayoutForm(event, \'' + payrollKey(r) + '\', \'' + r.month + '\')">' +
           '<div class="grid-2">' +
-            '<div class="form-group"><label class="form-label">Gaji pokok (Rp)</label><input type="number" min="0" id="payBase" class="form-control" value="' + Math.max(base, 0) + '" oninput="updatePayoutTotal()"></div>' +
-            '<div class="form-group"><label class="form-label">' + (Number(r.product_commission) > 0 ? 'Komisi layanan + produk + proteksi (Rp)' : 'Komisi + proteksi (Rp)') + '</label><input type="number" min="0" id="payComm" class="form-control" value="' + Math.max(comm, 0) + '" oninput="updatePayoutTotal()"></div>' +
+            '<div class="form-group"><label class="form-label" for="payBase">Gaji pokok (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="payBase" class="form-control" value="' + moneyText(Math.max(base, 0)) + '" oninput="moneyInput(this);updatePayoutTotal()"></div>' +
+            '<div class="form-group"><label class="form-label" for="payComm">' + (Number(r.product_commission) > 0 ? 'Komisi layanan + produk + proteksi (Rp)' : 'Komisi + proteksi (Rp)') + '</label><input type="text" inputmode="numeric" autocomplete="off" id="payComm" class="form-control" value="' + moneyText(Math.max(comm, 0)) + '" oninput="moneyInput(this);updatePayoutTotal()"></div>' +
           '</div>' +
           '<div class="grid-2">' +
-            '<div class="form-group"><label class="form-label">Bonus (Rp)</label><input type="number" min="0" id="payBonus" class="form-control" value="' + Math.max(bonus, 0) + '" oninput="updatePayoutTotal()"></div>' +
-            (showAllow ? '<div class="form-group"><label class="form-label">Uang harian (Rp)</label><input type="number" min="0" id="payAllow" class="form-control" value="' + allow + '" oninput="updatePayoutTotal()"></div>' : '') +
+            '<div class="form-group"><label class="form-label" for="payBonus">Bonus (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="payBonus" class="form-control" value="' + moneyText(Math.max(bonus, 0)) + '" oninput="moneyInput(this);updatePayoutTotal()"></div>' +
+            (showAllow ? '<div class="form-group"><label class="form-label" for="payAllow">Uang harian (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="payAllow" class="form-control" value="' + moneyText(allow) + '" oninput="moneyInput(this);updatePayoutTotal()"></div>' : '') +
           (showAllow ? '</div><div class="grid-2">' : '') +
-            '<div class="form-group"><label class="form-label">Status</label><select id="payStatus" class="form-control"><option value="paid">Sudah dibayar</option><option value="unpaid">Dicatat, belum dibayar</option></select></div>' +
+            '<div class="form-group"><label class="form-label" for="payStatus">Status</label><select id="payStatus" class="form-control"><option value="paid">Sudah dibayar</option><option value="unpaid">Menunggu dibayar</option></select></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label">Catatan (opsional)</label><input type="text" id="payNotes" class="form-control" maxlength="200" placeholder="Contoh: transfer BCA, kasbon dipotong, dll."></div>' +
+          '<div class="form-group"><label class="form-label" for="payNotes">Catatan (opsional)</label><input type="text" id="payNotes" class="form-control" maxlength="200" placeholder="Contoh: transfer BCA, kasbon dipotong, dll."></div>' +
           '<div class="reward-strip" style="margin-bottom:14px;padding:12px 14px;"><div class="tx"><b>Total dicatat</b><span id="payTotalHint">maks. ' + formatRupiah(remain) + '</span></div><b id="payTotal" style="font-size:1.1rem;color:var(--primary);">' + formatRupiah(base + comm + bonus + allow) + '</b></div>' +
           '<input type="hidden" id="payMax" value="' + remain + '">' +
           '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
@@ -7179,7 +7221,7 @@
     }
 
     function updatePayoutTotal() {
-      var v = function(id) { return Math.max(0, Number((document.getElementById(id) || {}).value || 0)); };
+      var v = moneyVal;
       var t = v('payBase') + v('payComm') + v('payBonus') + v('payAllow');
       var max = Number(document.getElementById('payMax').value || 0);
       var el = document.getElementById('payTotal');
@@ -7195,21 +7237,24 @@
         barber_id: r.barber_id || String(key).split('|')[0],
         period_month: month,
         branch_id: r.branch_id || '',
-        base_salary: Number(document.getElementById('payBase').value || 0),
-        total_commission: Number(document.getElementById('payComm').value || 0),
-        bonus_amount: Number(document.getElementById('payBonus').value || 0),
-        allowance_amount: Number((document.getElementById('payAllow') || {}).value || 0),
+        base_salary: moneyVal('payBase'),
+        total_commission: moneyVal('payComm'),
+        bonus_amount: moneyVal('payBonus'),
+        allowance_amount: moneyVal('payAllow'),
         status: document.getElementById('payStatus').value,
         notes: document.getElementById('payNotes').value
       };
       var total = payload.base_salary + payload.total_commission + payload.bonus_amount + payload.allowance_amount;
       if (total <= 0) { showToast('warning', 'Total pembayaran harus lebih dari 0.'); return; }
       if (total > Number(r.remaining || 0) + 0.5) { showToast('warning', 'Total melebihi sisa gaji ' + formatRupiah(r.remaining) + '.'); return; }
-      closeModal();
+      // jendela baru ditutup setelah berhasil, supaya isian tidak hilang bila gagal
+      var btn = event.target.querySelector('button[type=submit]');
+      if (btn.disabled) return;
+      btn.disabled = true;
       showLoading('Menyimpan pembayaran gaji...');
       google.script.run
-        .withSuccessHandler(function(res) { showToast('success', res.message); APP_STATE.payrollCache = null; refreshAllData(false); })
-        .withFailureHandler(handleServerError)
+        .withSuccessHandler(function(res) { closeModal(); showToast('success', res.message); APP_STATE.payrollCache = null; refreshAllData(false); })
+        .withFailureHandler(function(e) { btn.disabled = false; handleServerError(e); })
         .createCommissionPayout(APP_STATE.authToken, payload);
     }
 
@@ -7239,10 +7284,11 @@
       t.push(L('Bonus', r.bonus));
       if (Number(r.allowance) > 0) t.push(L('Uang harian (absensi)', r.allowance));
       t.push('------------------', L('*Total hak*', r.total));
-      if (Number(r.advance) > 0) t.push('Potongan bon: -' + formatRupiah(r.advance), L('*Gaji bersih*', r.net_total));
+      if (Number(r.advance) > 0) t.push('Potongan bon (' + payrollAdvanceNote(r) + '): -' + formatRupiah(r.advance), L('*Gaji bersih*', r.net_total));
       t.push(L('Sudah dibayar', r.paid));
-      if (Number(r.recorded_unpaid) > 0) t.push(L('Dicatat belum dibayar', r.recorded_unpaid));
+      if (Number(r.recorded_unpaid) > 0) t.push(L('Menunggu dibayar', r.recorded_unpaid));
       t.push(L('*Sisa*', r.remaining));
+      if (Number(r.advance_excess) > 0) t.push('Bon melebihi gaji (' + payrollExcessNote(r) + '): ' + formatRupiah(r.advance_excess));
       if (Number(r.overpaid) > 0) t.push(L('Kelebihan bayar', r.overpaid));
       if (Number(r.salary_protection) > 0) t.push('Proteksi gaji: ' + (r.protection_eligible ? 'berlaku' : 'tidak berlaku bulan ini'));
       if (Number(r.branch_count || 1) > 1) t.push('Gaji pokok ' + Number(r.shift_days || 0) + ' dari ' + Number(r.shift_days_all || 0) + ' hari shift; proteksi & bonus sesuai porsi omzet cabang ini.');
@@ -7269,10 +7315,11 @@
           (Number(r.allowance) > 0 ? line('Uang harian (absensi)', r.allowance) : '') +
           '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">' +
           line('Total hak', r.total, true) +
-          (Number(r.advance) > 0 ? '<div class="pr-line"><span>Potongan bon (' + r.advance_count + ')</span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' + line('Gaji bersih', r.net_total, true) : '') +
+          (Number(r.advance) > 0 ? '<div class="pr-line"><span>Potongan bon (' + payrollAdvanceNote(r) + ')</span><b>&minus;' + formatRupiah(r.advance) + '</b></div>' + line('Gaji bersih', r.net_total, true) : '') +
           line('Sudah dibayar', r.paid) +
-          (Number(r.recorded_unpaid) > 0 ? line('Dicatat, belum dibayar', r.recorded_unpaid) : '') +
+          (Number(r.recorded_unpaid) > 0 ? line('Menunggu dibayar', r.recorded_unpaid) : '') +
           line('Sisa', r.remaining, true) +
+          (Number(r.advance_excess) > 0 ? line('Bon melebihi gaji (' + payrollExcessNote(r) + ')', r.advance_excess) : '') +
           (Number(r.overpaid) > 0 ? line('Kelebihan bayar', r.overpaid, true) : '') +
           (Number(r.salary_protection) > 0 ? '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:8px;">Proteksi gaji ' + formatRupiah(r.salary_protection) + ': ' + (r.protection_eligible ? 'berlaku (masuk kerja penuh)' : 'tidak berlaku bulan ini') + '</div>' : '') +
           (Number(r.branch_count || 1) > 1 ? '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Slip ini hanya untuk cabang ' + escapeHtml(getBranchName(r.branch_id)) + '. Gaji pokok ' + Number(r.shift_days || 0) + ' dari ' + Number(r.shift_days_all || 0) + ' hari shift (penuh ' + formatRupiah(r.base_salary_full) + '); proteksi & bonus sesuai porsi omzet cabang ini.</div>' : '') +
