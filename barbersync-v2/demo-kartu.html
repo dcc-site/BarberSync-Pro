@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Demo kartu member digital — BarberSync Pro</title>
+<meta name="description" content="Coba sendiri kartu member digital BarberSync Pro: atur desain kartu, scan di kasir, lalu lihat poin pelanggan bertambah dan ditukar. Tanpa daftar.">
+<meta name="theme-color" content="#1D4FCB">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Coba demo kartu member digital">
+<meta property="og:description" content="Atur desain kartu, scan di kasir, lalu lihat poin pelanggan bertambah. Tanpa daftar.">
+<meta property="og:image" content="https://barbersync-pro.pages.dev/img/landing/og-logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/landing.css">
+<link rel="stylesheet" href="css/demo-kartu.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap row">
+    <a class="brand" href="mulai"><img src="icons/icon-192.png" alt="" width="34" height="34"> BarberSync Pro</a>
+    <span class="dm-tag">Mode demo</span>
+  </div>
+</header>
+
+<main class="dm">
+  <div class="wrap">
+    <h1>Coba kartu member digital</h1>
+    <p class="dm-lead">Atur desain kartunya, scan di kasir, lalu lihat poin pelanggan bertambah. Semua data di sini contoh dan tidak dikirim ke mana pun.</p>
+
+    <div class="dm-grid">
+      <section class="dm-box" aria-labelledby="h1a">
+        <h2 id="h1a">1. Kartu pelanggan</h2>
+        <canvas id="card" width="1011" height="638" role="img" aria-label="Kartu member contoh"></canvas>
+        <p class="dm-err" id="cardErr" hidden>Kartu belum bisa ditampilkan. Periksa koneksi internet, lalu muat ulang halaman.</p>
+        <div class="dm-two">
+          <div><label for="shop">Nama barbershop</label><input id="shop" maxlength="40" autocomplete="off" value="Gentlemen Barbershop"></div>
+          <div><label for="cust">Nama pelanggan</label><input id="cust" maxlength="40" autocomplete="off" value="Budi Santoso"></div>
+        </div>
+        <div class="dm-lab" id="colLab">Warna kartu</div>
+        <div class="dm-colors" id="colors" role="group" aria-labelledby="colLab"></div>
+        <div class="dm-acts">
+          <label class="dm-btn" tabindex="0" id="logoBtn">Pasang logo toko<input type="file" id="logo" accept="image/*" hidden></label>
+          <button type="button" class="dm-btn" id="logoDel" hidden>Hapus logo</button>
+          <button type="button" class="dm-btn" id="dl">Unduh kartu</button>
+        </div>
+      </section>
+
+      <section class="dm-box" aria-labelledby="h2a">
+        <h2 id="h2a">2. Di kasir</h2>
+        <div id="pos" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <section class="dm-box dm-hist" aria-labelledby="h3a">
+      <div class="dm-hh"><h2 id="h3a">3. Riwayat poin</h2><button type="button" class="dm-btn" id="reset">Ulangi demo</button></div>
+      <div id="hist"></div>
+      <p class="dm-note">Di demo ini setiap belanja Rp10.000 mendapat 1 poin, dan 1 poin bernilai Rp1.000. Di aplikasi, aturan ini Anda tentukan sendiri.</p>
+    </section>
+  </div>
+</main>
+
+<section class="final" id="daftar">
+  <div class="wrap">
+    <h2>Pakai kartu ini di barbershop Anda</h2>
+    <p>Coba gratis 14 hari. Kami bantu menyiapkan toko Anda sampai siap dipakai.</p>
+    <a class="btn white" id="wa" href="mulai#daftar">Chat kami di WhatsApp</a>
+  </div>
+</section>
+
+<footer class="foot">
+  <div class="wrap row">
+    <span>BarberSync Pro</span>
+    <nav><a href="mulai">Fitur dan harga</a><a href="syarat">Syarat &amp; Ketentuan</a><a href="privasi">Kebijakan Privasi</a></nav>
+  </div>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="config.js"></script>
+<script src="js/backend.js"></script>
+<script src="js/demo-kartu.js"></script>
+</body>
+</html>
