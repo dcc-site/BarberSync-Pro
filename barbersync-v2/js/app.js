@@ -593,7 +593,8 @@
           } else {
             // izin akun ini bisa baru dicabut Owner
             if (APP_STATE.activePage && !hasModule(APP_STATE.activePage)) openFirstPage(); else renderActivePage();
-            showToast('success', 'Data berhasil disinkronkan.');
+            showToast('success', APP_STATE.syncToast || 'Data berhasil disinkronkan.');
+            APP_STATE.syncToast = '';
           }
         })
         .withFailureHandler(function(err) {
@@ -8371,7 +8372,7 @@
         if (b) b.innerHTML = t[1] + (d ? '<span class="set-dot" title="Belum disimpan"></span>' : '');
       });
       var dirty = permDirty(), f = document.getElementById('pmFoot');
-      if (f) { f.classList.toggle('on', dirty); document.getElementById('pmSave').disabled = !dirty; document.getElementById('pmUndo').classList.toggle('hidden', !dirty);
+      if (f) { f.classList.toggle('on', dirty); f.classList.toggle('hidden', APP_STATE.permTab === 'log' && !dirty); document.getElementById('pmSave').disabled = !dirty; document.getElementById('pmUndo').classList.toggle('hidden', !dirty);
         document.getElementById('pmNote').textContent = dirty ? 'Ada perubahan yang belum disimpan' : ''; }
     }
     function savePerms() {
@@ -8391,14 +8392,14 @@
       showLoading('Menyimpan hak akses...');
       var next = function() {
         var job = jobs.shift();
-        if (!job) { APP_STATE.permDraft = null; hideLoading(); showToast('success', 'Hak akses disimpan. Berlaku setelah staf membuka ulang aplikasi.'); refreshAllData(false); return; }
+        if (!job) { APP_STATE.permDraft = null; hideLoading(); APP_STATE.syncToast = 'Hak akses disimpan. Berlaku setelah staf membuka ulang aplikasi.'; refreshAllData(false); return; }
         job(google.script.run.withSuccessHandler(next).withFailureHandler(handleServerError));
       };
       next();
     }
 
     var LOG_LABELS = {
-      LOGIN: 'Masuk', CREATE_TRANSACTION: 'Transaksi', VOID_TRANSACTION: 'Void transaksi', UPDATE_PERMISSIONS: 'Hak akses jabatan', UPDATE_USER_PERMISSIONS: 'Hak akses orang',
+      LOGIN: 'Masuk', CREATE_TENANT: 'Toko didaftarkan', CREATE_TRANSACTION: 'Transaksi', VOID_TRANSACTION: 'Void transaksi', UPDATE_PERMISSIONS: 'Hak akses jabatan', UPDATE_USER_PERMISSIONS: 'Hak akses orang',
       RESET_USER_PERMISSIONS: 'Hak akses orang', BARBER_PAY: 'Ubah gaji', PAYROLL_PAYOUT: 'Catat gaji', PAYROLL_PAID: 'Gaji dibayar', PAYROLL_PROTECTION: 'Proteksi gaji', DELETE_PAYOUT: 'Hapus catatan gaji',
       ADVANCE_CREATE: 'Bon dicatat', ADVANCE_UPDATE: 'Bon diubah', ADVANCE_DELETE: 'Bon dihapus', ADVANCE_REQUEST: 'Bon diajukan', ADVANCE_APPROVE: 'Bon disetujui', ADVANCE_REJECT: 'Bon ditolak',
       ADVANCE_CANCEL: 'Bon dibatalkan', ADVANCE_REPAID: 'Bon dilunasi', ARCHIVE_BARBER: 'Arsip staf', MERGE_CUSTOMERS: 'Gabung pelanggan', BOOKING_DP: 'DP booking', MEMBER_CARD_DESIGN: 'Desain kartu',
