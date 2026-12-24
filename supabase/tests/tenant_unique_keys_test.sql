@@ -54,8 +54,10 @@ begin
   -- owner utama menyimpan ulang: hak akses tenant B tetap ada
   perform set_config('request.jwt.claims', json_build_object('sub', u_oa)::text, true);
   perform save_permissions('{"manager": "dashboard", "cashier": "pos", "barber": "pos"}'::jsonb);
-  if (select count(*) from permissions where tenant_id = 'TNT-KB') <> 2
-     or (select count(*) from permissions where tenant_id = 'TNT-UTAMA') <> 3 then
+  -- (jabatan yang tidak dikenal, mis. "cashier", diabaikan; jabatan yang tidak dikirim tidak dihapus)
+  if (select string_agg(role || '=' || allowed_modules, ';') from permissions where tenant_id = 'TNT-KB' and role in ('manager', 'cashier')) <> 'manager=dashboard,pos'
+     or (select string_agg(role || '=' || allowed_modules, ';' order by role) from permissions where tenant_id = 'TNT-UTAMA' and role in ('manager', 'barber', 'cashier')) <> 'barber=pos;manager=dashboard'
+     or (select count(*) from permissions where tenant_id = 'TNT-UTAMA') <> v_perm_a then
     raise exception 'TES GAGAL 2: menyimpan hak akses toko utama mengganggu tenant B';
   end if;
 

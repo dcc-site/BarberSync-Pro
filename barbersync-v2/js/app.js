@@ -293,7 +293,7 @@
       { id: 'advances', section: 'Keuangan', label: 'Bon Karyawan', icon: 'hand-coins', roles: ['owner', 'manager', 'barber'], subtitle: 'Kasbon karyawan yang otomatis memotong gaji bulanan' },
       { id: 'expenses', section: 'Keuangan', label: 'Pengeluaran', icon: 'receipt', roles: ['owner', 'manager'], subtitle: 'Pencatatan biaya operasional harian dan bulanan' },
       { id: 'reports', section: 'Keuangan', label: 'Laporan', icon: 'bar-chart-3', roles: ['owner', 'manager'], subtitle: 'Laporan omzet, laba bersih, & export data keuangan' },
-      { id: 'permissions', section: 'Pengaturan', label: 'Hak Akses', icon: 'shield-check', roles: ['owner'], subtitle: 'Atur izin akses modul untuk setiap peran pengguna' },
+      { id: 'permissions', section: 'Pengaturan', label: 'Hak Akses', icon: 'shield-check', roles: ['owner'], subtitle: 'Atur menu yang bisa dibuka setiap jabatan atau orang tertentu' },
       { id: 'settings', section: 'Pengaturan', label: 'Pengaturan Toko', icon: 'settings', roles: ['owner'], subtitle: 'Identitas, struk, kartu member, & akun' },
       { id: 'platform', section: 'Platform', label: 'Kelola Toko', icon: 'store', roles: ['owner'], subtitle: 'Daftarkan toko baru & atur status toko pelanggan BarberSync' }
     ];
@@ -553,7 +553,7 @@
 
     function handleLogout() {
       stopLiveUpdates();
-      APP_STATE.setDirty = {};
+      APP_STATE.setDirty = {}; APP_STATE.permDraft = null; APP_STATE.permTab = ''; APP_STATE.permUserId = '';
       try { if (window.BarberSyncBackend) window.BarberSyncBackend.signOut(); } catch (e) {}
       APP_STATE.currentUser = null;
       APP_STATE.authToken = null;
@@ -589,10 +589,12 @@
           if (isInitial) {
             loadMyTenantSlug();
             startLiveUpdates();
-            navigateTo('dashboard');
+            openFirstPage();
           } else {
-            renderActivePage();
-            showToast('success', 'Data berhasil disinkronkan.');
+            // izin akun ini bisa baru dicabut Owner
+            if (APP_STATE.activePage && !hasModule(APP_STATE.activePage)) openFirstPage(); else renderActivePage();
+            showToast('success', APP_STATE.syncToast || 'Data berhasil disinkronkan.');
+            APP_STATE.syncToast = '';
           }
         })
         .withFailureHandler(function(err) {
@@ -614,7 +616,29 @@
       if (!u) return null;
       var own = (d.userPermissions || []).find(function(x) { return x.user_id === u.id; });
       var row = own || (d.permissions || []).find(function(p) { return p.role === u.role; });
-      return row ? String(row.allowed_modules || '').split(',') : null;
+      return row ? String(row.allowed_modules || '').split(',') : defaultModules(u.role);
+    }
+    /* Modul yang berlaku untuk tiap jabatan; harus sama dengan role_modules() di database */
+    var ROLE_MODULES = {
+      manager: ['dashboard', 'pos', 'booking', 'queue', 'schedule', 'booking_slots', 'customers', 'barbers', 'services', 'products', 'commissions', 'advances', 'expenses', 'reports'],
+      admin: ['dashboard', 'pos', 'booking', 'queue', 'customers', 'products', 'commissions'],
+      barber: ['dashboard', 'pos', 'booking', 'queue', 'schedule', 'booking_slots', 'customers', 'commissions']
+    };
+    function defaultModules(role) {
+      if (role === 'admin') return ['dashboard', 'pos', 'booking', 'queue'];
+      return (ROLE_MODULES[role] || []).filter(function(m) { return role === 'manager' || m !== 'customers'; });
+    }
+    // halaman pertama yang boleh dibuka akun ini
+    function firstPage() {
+      var m = hasModule('dashboard') ? { id: 'dashboard' } : MENU_CONFIG.find(function(x) { return hasModule(x.id); });
+      return m ? m.id : '';
+    }
+    function openFirstPage() {
+      var id = firstPage();
+      if (id) { navigateTo(id); return; }
+      renderSidebarMenu();
+      document.getElementById('mainContent').innerHTML = '<div class="card" style="text-align:center;padding:32px 20px;"><h3 style="font-weight:800;margin-bottom:6px;">Belum ada menu untuk akun ini</h3>' +
+        '<p style="color:var(--text-muted);">Minta Owner mengatur menu Anda di halaman Hak Akses, lalu masuk lagi.</p></div>';
     }
 
     function hasModule(id, ignorePlan) {
@@ -629,11 +653,10 @@
       if (id === 'attendance') return ((APP_STATE.data || {}).settings || {}).att_enabled === 'true' && (u.role === 'manager' || !!getMyStaffRow());
       if (id === 'advances') { if (getMyStaffRow()) return true; if (u.role !== 'manager') return false; }
       var target = MENU_CONFIG.find(function(m) { return m.id === id; });
-      var mods = getEffectiveModules();
-      if (mods && mods[0] === 'all') return target ? target.roles.indexOf(u.role) !== -1 : true;
-      if (mods) return mods.indexOf(id) !== -1;
-      if (target) return target.roles.indexOf(u.role) !== -1;
-      return u.role === 'manager' || u.role === 'barber'; // modul tanpa menu, mis. booking_slots
+      if ((ROLE_MODULES[u.role] || []).indexOf(id) === -1) return false;
+      var mods = getEffectiveModules() || [];
+      if (mods[0] === 'all') return target ? target.roles.indexOf(u.role) !== -1 : true;
+      return mods.indexOf(id) !== -1;
     }
 
     /* =========================================================================
@@ -1154,7 +1177,13 @@
         });
         return;
       }
-      var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : 'barber';
+      if (pageId !== 'permissions' && permDirty()) {
+        Swal.fire({ title: 'Keluar tanpa menyimpan?', text: 'Perubahan hak akses belum disimpan dan akan hilang.', icon: 'warning', showCancelButton: true, reverseButtons: true,
+          confirmButtonText: 'Ya, keluar', cancelButtonText: 'Tetap di sini' }).then(function(res) {
+          if (res.isConfirmed) { APP_STATE.permDraft = null; navigateTo(pageId); }
+        });
+        return;
+      }
       var target = MENU_CONFIG.find(function(m) { return m.id === pageId; });
       
       var hasAccess = hasModule(pageId);
@@ -8165,7 +8194,7 @@
     }
     function submitShopIdentity(event) { event.preventDefault(); saveSettingsPart('identity', pickSettings(true)); }
     function submitReceiptFormat(event) { event.preventDefault(); saveSettingsPart('receipt', pickSettings(false)); }
-    window.addEventListener('beforeunload', function(e) { if (settingsDirty()) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', function(e) { if (settingsDirty() || permDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
     function renderSettingsPage() {
       var s = APP_STATE.data.settings || {};
@@ -8257,196 +8286,183 @@
     // di HP pratinjau struk pendek dan bisa digulir: 0 = bagian atas, 1 = bagian bawah
     function receiptPreviewScroll(end) { var b = document.getElementById('rcPreview'); if (b) b.scrollTop = end ? b.scrollHeight : 0; }
 
-    function onPermUserChange(sel) {
-      APP_STATE.permUserId = sel.value;
+    /* ---------- Hak Akses ---------- */
+    var PERM_ROLES = { manager: 'Manajer', admin: 'Kasir', barber: 'Barber' };
+    var PERM_TABS = [['manager', 'Manajer'], ['admin', 'Kasir'], ['barber', 'Barber'], ['user', 'Per Orang'], ['log', 'Log']];
+    // [id, nama menu, penjelasan] ; penjelasan bisa berbeda per jabatan
+    var PERM_GROUPS = [
+      ['Operasional', [
+        ['dashboard', 'Dashboard', 'Ringkasan omzet dan antrean hari ini'],
+        ['pos', 'Kasir (POS)', { manager: 'Membuat transaksi, melihat Riwayat Transaksi, dan membatalkan (void)', all: 'Membuat transaksi dan melihat Riwayat Transaksi' }],
+        ['booking', 'Booking', 'Melihat dan mengatur reservasi pelanggan'],
+        ['queue', 'Antrean', 'Mengatur antrean pelanggan yang datang langsung'],
+        ['schedule', 'Jadwal', 'Melihat jam kerja dan mengajukan hari libur'],
+        ['booking_slots', 'Slot Booking', 'Mengatur kuota booking miliknya sendiri. Butuh izin Jadwal']]],
+      ['Data', [
+        ['customers', 'Pelanggan', { manager: 'Melihat, mengubah, menggabungkan, dan mengarsipkan pelanggan', all: 'Melihat dan mengubah data pelanggan' }],
+        ['barbers', 'Data Barber', 'Mengubah data staf, gaji, komisi, dan akun login kasir/barber'],
+        ['services', 'Layanan', 'Mengubah daftar layanan dan harganya'],
+        ['products', 'Produk', { manager: 'Mengubah produk, harga modal, dan stok', all: 'Melihat produk dan menambah/mengurangi stok' }]]],
+      ['Keuangan', [
+        ['commissions', 'Gaji & Komisi', { manager: 'Melihat dan mencatat gaji staf di cabangnya', all: 'Melihat gaji dan komisinya sendiri' }],
+        ['advances', 'Bon Karyawan', 'Mencatat dan menyetujui bon staf di cabangnya'],
+        ['expenses', 'Pengeluaran', 'Mencatat dan melihat pengeluaran'],
+        ['reports', 'Laporan', 'Melihat omzet, pengeluaran, dan laba']]]
+    ];
+    function permSaved(role) {
+      var p = (APP_STATE.data.permissions || []).find(function(x) { return x.role === role; });
+      return permClean(role, p ? String(p.allowed_modules || '') : defaultModules(role).join(','));
+    }
+    // urut dan hanya modul yang berlaku untuk jabatan itu; 'all' (simpanan lama) = menu yang memang tampil untuk jabatan itu
+    function permClean(role, str) {
+      var arr = String(str).split(',');
+      return (ROLE_MODULES[role] || []).filter(function(m) {
+        if (str !== 'all') return arr.indexOf(m) !== -1;
+        var t = MENU_CONFIG.find(function(x) { return x.id === m; });
+        return !t || t.roles.indexOf(role) !== -1;
+      });
+    }
+    function permUsers() { return (APP_STATE.data.users || []).filter(function(u) { return PERM_ROLES[u.role]; }); }
+    function permUserSaved(u) {
+      var own = (APP_STATE.data.userPermissions || []).find(function(x) { return x.user_id === u.id; });
+      return { custom: !!own, mods: own ? permClean(u.role, String(own.allowed_modules || '')) : permSaved(u.role) };
+    }
+    // isian yang belum disimpan: { role: {manager: [...]}, user: {id: {custom, mods}} }
+    function permDraft() { return APP_STATE.permDraft = APP_STATE.permDraft || { role: {}, user: {} }; }
+    function permDirtyRole(r) { var d = (APP_STATE.permDraft || { role: {} }).role[r]; return !!d && d.join() !== permSaved(r).join(); }
+    function permDirtyUser(u) {
+      var d = (APP_STATE.permDraft || { user: {} }).user[u.id]; if (!d) return false;
+      var o = permUserSaved(u);
+      return d.custom !== o.custom || (d.custom && d.mods.join() !== o.mods.join());
+    }
+    function permDirty() {
+      return APP_STATE.activePage === 'permissions' && !!APP_STATE.permDraft && (Object.keys(PERM_ROLES).some(permDirtyRole) || permUsers().some(permDirtyUser));
+    }
+    function setPermTab(t) { APP_STATE.permTab = t; renderPermissionsPage(); window.scrollTo(0, 0); }
+    function permCurrent() {
+      var t = APP_STATE.permTab;
+      if (PERM_ROLES[t]) return { role: t, mods: permDraft().role[t] || permSaved(t), put: function(m) { permDraft().role[t] = m; } };
+      var u = permUsers().find(function(x) { return x.id === APP_STATE.permUserId; });
+      var d = permDraft().user[u.id] || permUserSaved(u);
+      return { role: u.role, mods: d.mods, custom: d.custom, user: u, put: function(m, c) { permDraft().user[u.id] = { custom: c === undefined ? d.custom : c, mods: m }; } };
+    }
+    function togglePerm(id, on) {
+      var c = permCurrent(), set = c.mods.filter(function(m) { return m !== id; });
+      if (on) set.push(id);
+      // Slot Booking ada di dalam halaman Jadwal
+      if (id === 'booking_slots' && on && set.indexOf('schedule') === -1) set.push('schedule');
+      if (id === 'schedule' && !on) set = set.filter(function(m) { return m !== 'booking_slots'; });
+      c.put(permClean(c.role, set.join(',')));
+      permRefresh();
+    }
+    function permAll(on) { var c = permCurrent(); c.put(on ? ROLE_MODULES[c.role].slice() : []); permRefresh(); }
+    function permSetCustom(on) {
+      var c = permCurrent(), o = permUserSaved(c.user);
+      c.put(on ? c.mods : (o.custom ? c.mods : permSaved(c.role)), on);
       renderPermissionsPage();
     }
-
-    function togglePermUserCustom(on) {
-      var box = document.getElementById('permUserBox');
-      box.style.opacity = on ? '1' : '0.5';
-      box.style.pointerEvents = on ? 'auto' : 'none';
+    function permUndo() { APP_STATE.permDraft = null; renderPermissionsPage(); }
+    // perbarui centang dan status tanpa menggambar ulang, supaya fokus dan posisi layar tidak pindah
+    function permRefresh() {
+      var c = PERM_ROLES[APP_STATE.permTab] || (APP_STATE.permTab === 'user' && permUsers().length) ? permCurrent() : null;
+      if (c) document.querySelectorAll('.pm-row input').forEach(function(el) { el.checked = c.mods.indexOf(el.value) !== -1; });
+      var cnt = document.getElementById('pmCount'); if (c && cnt) cnt.textContent = c.mods.length + ' dari ' + ROLE_MODULES[c.role].length + ' menu';
+      PERM_TABS.forEach(function(t) {
+        var d = PERM_ROLES[t[0]] ? permDirtyRole(t[0]) : t[0] === 'user' && permUsers().some(permDirtyUser), b = document.getElementById('pmTab-' + t[0]);
+        if (b) b.innerHTML = t[1] + (d ? '<span class="set-dot" title="Belum disimpan"></span>' : '');
+      });
+      var dirty = permDirty(), f = document.getElementById('pmFoot');
+      if (f) { f.classList.toggle('on', dirty); f.classList.toggle('hidden', APP_STATE.permTab === 'log' && !dirty); document.getElementById('pmSave').disabled = !dirty; document.getElementById('pmUndo').classList.toggle('hidden', !dirty);
+        document.getElementById('pmNote').textContent = dirty ? 'Ada perubahan yang belum disimpan' : ''; }
+    }
+    function savePerms() {
+      var d = permDraft(), roles = Object.keys(PERM_ROLES).filter(permDirtyRole), users = permUsers().filter(permDirtyUser), jobs = [];
+      if (roles.length) {
+        var payload = {};
+        // versi database lama menghapus jabatan yang tidak dikirim, jadi semuanya selalu dikirim
+        payload.owner = 'all';
+        Object.keys(PERM_ROLES).forEach(function(r) { payload[r] = (roles.indexOf(r) !== -1 ? d.role[r] : permSaved(r)).join(','); });
+        jobs.push(function(run) { run.savePermissions(APP_STATE.authToken, payload); });
+      }
+      users.forEach(function(u) {
+        var x = d.user[u.id];
+        jobs.push(function(run) { if (x.custom) run.saveUserPermissions(APP_STATE.authToken, { user_id: u.id, modules: x.mods }); else run.resetUserPermissions(APP_STATE.authToken, u.id); });
+      });
+      if (!jobs.length) return;
+      showLoading('Menyimpan hak akses...');
+      var next = function() {
+        var job = jobs.shift();
+        if (!job) { APP_STATE.permDraft = null; hideLoading(); APP_STATE.syncToast = 'Hak akses disimpan. Berlaku setelah staf membuka ulang aplikasi.'; refreshAllData(false); return; }
+        job(google.script.run.withSuccessHandler(next).withFailureHandler(handleServerError));
+      };
+      next();
     }
 
-    function savePermUser() {
-      var uid = APP_STATE.permUserId;
-      var custom = document.getElementById('permUserCustom').checked;
-      var onDone = function(r) { hideLoading(); showToast('success', r.message); refreshAllData(false); };
-      showLoading('Menyimpan hak akses...');
-      if (!custom) {
-        google.script.run.withSuccessHandler(onDone).withFailureHandler(handleServerError).resetUserPermissions(APP_STATE.authToken, uid);
-        return;
-      }
-      var mods = Array.prototype.slice.call(document.querySelectorAll('.perm-user-chk:checked')).map(function(c) { return c.value; });
-      google.script.run.withSuccessHandler(onDone).withFailureHandler(handleServerError).saveUserPermissions(APP_STATE.authToken, { user_id: uid, modules: mods });
+    var LOG_LABELS = {
+      LOGIN: 'Masuk', CREATE_TENANT: 'Toko didaftarkan', CREATE_TRANSACTION: 'Transaksi', VOID_TRANSACTION: 'Void transaksi', UPDATE_PERMISSIONS: 'Hak akses jabatan', UPDATE_USER_PERMISSIONS: 'Hak akses orang',
+      RESET_USER_PERMISSIONS: 'Hak akses orang', BARBER_PAY: 'Ubah gaji', PAYROLL_PAYOUT: 'Catat gaji', PAYROLL_PAID: 'Gaji dibayar', PAYROLL_PROTECTION: 'Proteksi gaji', DELETE_PAYOUT: 'Hapus catatan gaji',
+      ADVANCE_CREATE: 'Bon dicatat', ADVANCE_UPDATE: 'Bon diubah', ADVANCE_DELETE: 'Bon dihapus', ADVANCE_REQUEST: 'Bon diajukan', ADVANCE_APPROVE: 'Bon disetujui', ADVANCE_REJECT: 'Bon ditolak',
+      ADVANCE_CANCEL: 'Bon dibatalkan', ADVANCE_REPAID: 'Bon dilunasi', ARCHIVE_BARBER: 'Arsip staf', MERGE_CUSTOMERS: 'Gabung pelanggan', BOOKING_DP: 'DP booking', MEMBER_CARD_DESIGN: 'Desain kartu',
+      ATTENDANCE_SETTINGS: 'Aturan absensi', ROSTER_SAVE: 'Jadwal bulanan', SAVE_SCHEDULE: 'Jadwal kerja', SAVE_BOOKING_SCHEDULE: 'Jadwal booking', SAVE_SLOT: 'Slot booking', SAVE_SLOT_DAY: 'Slot booking',
+      SAVE_QRIS: 'QRIS', SHIFT_OPEN: 'Buka shift', SHIFT_CLOSE: 'Tutup shift', SHIFT_EDIT: 'Ubah shift', SHIFT_DELETE: 'Hapus shift', SHIFT_SETTING: 'Aturan shift'
+    };
+    function logLabel(a) {
+      a = String(a || '');
+      return LOG_LABELS[a] || (a.charAt(0) + a.slice(1).toLowerCase()).replace(/_/g, ' ');
+    }
+
+    function permListHtml(c, locked) {
+      return '<fieldset class="pm-list"' + (locked ? ' disabled' : '') + '><legend class="sr-only">Menu yang bisa dibuka</legend>' + PERM_GROUPS.map(function(g) {
+        var items = g[1].filter(function(m) { return ROLE_MODULES[c.role].indexOf(m[0]) !== -1; });
+        return items.length ? '<div class="pm-group"><div class="pr-eyebrow">' + g[0] + '</div>' + items.map(function(m) {
+          var desc = typeof m[2] === 'string' ? m[2] : (m[2][c.role] || m[2].all);
+          return '<label class="pm-row"><input type="checkbox" value="' + m[0] + '"' + (c.mods.indexOf(m[0]) !== -1 ? ' checked' : '') + ' onchange="togglePerm(this.value, this.checked)">' +
+            '<span><b>' + escapeHtml(m[1]) + '</b><small>' + escapeHtml(desc) + '</small></span></label>';
+        }).join('') + '</div>' : '';
+      }).join('') + '</fieldset>';
     }
 
     function renderPermissionsPage() {
-      var customPerms = APP_STATE.data.permissions || [];
-      var getModulesForRole = function(role) {
-        var p = customPerms.find(function(x) { return x.role === role; });
-        if (p) return String(p.allowed_modules || '');
-        if (role === 'owner') return 'all';
-        if (role === 'manager') return 'dashboard,pos,booking,queue,customers,commissions,reports,permissions';
-        if (role === 'admin') return 'dashboard,pos,booking,queue';
-        if (role === 'barber') return 'dashboard,pos,booking,queue,commissions';
-        return '';
+      var tab = PERM_TABS.some(function(t) { return t[0] === APP_STATE.permTab; }) ? APP_STATE.permTab : 'manager';
+      APP_STATE.permTab = tab;
+      var users = permUsers(), body;
+      if (!users.some(function(u) { return u.id === APP_STATE.permUserId; })) APP_STATE.permUserId = users[0] ? users[0].id : '';
+      var tools = function(c) {
+        return '<div class="pm-tools"><span id="pmCount">' + c.mods.length + ' dari ' + ROLE_MODULES[c.role].length + ' menu</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="permAll(true)">Pilih semua</button><button type="button" class="btn btn-secondary btn-sm" onclick="permAll(false)">Kosongkan</button></div>';
       };
-
-      var roles = [
-        { id: 'manager', label: 'Manager' },
-        { id: 'admin', label: 'Kasir / Admin' },
-        { id: 'barber', label: 'Barber' }
-      ];
-
-      var modOptions = [
-        { id: 'dashboard', label: 'Dashboard' },
-        { id: 'pos', label: 'Kasir (POS)' },
-        { id: 'booking', label: 'Booking' },
-        { id: 'queue', label: 'Antrean' },
-        { id: 'customers', label: 'Pelanggan' },
-        { id: 'barbers', label: 'Data Barber' },
-        { id: 'services', label: 'Layanan' },
-        { id: 'products', label: 'Produk' },
-        { id: 'commissions', label: 'Komisi dan Bonus' },
-        { id: 'advances', label: 'Bon Karyawan (kasbon)' },
-        { id: 'expenses', label: 'Pengeluaran' },
-        { id: 'reports', label: 'Laporan' },
-        { id: 'schedule', label: 'Jadwal Kerja (jam kerja & libur)' },
-        { id: 'booking_slots', label: 'Slot Booking (kuota per tanggal)' }
-      ];
-
-      var rowsHtml = roles.map(function(r) {
-        var currentMods = getModulesForRole(r.id);
-        var isAll = currentMods === 'all';
-        var arr = isAll ? [] : currentMods.split(',');
-
-        var checkBoxes = modOptions.map(function(m) {
-          var checked = isAll || arr.indexOf(m.id) !== -1;
-          return '<label class="perm-chip">' +
-            '<input type="checkbox" class="perm-chk-' + r.id + '" value="' + m.id + '" ' + (checked ? 'checked' : '') + '> ' +
-            escapeHtml(m.label) +
-          '</label>';
-        }).join('');
-
-        return '<div class="card" style="margin-bottom:14px;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
-            '<h4 style="font-size:1rem;font-weight:800;text-transform:uppercase;">Peran: ' + escapeHtml(r.label) + '</h4>' +
-            '<label class="perm-all"><input type="checkbox" id="permAll_' + r.id + '" ' + (isAll ? 'checked' : '') + ' onchange="toggleAllPerms(\'' + r.id + '\', this.checked)"> Pilih semua</label>' +
-          '</div>' +
-          '<div id="permContainer_' + r.id + '" style="' + (isAll ? 'opacity:0.5;pointer-events:none;' : '') + '">' + checkBoxes + '</div>' +
-        '</div>';
-      }).join('');
-
-
-      var staffUsers = (APP_STATE.data.users || []).filter(function(u) { return u.role !== 'owner'; });
-      if (!APP_STATE.permUserId || !staffUsers.some(function(u) { return u.id === APP_STATE.permUserId; })) {
-        APP_STATE.permUserId = staffUsers[0] ? staffUsers[0].id : '';
-      }
-      var roleNames = { manager: 'Manager', admin: 'Kasir / Admin', barber: 'Barber' };
-      var userCardHtml;
-      if (!staffUsers.length) {
-        userCardHtml = '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Hak Akses Per Barber / Staf</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);">Belum ada akun staf. Tambahkan staf di menu Data Barber terlebih dahulu.</p></div>';
-      } else {
-        var selUser = staffUsers.find(function(u) { return u.id === APP_STATE.permUserId; });
-        var ownRow = (APP_STATE.data.userPermissions || []).find(function(x) { return x.user_id === selUser.id; });
-        var baseMods = ownRow ? String(ownRow.allowed_modules || '') : getModulesForRole(selUser.role);
-        var userIsAll = baseMods === 'all';
-        var userArr = userIsAll ? [] : baseMods.split(',');
-        var userChecks = modOptions.map(function(m) {
-          var checked = userIsAll || userArr.indexOf(m.id) !== -1;
-          return '<label class="perm-chip">' +
-            '<input type="checkbox" class="perm-user-chk" value="' + m.id + '" ' + (checked ? 'checked' : '') + '> ' + escapeHtml(m.label) + '</label>';
-        }).join('');
-        var userOptions = staffUsers.map(function(u) {
-          return '<option value="' + u.id + '"' + (u.id === selUser.id ? ' selected' : '') + '>' + escapeHtml(u.name) + ' - ' + escapeHtml(roleNames[u.role] || u.role) + '</option>';
-        }).join('');
-        userCardHtml = '<div class="card" style="margin-bottom:16px;">' +
-          '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Hak Akses Per Barber / Staf</h3>' +
-          '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px;">Atur hak akses khusus untuk satu orang, termasuk menu Jadwal Kerja dan Slot Booking. Jika tidak diaktifkan, orang tersebut mengikuti hak akses perannya.</p>' +
-          '<div class="form-group"><label class="form-label">Pilih staf</label><select class="form-control" onchange="onPermUserChange(this)">' + userOptions + '</select></div>' +
-          '<label style="display:flex;align-items:center;gap:8px;font-weight:700;color:var(--primary);margin-bottom:10px;cursor:pointer;">' +
-            '<input type="checkbox" id="permUserCustom" ' + (ownRow ? 'checked' : '') + ' onchange="togglePermUserCustom(this.checked)"> Gunakan hak akses khusus untuk ' + escapeHtml(selUser.name) + '</label>' +
-          '<div id="permUserBox" style="' + (ownRow ? '' : 'opacity:0.5;pointer-events:none;') + '">' + userChecks + '</div>' +
-          '<div style="font-size:0.78rem;color:var(--text-muted);margin:8px 0 12px;">Status saat ini: ' + (ownRow ? 'hak akses khusus aktif' : 'mengikuti hak akses peran ' + escapeHtml(roleNames[selUser.role] || selUser.role)) + '.</div>' +
-          '<button type="button" class="btn btn-primary btn-block" onclick="savePermUser()">Simpan Hak Akses ' + escapeHtml(selUser.name) + '</button>' +
-        '</div>';
-      }
-
-      var activityRows = (APP_STATE.data.activityLogs || []).map(function(act) {
-        return '<tr>' +
-          '<td>' + escapeHtml(String(act.created_at).replace('T', ' ').slice(0, 19)) + '</td>' +
-          '<td>' + escapeHtml(getUserName(act.user_id)) + '</td>' +
-          '<td><span class="badge badge-blue">' + escapeHtml(act.action) + '</span></td>' +
-          '<td style="font-size:0.8rem;color:var(--text-muted);">' + escapeHtml(act.details) + '</td>' +
-        '</tr>';
-      }).join('');
-
-      var html =
-        '<div class="grid-2" style="align-items:start;">' +
-          '<div>' +
-            '<div class="card" style="margin-bottom:16px;">' +
-              '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:6px;">Pengaturan Hak Akses Modul</h3>' +
-              '<p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:16px;">Pilih modul mana saja yang dapat diakses oleh setiap peran (role) staf di aplikasi.</p>' +
-              rowsHtml +
-              '<button type="button" class="btn btn-primary btn-block" onclick="savePermissionsConfig()">Simpan Hak Akses</button>' +
-            '</div>' + userCardHtml +
-          '</div>' +
-          '<div>' +
-            '<div class="card">' +
-              '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:12px;">Log Aktivitas Sistem</h3>' +
-              '<div class="table-responsive" style="max-height:500px;overflow-y:auto;">' +
-                '<table class="data-table">' +
-                  '<thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Keterangan</th></tr></thead>' +
-                  '<tbody>' + (activityRows || '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Belum ada aktivitas tercatat.</td></tr>') + '</tbody>' +
-                '</table>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-
-      document.getElementById('mainContent').innerHTML = html;
-    }
-
-    function toggleAllPerms(roleId, checked) {
-      var container = document.getElementById('permContainer_' + roleId);
-      if (!container) return;
-      if (checked) {
-        container.style.opacity = '0.5';
-        container.style.pointerEvents = 'none';
-      } else {
-        container.style.opacity = '1';
-        container.style.pointerEvents = 'auto';
-      }
-    }
-
-    function savePermissionsConfig() {
-      var roles = ['manager', 'admin', 'barber'];
-      var payload = { owner: 'all' };
-
-      roles.forEach(function(r) {
-        var allBox = document.getElementById('permAll_' + r);
-        if (allBox && allBox.checked) {
-          payload[r] = 'all';
-        } else {
-          var chks = document.querySelectorAll('.perm-chk-' + r + ':checked');
-          var selected = [];
-          for (var i = 0; i < chks.length; i++) {
-            selected.push(chks[i].value);
-          }
-          payload[r] = selected.join(',');
+      var always = function(role) {
+        return '<p class="pm-always"><b>Selalu bisa dibuka:</b> Shift Kerja, Absensi, dan Bon ' + (role === 'manager' ? 'miliknya sendiri. Menu Multi Cabang, Hak Akses, dan Pengaturan Toko hanya untuk Owner.' : 'miliknya sendiri, kalau akunnya terdaftar di Data Barber.') + '</p>';
+      };
+      if (PERM_ROLES[tab]) {
+        var c = permCurrent(), special = users.filter(function(u) { return u.role === tab && permUserSaved(u).custom; });
+        body = '<div class="card"><h3 class="set-h">Menu untuk ' + PERM_ROLES[tab] + '</h3><p class="set-p">Berlaku untuk semua ' + PERM_ROLES[tab].toLowerCase() +
+          (special.length ? ', kecuali yang punya hak khusus: ' + special.map(function(u) { return escapeHtml(u.name); }).join(', ') : '') + '.</p>' + tools(c) + permListHtml(c) + always(tab) + '</div>';
+      } else if (tab === 'user') {
+        if (!users.length) body = '<div class="card"><p class="set-p" style="margin:0;">Belum ada akun staf. Tambahkan dulu di menu Data Barber.</p></div>';
+        else {
+          var c2 = permCurrent();
+          body = '<div class="card"><h3 class="set-h">Hak khusus untuk satu orang</h3><p class="set-p">Pakai ini kalau ada orang yang menunya harus berbeda dari jabatannya.</p>' +
+            '<div class="form-group"><label class="form-label" for="pmUser">Pilih staf</label><select id="pmUser" class="form-control" onchange="APP_STATE.permUserId=this.value;renderPermissionsPage()">' +
+              users.map(function(u) { return '<option value="' + escapeHtml(u.id) + '"' + (u.id === c2.user.id ? ' selected' : '') + '>' + escapeHtml(u.name) + ' - ' + PERM_ROLES[u.role] + (String(u.status).toLowerCase() !== 'active' ? ' (nonaktif)' : '') + (permUserSaved(u).custom ? ' - hak khusus' : '') + '</option>'; }).join('') + '</select></div>' +
+            '<div class="pm-mode" role="radiogroup" aria-label="Sumber hak akses">' +
+              '<label><input type="radio" name="pmMode"' + (c2.custom ? '' : ' checked') + ' onchange="permSetCustom(false)"> Ikut jabatan ' + PERM_ROLES[c2.role] + '</label>' +
+              '<label><input type="radio" name="pmMode"' + (c2.custom ? ' checked' : '') + ' onchange="permSetCustom(true)"> Hak khusus</label></div>' +
+            (c2.custom ? tools(c2) : '') + permListHtml(c2.custom ? c2 : { role: c2.role, mods: permDraft().role[c2.role] || permSaved(c2.role) }, !c2.custom) + always(c2.role) + '</div>';
         }
-      });
-
-      showLoading('Menyimpan hak akses...');
-      google.script.run
-        .withSuccessHandler(function(res) {
-          showToast('success', res.message);
-          refreshAllData(false);
-        })
-        .withFailureHandler(handleServerError)
-        .savePermissions(APP_STATE.authToken, payload);
+      } else {
+        body = '<div class="card"><h3 class="set-h">Log Aktivitas</h3><p class="set-p">50 aktivitas terakhir di toko.</p><div class="pm-log">' +
+          ((APP_STATE.data.activityLogs || []).map(function(a) {
+            var dt = String(a.created_at).replace('T', ' ').slice(0, 16);
+            return '<div><div class="pm-log-top"><span class="badge badge-blue">' + escapeHtml(logLabel(a.action)) + '</span><b>' + escapeHtml(getUserName(a.user_id)) + '</b><time>' + escapeHtml(dt) + '</time></div><p>' + escapeHtml(a.details) + '</p></div>';
+          }).join('') || '<p class="set-p" style="margin:0;">Belum ada aktivitas tercatat.</p>') + '</div></div>';
+      }
+      document.getElementById('mainContent').innerHTML = '<div class="set-page pm-page">' +
+        '<div class="pr-tabs set-tabs pm-tabs" role="tablist" aria-label="Bagian hak akses">' + PERM_TABS.map(function(t) {
+          return '<button type="button" role="tab" id="pmTab-' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '" aria-selected="' + (t[0] === tab) + '" onclick="setPermTab(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('') + '</div>' + body +
+        '<div class="pm-foot" id="pmFoot"><span class="set-note" id="pmNote" role="status"></span><button type="button" class="btn btn-secondary hidden" id="pmUndo" onclick="permUndo()">Batalkan</button>' +
+          '<button type="button" class="btn btn-primary" id="pmSave" onclick="savePerms()">Simpan Hak Akses</button></div></div>';
+      permRefresh();
     }
 
     function openUserModal(userId) {

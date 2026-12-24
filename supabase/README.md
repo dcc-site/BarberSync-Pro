@@ -36,20 +36,20 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 24 Desember 2026 (migrasi terakhir `20261224105253`, 72 migrasi). Semua
+Sidik jari produksi per 25 Desember 2026 (migrasi terakhir `20261224220304`, 73 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
 tidak ada (logika sama; 131 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
 column      326  51012175640fdfaac3837c2803649732
 constraint  119  6f2895ff1afe394e9bf56099ea186292
-func_grant  132  f4db33ff52abb94eaeb1bece8fcff786
-function    132  64bffd32d4c7b24e669a8ee68d148028   (verify.sh: 89040568474b43efe83ae88856b69d54)
+func_grant  135  e4805733979cac3e28213386d295a3b4
+function    135  5bf4234ff6f005e8851b93a279ca4e3a   (verify.sh: 0dd4c616e8e8c9562301c42057170a88)
 index        58  fe550ac17711ea4b6e792f109f4c9243
 policy       30  cea2a991e392c16336d2733e8d5146a6
 rls          31  af0897876692e32150dc8e8692b9ba93
 table_grant 217  80557f4189a05d0cafc8514cad0b7d00
-trigger       3  33c7448a247740a808d5f5ed68370d68
+trigger       4  d2bb8ae1bdd2738140628a34b716010a
 ```
 
 Pelanggan ganda (migrasi `20261223151252`): `save_customer` menolak nomor WhatsApp yang sudah dipakai
@@ -65,6 +65,11 @@ Penjual disimpan di `transaction_items.barber_id` item produk (bukan staf kasir)
 
 Hapus Data Contoh (migrasi `20261224023410`): `clear_sample_data()` dibuang karena menghapus semua data
 toko, bukan hanya data contoh.
+
+Hak akses (migrasi `20261224220304`): `role_modules()` menentukan modul yang berlaku per jabatan, setiap
+penyimpanan memeriksa izin modulnya, dan `get_all_app_data` tidak mengirim data yang izinnya dicabut. Edge
+function `admin-users` memakai aturan yang sama: manajer perlu izin `barbers`. Hak khusus seseorang dihapus
+saat jabatannya diganti (trigger `profiles_role_changed`).
 
 Perbaikan gaji (migrasi `20261224105253`): pembayaran dikunci per staf dan wajib berbulan gaji; manajer
 tidak bisa mencatat, menandai, atau mengubah gajinya sendiri (`payout_guard`). `barber_pay_rates` menyimpan

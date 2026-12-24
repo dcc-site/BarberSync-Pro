@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v58",
-  "note": "Rekap per Tanggal: komisi layanan dan komisi produk ditampilkan terpisah, ditambah jumlah produk terjual."
+  "version": "barbersync-shell-v59",
+  "note": "Hak Akses: izin yang dicabut benar-benar ditolak di database, data yang tidak perlu tidak dikirim, halaman baru per jabatan dan per orang."
 }
