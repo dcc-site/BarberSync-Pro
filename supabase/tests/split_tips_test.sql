@@ -18,6 +18,7 @@ begin
   perform shift_open('{"opening_cash":0}');
   perform set_config('request.jwt.claims', json_build_object('sub', u_a)::text, true);
   sh_a := shift_open('{"opening_cash":0}')->>'id';
+  update services set price = 40000 where id = 'SRV-002';
   v_items := '[{"item_type":"service","item_id":"SRV-001","item_name":"Haircut","barber_id":"PT-A","qty":1,"unit_price":65000},
                {"item_type":"service","item_id":"SRV-002","item_name":"Beard","barber_id":"PT-B","qty":1,"unit_price":40000}]';
 

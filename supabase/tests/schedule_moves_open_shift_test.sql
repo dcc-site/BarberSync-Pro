@@ -31,6 +31,7 @@ begin
   if my_work_branch() <> 'MS-X' then raise exception 'TES GAGAL 1: cabang tugas %', my_work_branch(); end if;
 
   -- 2. sudah ada transaksi: shift tidak dipindah, Owner diperingatkan
+  update services set price = 50000 where id = 'SRV-001';
   perform create_transaction(('{"payment_method":"QRIS","items":[{"item_type":"service","item_id":"SRV-001","item_name":"Haircut","barber_id":"MS-B","qty":1,"unit_price":50000}]}')::jsonb);
   perform set_config('request.jwt.claims', json_build_object('sub', u_o)::text, true);
   r := save_barber_schedule(jsonb_build_object('barber_id', 'MS-B', 'days', jsonb_build_array(

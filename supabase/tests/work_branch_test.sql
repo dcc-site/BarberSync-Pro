@@ -14,6 +14,7 @@ begin
   insert into barbers(id, user_id, name, commission_type, commission_value, status, staff_role, branch_id) values
     ('WB-B', u_b, 'Bima', 'percent', 40, 'available', 'barber', 'WB-X'),
     ('WB-M', u_m, 'Mira', 'percent', 40, 'available', 'manager', 'WB-X');
+  update services set price = 50000 where id = 'SRV-001';
   v_items := '[{"item_type":"service","item_id":"SRV-001","item_name":"Haircut","barber_id":"WB-B","qty":1,"unit_price":50000}]';
 
   -- 1. tanpa jadwal: cabang asal

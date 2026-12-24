@@ -24,10 +24,12 @@ begin
     values ('PB-B', v_dow, true, '00:00', '23:59', 'PB-X');
   perform set_config('request.jwt.claims', json_build_object('sub', u_b)::text, true);
   perform shift_open('{"opening_cash":0}');
+  update services set price = 100000 where id = 'SRV-001';
   perform create_transaction(('{"payment_method":"QRIS","items":' || v_items || '100000}]}')::jsonb);
   perform shift_close('{"closing_cash":0}');
   update barber_schedules set branch_id = 'PB-Y' where barber_id = 'PB-B' and weekday = v_dow;
   perform shift_open('{"opening_cash":0}');
+  update services set price = 50000 where id = 'SRV-001';
   perform create_transaction(('{"payment_method":"QRIS","items":' || v_items || '50000}]}')::jsonb);
   perform shift_close('{"closing_cash":0}');
   -- dua hari lain di X bulan ini -> hari shift: X 3, Y 1
