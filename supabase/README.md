@@ -36,15 +36,15 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 24 Desember 2026 (migrasi terakhir `20261224011616`, 69 migrasi). Semua
+Sidik jari produksi per 24 Desember 2026 (migrasi terakhir `20261224014422`, 70 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 127 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 129 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
 column      315  10aa2e129d42aa57fcdefa604717fe06
 constraint  114  a54368ee5da75e556e91a9c501cb4293
-func_grant  128  75879785e254772419809b3e77298dda
-function    128  5920b07f4dbcb6b20dba1b0d5a1165b6   (verify.sh: 78e9e21459a0e524bb966554c045df64)
+func_grant  130  0c11797f84d0533a307d29768bdc91cd
+function    130  9ac1ffe163779b86f5b11754087cfec2   (verify.sh: fb122a84b629310f0e537337d423892a)
 index        57  7420aa77d2b6948159098f372b81944e
 policy       29  91e030f754d1b84310a832be9cfecf57
 rls          30  60f6f09aa49d0ff4521990dc696daf18
@@ -62,6 +62,9 @@ lainnya diarsipkan, rinciannya di `activity_logs` (`MERGE_CUSTOMERS`).
 Komisi produk (migrasi `20261224011616`): `products.commission_type/commission_value`, 0 = tanpa komisi.
 Penjual disimpan di `transaction_items.barber_id` item produk (bukan staf kasir). Di gaji menjadi
 `product_commission`, di luar proteksi gaji dan target bonus.
+
+Desain kartu member (migrasi `20261224014422`): `shop_settings.member_card` (JSON) dan `member_card_bg`
+(gambar latar). Gambar latar sengaja tidak ikut `get_all_app_data`; diambil lewat `member_card_bg()`.
 
 Absensi & uang harian (migrasi `20261216163954`): aturan per toko di `shop_settings` (kunci `att_*`,
 bawaan mati), jadwal bulanan `barber_rosters` (shift/libur/sakit per tanggal, jam shift disalin saat

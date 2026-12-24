@@ -166,6 +166,8 @@
         deleteExpense: function(t, id) { return rpc('delete_expense', { p_id: id }); },
 
         saveShopSettings: function(t, payload) { return rpc('save_shop_settings', { payload: payload }); },
+        saveMemberCard: function(t, config, bg) { return rpc('save_member_card', { p_config: config, p_bg: bg }); },
+        getMemberCardBg: function() { return rpc('member_card_bg', {}); },
         savePermissions: function(t, payload) { return rpc('save_permissions', { payload: payload }); },
 
         saveBranch: function(t, payload) { return rpc('save_branch', { payload: payload }); },
@@ -5902,29 +5904,72 @@
       while (ctx.measureText(t).width > maxW && t.length > 1) t = t.slice(0, -1);
       return t === String(text) ? t : t.replace(/\s+$/, '') + '…';
     }
-    function drawMemberCard(c, canvas) {
+    /* --- Desain kartu member per toko (settings.member_card); gambar latarnya diambil terpisah saat dibutuhkan --- */
+    var CARD_COLORS = [['Biru', '#1D4FCB'], ['Hitam', '#1F2937'], ['Marun', '#8B1E2D'], ['Hijau', '#14653F'], ['Ungu', '#5B2A86'], ['Emas', '#A87408'], ['Krem', '#F0E2C8']];
+    function memberCardConfig() {
+      var j = {};
+      try { j = JSON.parse((APP_STATE.data.settings || {}).member_card || '{}') || {}; } catch (e) {}
+      return {
+        color: /^#[0-9A-F]{6}$/i.test(j.color || '') ? j.color.toUpperCase() : '#1D4FCB', title: String(j.title || ''), note: String(j.note || ''),
+        text: ['light', 'dark'].indexOf(j.text) >= 0 ? j.text : 'auto', shade: ['0', '60'].indexOf(String(j.shade)) >= 0 ? String(j.shade) : '35', bg_id: String(j.bg_id || '')
+      };
+    }
+    function memberCardBg(bgId) {
+      if (!bgId) return Promise.resolve('');
+      var k = APP_STATE.cardBgCache;
+      if (k && k.id === bgId) return Promise.resolve(k.src);
+      return new Promise(function(resolve, reject) {
+        google.script.run.withSuccessHandler(function(src) { APP_STATE.cardBgCache = { id: bgId, src: src || '' }; resolve(src || ''); })
+          .withFailureHandler(reject).getMemberCardBg(APP_STATE.authToken);
+      });
+    }
+    function cardLoadImage(src, cors) {
+      return new Promise(function(resolve) {
+        var im = new Image(); if (cors) im.crossOrigin = 'anonymous';
+        var t = setTimeout(function() { resolve(null); }, 8000);
+        im.onload = function() { clearTimeout(t); resolve(im.naturalWidth ? im : null); };
+        im.onerror = function() { clearTimeout(t); resolve(null); };
+        im.src = src;
+      });
+    }
+    function hexRgb(h) { return [1, 3, 5].map(function(i) { return parseInt(h.substr(i, 2), 16); }); }
+    function rgbLum(c) { var v = c.map(function(x) { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+    function rgbDarken(c, k) { return 'rgb(' + c.map(function(x) { return Math.round(x * (1 - k)); }).join(',') + ')'; }
+    /* draft (opsional) = {cfg, bg}: dipakai pratinjau di Pengaturan Toko sebelum disimpan */
+    function drawMemberCard(c, canvas, draft) {
+      var cfg = draft ? draft.cfg : memberCardConfig(), seq = canvas._seq = (canvas._seq || 0) + 1, bgFailed = false;
       var W = 1011, H = 638, shop = (APP_STATE.data.settings || {}).shop_name || 'BarberSync Pro';
-      canvas.width = W; canvas.height = H;
       var ctx = canvas.getContext('2d');
       var rr = function(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
       var fontsReady = (document.fonts && document.fonts.load) ? Promise.all([document.fonts.load('700 40px Poppins'), document.fonts.load('500 40px Poppins')]).catch(function() {}) : Promise.resolve();
       // logo toko = URL logo kustom di Pengaturan Toko (logo bawaan BarberSync tidak dipakai); gagal dimuat -> kartu tanpa logo
       var logoUrl = String((APP_STATE.data.settings || {}).logo_url || '').trim();
-      var logoP = logoUrl ? new Promise(function(resolve) {
-        var im = new Image(); im.crossOrigin = 'anonymous';
-        var t = setTimeout(function() { resolve(null); }, 8000);
-        im.onload = function() { clearTimeout(t); resolve(im.naturalWidth ? im : null); };
-        im.onerror = function() { clearTimeout(t); resolve(null); };
-        im.src = logoUrl;
-      }) : Promise.resolve(null);
-      return Promise.all([loadQrisLib('encode'), fontsReady, logoP]).then(function(rs) {
-        var logo = rs[2];
-        ctx.clearRect(0, 0, W, H);
+      var logoP = logoUrl ? cardLoadImage(logoUrl, true) : Promise.resolve(null);
+      var bgP = (draft ? Promise.resolve(draft.bg) : memberCardBg(cfg.bg_id)).then(function(src) { return src ? cardLoadImage(src) : null; })
+        .catch(function() { return null; }).then(function(im) { bgFailed = !im && !!(draft ? draft.bg : cfg.bg_id); return im; });
+      return Promise.all([loadQrisLib('encode'), fontsReady, logoP, bgP]).then(function(rs) {
+        if (canvas._seq !== seq) return {}; // sudah ada gambar yang lebih baru
+        canvas.width = W; canvas.height = H;
+        var logo = rs[2], bg = rs[3], rgb = hexRgb(cfg.color), lum = rgbLum(rgb);
         rr(0, 0, W, H, 44); ctx.save(); ctx.clip();
-        var g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0F2A66'); g.addColorStop(1, '#1D4FCB');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-        ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.arc(W - 40, -20, 340, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.beginPath(); ctx.arc(120, H + 80, 300, 0, Math.PI * 2); ctx.fill();
+        if (bg) {
+          var bk = Math.max(W / bg.naturalWidth, H / bg.naturalHeight), bw = bg.naturalWidth * bk, bh = bg.naturalHeight * bk;
+          ctx.drawImage(bg, (W - bw) / 2, (H - bh) / 2, bw, bh);
+          var px = ctx.getImageData(40, 40, 580, H - 80).data, sum = [0, 0, 0], cnt = 0; // rata-rata warna di belakang tulisan
+          for (var q = 0; q < px.length; q += 4 * 97) { sum[0] += px[q]; sum[1] += px[q + 1]; sum[2] += px[q + 2]; cnt++; }
+          rgb = sum.map(function(v) { return v / cnt; }); lum = rgbLum(rgb);
+        }
+        var light = cfg.text === 'light' || (cfg.text !== 'dark' && 1.05 / (lum + 0.05) >= 3);
+        if (bg) {
+          if (Number(cfg.shade)) { ctx.fillStyle = 'rgba(' + (light ? '0,0,0' : '255,255,255') + ',' + Number(cfg.shade) / 100 + ')'; ctx.fillRect(0, 0, W, H); }
+        } else {
+          var g = ctx.createLinearGradient(0, 0, W, H);
+          g.addColorStop(0, cfg.color === '#1D4FCB' ? '#0F2A66' : light ? rgbDarken(rgb, 0.45) : cfg.color); g.addColorStop(1, light ? cfg.color : rgbDarken(rgb, 0.12));
+          ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = 'rgba(255,255,255,' + (light ? 0.07 : 0.25) + ')'; ctx.beginPath(); ctx.arc(W - 40, -20, 340, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,' + (light ? 0.05 : 0.2) + ')'; ctx.beginPath(); ctx.arc(120, H + 80, 300, 0, Math.PI * 2); ctx.fill();
+        }
+        var ink = function(a) { return 'rgba(' + (light ? '255,255,255' : '17,24,39') + ',' + a + ')'; };
         ctx.restore();
         ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
         var left = 64, textW = 540, hx = left;
@@ -5937,21 +5982,21 @@
           ctx.drawImage(logo, lx + (ls - lw) / 2, ly + (ls - lh) / 2, lw, lh);
           hx = left + ls + 28; textW = 540 - (ls + 28);
         }
-        ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.font = '500 26px Poppins, Arial, sans-serif';
+        ctx.fillStyle = ink(0.8);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
-        ctx.fillText('KARTU MEMBER', hx, logo ? 92 : 92);
+        ctx.fillText(memberFitText(ctx, (cfg.title || 'KARTU MEMBER').toUpperCase(), textW, 26, '500'), hx, 92);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-        ctx.fillStyle = '#fff';
+        ctx.fillStyle = ink(1);
         ctx.fillText(memberFitText(ctx, shop, textW, 46, '700'), hx, logo ? 146 : 160);
-        ctx.fillStyle = '#F6C453'; ctx.fillRect(left, logo ? 190 : 190, 90, 6);
-        ctx.fillStyle = '#fff';
+        ctx.fillStyle = light && cfg.color !== '#A87408' ? '#F6C453' : ink(0.9); ctx.fillRect(left, logo ? 190 : 190, 90, 6);
+        ctx.fillStyle = ink(1);
         ctx.fillText(memberFitText(ctx, c.name, textW, 56, '700'), left, 440);
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillStyle = ink(0.9);
         ctx.font = '500 32px Poppins, Arial, sans-serif';
         ctx.fillText(memberNo(c), left, 500);
         var since = c.created_at ? new Date(c.created_at) : null;
         if (since && !isNaN(since)) {
-          ctx.font = '500 24px Poppins, Arial, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.65)';
+          ctx.font = '500 24px Poppins, Arial, sans-serif'; ctx.fillStyle = ink(0.75);
           ctx.fillText('Member sejak ' + ID_MONTHS_FULL[since.getMonth()] + ' ' + since.getFullYear(), left, 548);
         }
         // QR berisi nomor pelanggan (id), supaya mudah dicari/dipindai kasir
@@ -5962,9 +6007,10 @@
         var ox = bx + Math.round((box - qs) / 2), oy = by + Math.round((box - qs) / 2);
         ctx.fillStyle = '#0B1B3F';
         for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) if (qr.isDark(r, k)) ctx.fillRect(ox + k * mod, oy + r * mod, mod, mod);
-        ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.textAlign = 'center'; ctx.font = '500 22px Poppins, Arial, sans-serif';
+        ctx.fillStyle = ink(0.85); ctx.textAlign = 'center'; ctx.font = '500 22px Poppins, Arial, sans-serif';
         ctx.fillText('Tunjukkan ke kasir', bx + box / 2, by + box + 44);
-        return { hadLogoUrl: !!logoUrl, logo: !!logo };
+        if (cfg.note) { ctx.textAlign = 'left'; ctx.fillStyle = ink(0.9); ctx.fillText(memberFitText(ctx, cfg.note, W - 128, 24, '500'), left, 598); }
+        return { bgFailed: bgFailed, hadLogoUrl: !!logoUrl, logo: !!logo };
       });
     }
     function openMemberCard(id) {
@@ -5983,7 +6029,8 @@
           '<button type="button" class="btn btn-primary" onclick="whatsappMemberCard()"><i data-lucide="message-circle" style="width:15px;height:15px;"></i> WhatsApp</button>' +
         '</div>');
       drawMemberCard(c, document.getElementById('memberCanvas')).then(function(r) {
-        if (r && r.hadLogoUrl && !r.logo) showToast('warning', 'Logo toko tidak bisa dimuat, kartu dibuat tanpa logo.');
+        if (r && r.bgFailed) showToast('warning', 'Gambar latar tidak bisa dimuat. Tutup lalu buka lagi kartunya.');
+        else if (r && r.hadLogoUrl && !r.logo) showToast('warning', 'Logo toko tidak bisa dimuat, kartu dibuat tanpa logo.');
       }).catch(function(e) { showToast('error', (e && e.message) || 'Gagal membuat kartu.'); });
     }
     function memberCardBlob() {
@@ -8078,6 +8125,8 @@
             '<div class="rc-preview" id="rcPreview"></div>' +
           '</div>' +
 
+          memberCardDesignHtml() +
+
           '<div class="card">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">' +
               '<h3 style="font-size:1.05rem;font-weight:800;">Manajemen Akun Pengguna</h3>' +
@@ -8103,7 +8152,7 @@
         '</div>';
 
       document.getElementById('mainContent').innerHTML = html;
-      drawReceiptPreview(); logoPreviewRefresh();
+      drawReceiptPreview(); logoPreviewRefresh(); cardDesignInit();
     }
 
     function confirmClearSampleData() {
@@ -8444,6 +8493,101 @@
     function clearLogo() {
       var h = document.getElementById('setLogoUrl'), l = document.getElementById('setLogoLink');
       if (h) h.value = ''; if (l) l.value = ''; APP_STATE.logoOrig = null; logoPreviewRefresh(); drawReceiptPreview();
+    }
+
+    /* --- Desain Kartu Member (Pengaturan Toko) --- */
+    function memberCardDesignHtml() {
+      var c = memberCardConfig();
+      var opt = function(v, cur, label) { return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + label + '</option>'; };
+      return '<div class="card" id="cardDesign">' +
+        '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">Desain Kartu Member</h3>' +
+        '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Berlaku untuk kartu yang dibuat setelah disimpan. Kartu lama tetap bisa di-scan.</div>' +
+        '<canvas id="cardPrev" class="card-prev" width="1011" height="638" role="img" aria-label="Pratinjau kartu member"></canvas>' +
+        '<div class="form-group"><label class="form-label">Warna kartu</label><div class="card-colors">' +
+          CARD_COLORS.map(function(x) { return '<button type="button" title="' + x[0] + '" aria-label="' + x[0] + '" data-c="' + x[1] + '" style="background:' + x[1] + ';" onclick="setCardColor(\'' + x[1] + '\')"></button>'; }).join('') +
+          '<label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0;">Warna lain <input type="color" id="cdColor" value="' + c.color + '" oninput="setCardColor(this.value)"></label></div></div>' +
+        '<div class="form-group"><label class="form-label">Gambar latar (opsional)</label>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+            '<label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;"><i data-lucide="upload" style="width:14px;height:14px;"></i> Unggah Gambar<input type="file" id="cdFile" accept="image/*" style="display:none;" onchange="onCardBgPicked(this)"></label>' +
+            '<button type="button" class="btn btn-secondary btn-sm" id="cdBgRemove" onclick="clearCardBg()">Hapus Gambar</button></div>' +
+          '<div class="att-hint">Ukuran terbaik 1011 x 638 piksel (perbandingan kartu ATM); ukuran lain dipotong di tengah. Jangan menulis nama atau QR di gambar, karena sudah ditambahkan otomatis.</div></div>' +
+        '<div class="grid-2">' +
+          '<div class="form-group"><label class="form-label">Warna tulisan</label><select id="cdText" class="form-control" onchange="cardPreview()">' + opt('auto', c.text, 'Otomatis') + opt('light', c.text, 'Putih') + opt('dark', c.text, 'Gelap') + '</select></div>' +
+          '<div class="form-group" id="cdShadeBox"><label class="form-label">Lapisan di atas gambar</label><select id="cdShade" class="form-control" onchange="cardPreview()">' + opt('0', c.shade, 'Tanpa lapisan') + opt('35', c.shade, 'Tipis (disarankan)') + opt('60', c.shade, 'Tebal') + '</select><div class="att-hint">Membuat tulisan lebih jelas.</div></div>' +
+        '</div>' +
+        '<div class="form-group"><label class="form-label">Judul kartu</label><input type="text" id="cdTitle" class="form-control" maxlength="24" placeholder="KARTU MEMBER" value="' + escapeHtml(c.title) + '" oninput="cardPreview()"></div>' +
+        '<div class="form-group"><label class="form-label">Tulisan bawah (opsional)</label><input type="text" id="cdNote" class="form-control" maxlength="60" placeholder="Contoh: IG @tokoanda atau alamat toko" value="' + escapeHtml(c.note) + '" oninput="cardPreview()"></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="saveCardDesign()">Simpan Desain Kartu</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="resetCardDesign()">Kembalikan ke Bawaan</button></div>' +
+      '</div>';
+    }
+    function cardDesignInit() {
+      if (!document.getElementById('cardPrev')) return;
+      var c = memberCardConfig(), d = APP_STATE.cardDraft = { bg: '', changed: false, loading: !!c.bg_id };
+      cardPreview();
+      if (!c.bg_id) return;
+      memberCardBg(c.bg_id).then(function(src) { if (APP_STATE.cardDraft === d && !d.changed) { d.bg = src; d.loading = false; cardPreview(); } })
+        .catch(function() { d.loading = false; showToast('warning', 'Gambar latar kartu tidak bisa dimuat.'); });
+    }
+    function readCardDesign() {
+      var v = function(id) { return document.getElementById(id).value; };
+      return { color: v('cdColor').toUpperCase(), title: v('cdTitle').trim(), note: v('cdNote').trim(), text: v('cdText'), shade: v('cdShade') };
+    }
+    function cardPreview() {
+      var cv = document.getElementById('cardPrev'), d = APP_STATE.cardDraft;
+      if (!cv || !d) return;
+      var cfg = readCardDesign(), has = !!d.bg || (d.loading && !d.changed);
+      document.querySelectorAll('.card-colors [data-c]').forEach(function(b) { b.classList.toggle('on', !has && b.getAttribute('data-c') === cfg.color); });
+      document.getElementById('cdShadeBox').style.display = has ? '' : 'none';
+      document.getElementById('cdBgRemove').style.display = has ? '' : 'none';
+      drawMemberCard({ id: 'CST-000123', name: 'Nama Pelanggan', created_at: new Date().toISOString() }, cv, { cfg: cfg, bg: d.bg }).catch(function() {});
+    }
+    function setCardColor(v) {
+      document.getElementById('cdColor').value = v;
+      if (APP_STATE.cardDraft && APP_STATE.cardDraft.bg) showToast('info', 'Warna terlihat setelah gambar latar dihapus.');
+      cardPreview();
+    }
+    function setCardBg(src) { var d = APP_STATE.cardDraft; d.bg = src; d.changed = true; d.loading = false; cardPreview(); }
+    function clearCardBg() { setCardBg(''); }
+    function resetCardDesign() {
+      var set = function(id, v) { document.getElementById(id).value = v; };
+      set('cdColor', '#1D4FCB'); set('cdTitle', ''); set('cdNote', ''); set('cdText', 'auto'); set('cdShade', '35');
+      clearCardBg(); showToast('info', 'Ketuk Simpan Desain Kartu untuk memakainya.');
+    }
+    // dipotong ke ukuran kartu dan dikompres di perangkat
+    function cardBgProcess(img) {
+      var cv = document.createElement('canvas'), W = cv.width = 1011, H = cv.height = 638, cx = cv.getContext('2d');
+      var k = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k, out = '', q = 0.88;
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, H); cx.imageSmoothingQuality = 'high'; cx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+      do { out = cv.toDataURL('image/jpeg', q); q -= 0.12; } while (out.length > 260000 && q > 0.2);
+      return out.length > 400000 ? '' : out;
+    }
+    function onCardBgPicked(input) {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      if (!/^image\//.test(file.type)) { showToast('warning', 'File harus berupa gambar (JPG atau PNG).'); input.value = ''; return; }
+      if (file.size > 15 * 1024 * 1024) { showToast('warning', 'Ukuran file maksimal 15 MB.'); input.value = ''; return; }
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function() {
+        var out = img.naturalWidth ? cardBgProcess(img) : ''; URL.revokeObjectURL(url);
+        if (!out) { showToast('error', 'Gambar tidak bisa dipakai. Coba gambar lain.'); return; }
+        setCardBg(out);
+        showToast(img.naturalWidth < 800 ? 'warning' : 'success', img.naturalWidth < 800 ? 'Gambar kecil, hasilnya bisa buram. Ketuk Simpan jika tetap dipakai.' : 'Gambar siap. Ketuk Simpan Desain Kartu.');
+      };
+      img.onerror = function() { URL.revokeObjectURL(url); showToast('error', 'File gambar tidak bisa dibaca.'); };
+      img.src = url; input.value = '';
+    }
+    function saveCardDesign() {
+      var d = APP_STATE.cardDraft, bg = d.changed ? d.bg : null;
+      showLoading('Menyimpan desain kartu...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          if (bg !== null) APP_STATE.cardBgCache = { id: r.config.bg_id, src: bg };
+          APP_STATE.data.settings.member_card = JSON.stringify(r.config);
+          showToast('success', r.message); refreshAllData(false);
+        })
+        .withFailureHandler(handleServerError)
+        .saveMemberCard(APP_STATE.authToken, readCardDesign(), bg);
     }
 
     function readShopSettingsForm() {
