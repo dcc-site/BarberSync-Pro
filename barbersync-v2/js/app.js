@@ -3611,7 +3611,7 @@
           '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="wallet"></i></span></div>' +
           '<div class="kpi-label">' + (isOwner ? 'Estimasi laba bersih' : 'Total komisi hari ini') + '</div>' +
           '<div class="kpi-val">' + formatRupiah(isOwner ? netProfitToday : commToday) + '</div>' +
-          '<div class="kpi-sub">' + (isOwner ? 'Omzet - komisi - pengeluaran' : 'Akumulasi komisi layanan') + '</div>' +
+          '<div class="kpi-sub">' + (isOwner ? 'Omzet - komisi - pengeluaran' : 'Komisi layanan & produk') + '</div>' +
         '</div>' +
         '<div class="card kpi-card">' +
           '<div class="kpi-top"><span class="kpi-ic"><i data-lucide="package"></i></span></div>' +
@@ -3821,6 +3821,7 @@
       }
 
       var subtotal = 0;
+      syncCartSellers();
       var cartItemsHtml = pos.cart.map(function(c, index) {
         var lineGross = Number(c.unit_price) * Number(c.qty);
         var lineNet = lineGross - Number(c.discount || 0);
@@ -3843,6 +3844,17 @@
             '<div style="margin-top:6px;">' +
               '<select class="form-control" style="min-height:36px;padding:4px 8px;font-size:0.8rem;border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
                 opts +
+              '</select>' +
+            '</div>';
+        } else if (productHasCommission(c.item_id)) {
+          barberSelect =
+            '<div style="margin-top:6px;">' +
+              '<select class="form-control" aria-label="Penjual produk" style="min-height:36px;padding:4px 8px;font-size:0.8rem;border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
+                '<option value="">-- Siapa yang menjual? --</option>' +
+                posSellers().map(function(b) {
+                  return '<option value="' + b.id + '"' + (String(c.barber_id) === String(b.id) ? ' selected' : '') + '>Dijual oleh ' + escapeHtml(b.name) + '</option>';
+                }).join('') +
+                '<option value="none"' + (c.barber_id === 'none' ? ' selected' : '') + '>Tanpa komisi (dijual kasir)</option>' +
               '</select>' +
             '</div>';
         }
@@ -4211,6 +4223,28 @@
 
       // Pada mode Kasir (1 perangkat outlet), biarkan kosong agar kasir wajib memilih barber yang melayani
       return '';
+    }
+
+    /* Penjual produk berkomisi: hanya barber (bukan kasir). Terisi otomatis dari barber yang melayani di keranjang;
+       'none' = sengaja tanpa komisi, kosong = belum dipilih. */
+    function productHasCommission(id) {
+      var p = (APP_STATE.data.products || []).find(function(x) { return x.id === id; });
+      return !!p && Number(p.commission_value || 0) > 0;
+    }
+    function posSellers() {
+      return (APP_STATE.data.barbers || []).filter(function(b) { return (b.staff_role || 'barber') !== 'cashier'; });
+    }
+    function syncCartSellers() {
+      var sellers = posSellers();
+      var ok = function(id) { return !!id && sellers.some(function(b) { return String(b.id) === String(id); }); };
+      var cart = APP_STATE.pos.cart || [], linked = getUserLinkedBarber();
+      var auto = cart.filter(function(c) { return c.item_type === 'service' && ok(c.barber_id); }).map(function(c) { return c.barber_id; })[0] ||
+        (linked && ok(linked.id) ? linked.id : '') || (ok(APP_STATE.pos.defaultShiftBarberId) ? APP_STATE.pos.defaultShiftBarberId : '');
+      cart.forEach(function(c) {
+        if (c.item_type !== 'product') return;
+        if (!productHasCommission(c.item_id)) c.barber_id = '';
+        else if (!c.barberManualOverride) c.barber_id = auto;
+      });
     }
 
     function setPosShiftBarber(barberId) {
@@ -4701,8 +4735,13 @@
       }
 
       var subtotal = 0;
+      syncCartSellers();
       for (var i = 0; i < pos.cart.length; i++) {
         var c = pos.cart[i];
+        if (c.item_type === 'product' && !c.barber_id && productHasCommission(c.item_id)) {
+          Swal.fire({ icon: 'warning', title: 'Pilih Penjual', text: 'Produk "' + c.item_name + '" punya komisi. Pilih barber yang menjual, atau "Tanpa komisi" jika dijual kasir.', confirmButtonColor: '#1D4FCB' });
+          return;
+        }
         if (c.item_type === 'service' && !c.barber_id) {
           Swal.fire({ icon: 'warning', title: 'Pilih Barber', text: 'Silakan pilih barber untuk layanan "' + c.item_name + '".', confirmButtonColor: '#1D4FCB' });
           return;
@@ -4744,7 +4783,7 @@
         branch_id: trxBranch,
         customer_id: pos.selectedCustomerId,
         appointment_id: pos.linkedAppointmentId,
-        items: pos.cart,
+        items: pos.cart.map(function(c) { return c.barber_id === 'none' ? Object.assign({}, c, { barber_id: '' }) : c; }),
         discount_total: orderDisc + redeemRp,
         redeem_points_rp: redeemRp,
         payment_method: pos.paymentMethod,
@@ -4931,7 +4970,7 @@
         return '<div class="rc-item">' +
           row(escapeHtml(it.item_name), formatRupiah(it.subtotal)) +
           (qty > 1 || Number(it.discount) > 0 ? '<div class="rc-sub">' + qty + ' x ' + formatRupiah(it.unit_price) + (Number(it.discount) > 0 ? ' (disk. ' + formatRupiah(it.discount) + ')' : '') + '</div>' : '') +
-          (it.barber_id ? '<div class="rc-sub">Barber: ' + escapeHtml(getBarberName(it.barber_id)) + '</div>' : '') +
+          (it.barber_id ? '<div class="rc-sub">' + (it.item_type === 'product' ? 'Dijual oleh: ' : 'Barber: ') + escapeHtml(getBarberName(it.barber_id)) + '</div>' : '') +
         '</div>';
       }).join('');
       return '<div class="rc' + (cfg.paper === '58' ? ' w58' : '') + '">' +
@@ -6535,6 +6574,7 @@
           '<td>' + escapeHtml(p.category) + '</td>' +
           '<td>' + formatRupiah(p.cost_price) + '</td>' +
           '<td><strong>' + formatRupiah(p.sell_price) + '</strong></td>' +
+          '<td>' + (Number(p.commission_value) > 0 ? (p.commission_type === 'percent' ? Number(p.commission_value) + '%' : formatRupiah(p.commission_value)) : '-') + '</td>' +
           '<td>' + stockDisplay + '</td>' +
           '<td>' +
             '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
@@ -6554,8 +6594,8 @@
           '</div>' +
           '<div class="table-responsive">' +
             '<table class="data-table">' +
-              '<thead><tr><th>Produk</th><th>Kategori</th><th>Harga Modal</th><th>Harga Jual</th><th>Stok</th><th>Aksi</th></tr></thead>' +
-              '<tbody>' + (rows || '<tr><td colspan="6" style="text-align:center;padding:24px;">Belum ada produk.</td></tr>') + '</tbody>' +
+              '<thead><tr><th>Produk</th><th>Kategori</th><th>Harga Modal</th><th>Harga Jual</th><th>Komisi</th><th>Stok</th><th>Aksi</th></tr></thead>' +
+              '<tbody>' + (rows || '<tr><td colspan="7" style="text-align:center;padding:24px;">Belum ada produk.</td></tr>') + '</tbody>' +
             '</table>' +
           '</div>' +
         '</div>';
@@ -6586,6 +6626,13 @@
               '<div class="form-group"><label class="form-label">Batas Stok Minimum</label><input type="number" min="0" id="prdMin" class="form-control" value="' + (p ? p.min_stock : 5) + '"></div>' +
             '</div>' +
           '</div>' +
+          '<div class="grid-2">' +
+            '<div class="form-group"><label class="form-label">Tipe Komisi Produk</label><select id="prdCommType" class="form-control">' +
+              '<option value="fixed"' + (p && p.commission_type === 'percent' ? '' : ' selected') + '>Nominal per pcs (Rp)</option>' +
+              '<option value="percent"' + (p && p.commission_type === 'percent' ? ' selected' : '') + '>Persentase (%)</option></select></div>' +
+            '<div class="form-group"><label class="form-label">Nilai Komisi</label><input type="number" min="0" step="any" id="prdCommVal" class="form-control" value="' + Number((p && p.commission_value) || 0) + '"></div>' +
+          '</div>' +
+          '<div style="font-size:0.75rem;color:var(--text-muted);margin:-6px 0 14px;">Untuk barber yang menjual (kasir tidak dapat). Isi 0 jika tanpa komisi. Persen dihitung dari harga setelah diskon.</div>' +
           '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
             '<button type="submit" class="btn btn-primary">Simpan Produk</button>' +
@@ -6597,7 +6644,12 @@
     function submitProductForm(event, prodId) {
       event.preventDefault();
       var isUnlimited = document.getElementById('prdUnlimited').checked;
+      var commType = document.getElementById('prdCommType').value, commVal = Number(document.getElementById('prdCommVal').value || 0);
+      if (commType === 'percent' && commVal > 100) { showToast('warning', 'Komisi produk maksimal 100%.'); return; }
+      if (commType === 'fixed' && commVal > Number(document.getElementById('prdSell').value)) { showToast('warning', 'Komisi produk tidak boleh melebihi harga jual.'); return; }
       var payload = {
+        commission_type: commType,
+        commission_value: commVal,
         id: prodId || '',
         name: document.getElementById('prdName').value,
         sku: '',
@@ -6678,7 +6730,7 @@
               '<button type="button" class="square-btn" style="width:42px;height:42px;' + (month >= cur ? 'opacity:.4;' : '') + '" onclick="shiftPayrollMonth(1)" ' + (month >= cur ? 'disabled' : '') + ' aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
             '</div>' +
           '</div>' +
-          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan, produk tanpa komisi). Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + komisi produk + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon karyawan yang aktif di bulan ini memotong gaji (gaji bersih). Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan). Komisi produk diatur di menu Produk, untuk barber yang menjual; tidak dihitung dalam proteksi gaji dan target bonus. Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
         '</div>' +
         '<div id="payrollBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Menghitung gaji ' + escapeHtml(payrollMonthLabel(month)) + '...</div></div>';
       document.getElementById('mainContent').innerHTML = html;
@@ -6893,6 +6945,7 @@
           '<div class="pr-lines">' +
             '<div><span>Gaji pokok</span><b>' + formatRupiah(r.base_salary) + '</b></div>' +
             '<div><span>Komisi layanan <small>(' + commRule + ')</small></span><b>' + formatRupiah(r.commission) + '</b></div>' +
+            (Number(r.product_commission) > 0 ? '<div><span>Komisi produk</span><b>' + formatRupiah(r.product_commission) + '</b></div>' : '') +
             (Number(r.salary_protection) > 0 ? payrollProtectionHtml(r) : '') +
             '<div><span>Bonus <small>(' + escapeHtml(bonusRule) + ')</small></span><b>' + formatRupiah(r.bonus) + '</b></div>' +
             (Number(r.allowance) > 0 ? '<div><span>Uang harian <small>(absensi)</small></span><b>' + formatRupiah(r.allowance) + '</b></div>' : '') +
@@ -7052,7 +7105,7 @@
         '<form onsubmit="submitPayoutForm(event, \'' + payrollKey(r) + '\', \'' + r.month + '\')">' +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Gaji pokok (Rp)</label><input type="number" min="0" id="payBase" class="form-control" value="' + Math.max(base, 0) + '" oninput="updatePayoutTotal()"></div>' +
-            '<div class="form-group"><label class="form-label">Komisi + proteksi (Rp)</label><input type="number" min="0" id="payComm" class="form-control" value="' + Math.max(comm, 0) + '" oninput="updatePayoutTotal()"></div>' +
+            '<div class="form-group"><label class="form-label">' + (Number(r.product_commission) > 0 ? 'Komisi layanan + produk + proteksi (Rp)' : 'Komisi + proteksi (Rp)') + '</label><input type="number" min="0" id="payComm" class="form-control" value="' + Math.max(comm, 0) + '" oninput="updatePayoutTotal()"></div>' +
           '</div>' +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Bonus (Rp)</label><input type="number" min="0" id="payBonus" class="form-control" value="' + Math.max(bonus, 0) + '" oninput="updatePayoutTotal()"></div>' +
@@ -7127,6 +7180,7 @@
         'Cabang: ' + (r.branch_id ? getBranchName(r.branch_id) : 'Semua cabang') + (Number(r.branch_count || 1) > 1 ? ' (gaji cabang ini saja)' : ''), '',
         'Layanan: ' + r.service_count + ' (omzet ' + formatRupiah(r.service_revenue) + ')',
         L('Gaji pokok', r.base_salary), L('Komisi layanan', r.commission)];
+      if (Number(r.product_commission) > 0) t.push(L('Komisi produk', r.product_commission));
       if (Number(r.protection) > 0) t.push(L('Tambahan proteksi gaji', r.protection));
       t.push(L('Bonus', r.bonus));
       if (Number(r.allowance) > 0) t.push(L('Uang harian (absensi)', r.allowance));
@@ -7155,6 +7209,7 @@
           '<div class="pr-line"><span>Layanan dikerjakan</span><b>' + r.service_count + ' (omzet ' + formatRupiah(r.service_revenue) + ')</b></div>' +
           '<hr style="border:none;border-top:1px dashed var(--border);margin:8px 0;">' +
           line('Gaji pokok', r.base_salary) + line('Komisi layanan', r.commission) +
+          (Number(r.product_commission) > 0 ? line('Komisi produk', r.product_commission) : '') +
           (Number(r.protection) > 0 ? line('Tambahan proteksi gaji', r.protection) : '') +
           line('Bonus', r.bonus) +
           (Number(r.allowance) > 0 ? line('Uang harian (absensi)', r.allowance) : '') +
@@ -7758,7 +7813,7 @@
       }).map(function(b) {
         var bItems = items.filter(function(i) { return i.item_type === 'service' && i.barber_id === b.id; });
         var omzet = bItems.reduce(function(s, i) { return s + Number(i.subtotal || 0); }, 0);
-        var comm = bItems.reduce(function(s, i) { return s + Number(i.commission_amount || 0); }, 0);
+        var comm = items.filter(function(i) { return i.barber_id === b.id; }).reduce(function(s, i) { return s + Number(i.commission_amount || 0); }, 0);
         return { name: b.name, count: bItems.length, omzet: omzet, comm: comm };
       });
 
@@ -7786,7 +7841,7 @@
       // Barber: laporan pribadi (omzet jasa & komisi sendiri), tanpa laba bersih / rekap cabang
       if (APP_STATE.currentUser && APP_STATE.currentUser.role === 'barber') {
         document.getElementById('pageTitle').textContent = 'Laporan Saya';
-        document.getElementById('pageSubtitle').textContent = 'Omzet jasa & komisi dari layanan Anda sendiri';
+        document.getElementById('pageSubtitle').textContent = 'Omzet jasa & komisi Anda sendiri';
         var tt = document.getElementById('topbarTitle'); if (tt) tt.textContent = 'Laporan Saya';
         document.getElementById('mainContent').innerHTML = filterHtml + myReportHtml(paidTrx, items, startDate, endDate);
         return;
@@ -7880,7 +7935,7 @@
       paidTrx.forEach(function(t) { trxById[t.id] = t; });
       var svc = items.filter(function(i) { return i.item_type === 'service'; });
       var sum = function(arr, k) { return arr.reduce(function(s, i) { return s + Number(i[k] || 0); }, 0); };
-      var omzet = sum(svc, 'subtotal'), comm = sum(items, 'commission_amount');
+      var omzet = sum(svc, 'subtotal'), comm = sum(items, 'commission_amount'), prodComm = comm - sum(svc, 'commission_amount');
       var count = svc.reduce(function(s, i) { return s + Number(i.qty || 1); }, 0);
       var trxCount = Object.keys(svc.reduce(function(o, i) { o[i.transaction_id] = 1; return o; }, {})).length;
 
@@ -7912,9 +7967,9 @@
       var multiBranch = Object.keys(byBranch).length > 1;
       return '<div class="kpi-grid">' +
           kpi('OMZET JASA SAYA (' + startDate + ' s/d ' + endDate + ')', formatRupiah(omzet), 'Dari layanan yang Anda kerjakan') +
-          kpi('KOMISI SAYA', formatRupiah(comm), 'Akumulasi komisi pada periode ini', '#9A6420') +
+          kpi('KOMISI SAYA', formatRupiah(comm), prodComm > 0 ? 'Termasuk komisi produk ' + formatRupiah(prodComm) : 'Akumulasi komisi pada periode ini', '#9A6420') +
           kpi('JUMLAH LAYANAN', count + ' layanan', 'Dari ' + trxCount + ' transaksi') +
-          kpi('RATA-RATA KOMISI', formatRupiah(count ? Math.round(comm / count) : 0), 'Per layanan') +
+          kpi('RATA-RATA KOMISI', formatRupiah(count ? Math.round((comm - prodComm) / count) : 0), 'Per layanan') +
         '</div>' +
         (multiBranch ? table('Rincian per Cabang', 'Cabang', rowsOf(byBranch, function(k) { return k ? getBranchName(k) : 'Pusat / Umum'; })) : '') +
         table('Rincian per Hari', 'Tanggal', rowsOf(byDay, function(k) { return k; }, true)) +

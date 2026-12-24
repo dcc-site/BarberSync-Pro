@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v53",
-  "note": "Pelanggan: Owner dan Manajer bisa menggabungkan pelanggan ganda; poin, kunjungan, dan riwayatnya disatukan."
+  "version": "barbersync-shell-v54",
+  "note": "Komisi produk: diatur per produk (Rp atau persen), diberikan ke barber yang menjual, dan tampil terpisah di slip gaji."
 }
