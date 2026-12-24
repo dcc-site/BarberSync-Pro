@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v54",
-  "note": "Komisi produk: diatur per produk (Rp atau persen), diberikan ke barber yang menjual, dan tampil terpisah di slip gaji."
+  "version": "barbersync-shell-v55",
+  "note": "Desain kartu member per toko: warna, judul, tulisan bawah, dan gambar latar sendiri di Pengaturan Toko."
 }
