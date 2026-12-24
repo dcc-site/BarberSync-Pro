@@ -6859,10 +6859,10 @@
       var inR = function(v) { v = String(v || '').slice(0, 10); return v >= from && v <= to; };
       var st = {};
       var get = function(id) {
-        if (!st[id]) st[id] = { id: id, count: 0, omzet: 0, comm: 0, tip: 0, days: {}, br: {} };
+        if (!st[id]) st[id] = { id: id, count: 0, omzet: 0, comm: 0, pcomm: 0, pqty: 0, tip: 0, days: {}, br: {} };
         return st[id];
       };
-      var brOf = function(s, br) { br = br || ''; if (!s.br[br]) s.br[br] = { count: 0, comm: 0, omzet: 0, tip: 0 }; return s.br[br]; };
+      var brOf = function(s, br) { br = br || ''; if (!s.br[br]) s.br[br] = { count: 0, comm: 0, pcomm: 0, omzet: 0, tip: 0 }; return s.br[br]; };
       var trx = {};
       (d.transactions || []).forEach(function(t) {
         if (t.status === 'paid' && inR(t.created_at) && okBranch(t.branch_id)) trx[t.id] = t;
@@ -6875,6 +6875,8 @@
         if (i.item_type === 'service') {
           var q = Number(i.qty || 1), o = Number(i.subtotal || 0);
           s.count += q; s.omzet += o; b.count += q; b.omzet += o;
+        } else {
+          s.pcomm += c; b.pcomm += c; s.pqty += Number(i.qty || 1);
         }
       });
       Object.keys(trx).forEach(function(id) {
@@ -6900,7 +6902,14 @@
       var r = APP_STATE.payrollRange, from = r.from, to = r.to;
       var shiftMin = recapAddDays(today, -62);
       var rows = commissionRecapData(from, to);
-      var tot = rows.reduce(function(a, s) { a.count += s.count; a.omzet += s.omzet; a.comm += s.comm; a.tip += s.tip; return a; }, { count: 0, omzet: 0, comm: 0, tip: 0 });
+      var tot = rows.reduce(function(a, s) { a.count += s.count; a.omzet += s.omzet; a.comm += s.comm; a.pcomm += s.pcomm; a.pqty += s.pqty; a.tip += s.tip; return a; }, { count: 0, omzet: 0, comm: 0, pcomm: 0, pqty: 0, tip: 0 });
+      // comm = seluruh komisi (layanan + produk); pcomm = bagian komisi produk
+      var stats = function(x) {
+        return [['Layanan', x.count], ['Omzet jasa', formatRupiah(x.omzet)], ['Komisi layanan', formatRupiah(x.comm - x.pcomm)],
+          ['Komisi produk', formatRupiah(x.pcomm)], ['Produk terjual', x.pqty], ['Tip', formatRupiah(x.tip)]].map(function(c) {
+          return '<div><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
+        }).join('');
+      };
       var pbtn = function(id, label) {
         return '<button type="button" class="btn ' + (r.preset === id ? 'btn-primary' : 'btn-secondary') + ' btn-sm" onclick="setRecapPreset(\'' + id + '\')">' + label + '</button>';
       };
@@ -6909,7 +6918,7 @@
         var brKeys = Object.keys(s.br);
         var brLine = multi && brKeys.length > 1 ? '<div class="rk-br">' + brKeys.map(function(k) {
           var b = s.br[k];
-          return '<div><span><i data-lucide="map-pin" style="width:11px;height:11px;vertical-align:-1px;"></i> ' + escapeHtml(getBranchName(k)) + ' &middot; ' + b.count + ' layanan</span><span>komisi <b>' + formatRupiah(b.comm) + '</b>' + (b.tip ? ' + tip <b>' + formatRupiah(b.tip) + '</b>' : '') + '</span></div>';
+          return '<div><span><i data-lucide="map-pin" style="width:11px;height:11px;vertical-align:-1px;"></i> ' + escapeHtml(getBranchName(k)) + ' &middot; ' + b.count + ' layanan</span><span>komisi layanan <b>' + formatRupiah(b.comm - b.pcomm) + '</b>' + (b.pcomm ? ' + produk <b>' + formatRupiah(b.pcomm) + '</b>' : '') + (b.tip ? ' + tip <b>' + formatRupiah(b.tip) + '</b>' : '') + '</span></div>';
         }).join('') + '</div>' : '';
         return '<div class="card" style="padding:14px 16px;">' +
           '<div class="rk-row"><div style="display:flex;align-items:center;gap:10px;min-width:0;">' +
@@ -6919,10 +6928,7 @@
             '<div style="text-align:right;flex:0 0 auto;"><div style="font-size:0.68rem;color:var(--text-muted);">Komisi + tip</div><div style="font-weight:800;color:var(--primary);">' + formatRupiah(s.comm + s.tip) + '</div></div>' +
           '</div>' +
           '<div class="rk-stats">' +
-            '<div><span>Layanan</span><b>' + s.count + '</b></div>' +
-            '<div><span>Omzet jasa</span><b>' + formatRupiah(s.omzet) + '</b></div>' +
-            '<div><span>Komisi</span><b>' + formatRupiah(s.comm) + '</b></div>' +
-            '<div><span>Tip</span><b>' + formatRupiah(s.tip) + '</b></div>' +
+            stats(s) +
           '</div>' + brLine +
         '</div>';
       }).join('');
@@ -6937,16 +6943,13 @@
             '<div><label for="rkFrom">Dari</label><input id="rkFrom" type="date" class="form-control" value="' + from + '" max="' + today + '" onchange="setRecapDate(\'from\', this.value)"></div>' +
             '<div><label for="rkTo">Sampai</label><input id="rkTo" type="date" class="form-control" value="' + to + '" max="' + today + '" onchange="setRecapDate(\'to\', this.value)"></div>' +
           '</div>' +
-          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Tentang rekap ini</summary><div class="pr-note">Rekap ini hanya untuk melihat komisi, omzet jasa, tip, dan hari kerja pada rentang tanggal yang dipilih. Gaji pokok, proteksi, bonus, potongan bon, dan pembayaran gaji tetap dihitung per bulan di tab Gaji Bulanan. Transaksi void tidak dihitung.</div></details>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Tentang rekap ini</summary><div class="pr-note">Rekap ini hanya untuk melihat komisi layanan, komisi produk, omzet jasa, tip, dan hari kerja pada rentang tanggal yang dipilih. Gaji pokok, proteksi, bonus, potongan bon, dan pembayaran gaji tetap dihitung per bulan di tab Gaji Bulanan. Transaksi void tidak dihitung.</div></details>' +
         '</div>' +
         '<div class="rk-hero">' +
           '<div class="lb">Total komisi + tip' + (rows.length ? ' &middot; ' + rows.length + ' staf' : '') + '</div>' +
           '<div class="vl">' + formatRupiah(tot.comm + tot.tip) + '</div>' +
           '<div class="grid">' +
-            '<div><span>Komisi</span><b>' + formatRupiah(tot.comm) + '</b></div>' +
-            '<div><span>Tip</span><b>' + formatRupiah(tot.tip) + '</b></div>' +
-            '<div><span>Layanan</span><b>' + tot.count + '</b></div>' +
-            '<div><span>Omzet jasa</span><b>' + formatRupiah(tot.omzet) + '</b></div>' +
+            stats(tot) +
           '</div>' +
         '</div>' +
         '<div class="rk-staff">' + (cards || '<div class="card" style="text-align:center;color:var(--text-muted);padding:28px;">Belum ada layanan pada rentang tanggal ini.</div>') + '</div>';

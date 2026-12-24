@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v57",
-  "note": "Gaji & Komisi: pembayaran ganda ditolak, status Menunggu dibayar, perubahan gaji tidak mengubah bulan lama, bon dipotong lintas cabang dan pindah ke bulan berikutnya, tampilan ringkas."
+  "version": "barbersync-shell-v58",
+  "note": "Rekap per Tanggal: komisi layanan dan komisi produk ditampilkan terpisah, ditambah jumlah produk terjual."
 }
