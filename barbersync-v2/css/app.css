@@ -1595,3 +1595,30 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
 .card-colors button { width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(15,23,42,.2); cursor: pointer; padding: 0; }
 .card-colors button.on { outline: 3px solid var(--primary); outline-offset: 2px; }
 .card-colors input[type=color] { width: 26px; height: 26px; padding: 0; border: none; background: none; }
+
+/* Pengaturan Toko: 4 tab */
+.set-page { max-width: 1040px; }
+.set-tabs button { min-height: 44px; padding: 9px 6px; white-space: nowrap; }
+.set-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #E08A00; margin-left: 5px; vertical-align: middle; }
+.set-h { font-size: 1.05rem; font-weight: 800; margin-bottom: 14px; }
+.set-p { font-size: 0.84rem; color: var(--text-muted); margin: -10px 0 16px; }
+.set-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 32px; }
+.set-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+.set-note { font-size: 0.82rem; font-weight: 600; color: #9A5B00; }
+.set-page .att-hint { font-size: 0.8rem; line-height: 1.5; margin-top: 6px; }
+.set-page .set-check, .set-page .logo-chk { min-height: 44px; margin-top: 0; }
+.set-page .set-check input { width: 20px; height: 20px; }
+.set-page .btn-sm { min-height: 44px; }
+.set-page .card-colors button { width: 44px; height: 44px; }
+.set-page .card-prev { margin-bottom: 0; }
+/* pratinjau menempel di atas saat isian digulir */
+.set-view { position: sticky; top: 64px; z-index: 5; background: var(--surface); padding: 8px 0 12px; align-self: start; }
+@media (max-width: 899px) {
+  .set-view .rc-preview { max-height: 210px; overflow-y: auto; }
+  .set-view .card-prev { max-width: 270px; }
+}
+@media (min-width: 900px) {
+  .set-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .set-view { top: 16px; padding-top: 0; }
+  .set-page .btn-sm { min-height: 38px; }
+}

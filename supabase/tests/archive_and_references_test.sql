@@ -167,10 +167,9 @@ begin
     raise exception 'TES GAGAL 6: item transaksi tidak ikut terhapus bersama transaksinya';
   end if;
 
-  -- 7. hapus data contoh tetap berjalan dengan aturan baru
-  perform clear_sample_data();
-  if exists (select 1 from barbers) or exists (select 1 from barber_shifts) or exists (select 1 from customers) then
-    raise exception 'TES GAGAL 7: clear_sample_data tidak menghapus semua data';
+  -- 7. penghapus semua data toko (dulu tombol "Hapus Data Contoh") tidak boleh ada lagi
+  if to_regprocedure('public.clear_sample_data()') is not null then
+    raise exception 'TES GAGAL 7: clear_sample_data masih ada';
   end if;
 
   raise notice 'Tes arsip & rujukan ketat: SEMUA LULUS';
