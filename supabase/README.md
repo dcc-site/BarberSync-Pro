@@ -36,20 +36,20 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 24 Desember 2026 (migrasi terakhir `20261224023410`, 71 migrasi). Semua
+Sidik jari produksi per 24 Desember 2026 (migrasi terakhir `20261224105253`, 72 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 129 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 131 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
-column      315  10aa2e129d42aa57fcdefa604717fe06
-constraint  114  a54368ee5da75e556e91a9c501cb4293
-func_grant  129  f73b87a0b071be6174be98977c4771ca
-function    129  ec4cc22024dc40e6f0d7ea7cdae60781   (verify.sh: 99ca3fef1aa712af40fe99be97bd5003)
-index        57  7420aa77d2b6948159098f372b81944e
-policy       29  91e030f754d1b84310a832be9cfecf57
-rls          30  60f6f09aa49d0ff4521990dc696daf18
-table_grant 210  737d34e3cd1e8f6d8b4428888a7881f1
-trigger       2  373ff6ce7d207fdca93283a14aa9c6e4
+column      326  51012175640fdfaac3837c2803649732
+constraint  119  6f2895ff1afe394e9bf56099ea186292
+func_grant  132  f4db33ff52abb94eaeb1bece8fcff786
+function    132  64bffd32d4c7b24e669a8ee68d148028   (verify.sh: 89040568474b43efe83ae88856b69d54)
+index        58  fe550ac17711ea4b6e792f109f4c9243
+policy       30  cea2a991e392c16336d2733e8d5146a6
+rls          31  af0897876692e32150dc8e8692b9ba93
+table_grant 217  80557f4189a05d0cafc8514cad0b7d00
+trigger       3  33c7448a247740a808d5f5ed68370d68
 ```
 
 Pelanggan ganda (migrasi `20261223151252`): `save_customer` menolak nomor WhatsApp yang sudah dipakai
@@ -65,6 +65,12 @@ Penjual disimpan di `transaction_items.barber_id` item produk (bukan staf kasir)
 
 Hapus Data Contoh (migrasi `20261224023410`): `clear_sample_data()` dibuang karena menghapus semua data
 toko, bukan hanya data contoh.
+
+Perbaikan gaji (migrasi `20261224105253`): pembayaran dikunci per staf dan wajib berbulan gaji; manajer
+tidak bisa mencatat, menandai, atau mengubah gajinya sendiri (`payout_guard`). `barber_pay_rates` menyimpan
+gaji pokok/proteksi/bonus per bulan berlaku (diisi trigger `barber_pay_history`; `0000-00` = nilai awal).
+`barbers.start_month` kosong = ditebak dari aktivitas pertama (`barber_start_month`). Bon dipotong dari
+gabungan cabang dan sisanya pindah ke bulan berikutnya, mulai bon bulan 2026-12.
 
 Desain kartu member (migrasi `20261224014422`): `shop_settings.member_card` (JSON) dan `member_card_bg`
 (gambar latar). Gambar latar sengaja tidak ikut `get_all_app_data`; diambil lewat `member_card_bg()`.
