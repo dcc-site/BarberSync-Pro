@@ -177,7 +177,7 @@
         saveUserAccount: async function(t, p) {
           p = p || {};
           var pass = String(p.password || '').trim();
-          if (!p.name || !p.email || !p.role) throw new Error('Nama, Email, dan Role pengguna wajib diisi.');
+          if (!p.name || !p.email || !p.role) throw new Error('Nama, email, dan jabatan pengguna wajib diisi.');
           if (!p.id && !pass) throw new Error('Password untuk akun baru wajib diisi.');
           if (pass && passwordProblem(pass)) throw new Error(passwordProblem(pass));
           return adminUsers({
@@ -192,7 +192,6 @@
         },
         deleteUserAccount: function(t, id) { return adminUsers({ action: 'delete_user', id: id }); },
 
-        clearSampleData: function() { return rpc('clear_sample_data'); },
 
         platformWhoami: function() { return platformTenants({ action: 'whoami' }); },
         platformListTenants: function() { return platformTenants({ action: 'list' }); },
@@ -295,7 +294,7 @@
       { id: 'expenses', section: 'Keuangan', label: 'Pengeluaran', icon: 'receipt', roles: ['owner', 'manager'], subtitle: 'Pencatatan biaya operasional harian dan bulanan' },
       { id: 'reports', section: 'Keuangan', label: 'Laporan', icon: 'bar-chart-3', roles: ['owner', 'manager'], subtitle: 'Laporan omzet, laba bersih, & export data keuangan' },
       { id: 'permissions', section: 'Pengaturan', label: 'Hak Akses', icon: 'shield-check', roles: ['owner'], subtitle: 'Atur izin akses modul untuk setiap peran pengguna' },
-      { id: 'settings', section: 'Pengaturan', label: 'Pengaturan Toko', icon: 'settings', roles: ['owner'], subtitle: 'Identitas barbershop, format struk, & manajemen akun' },
+      { id: 'settings', section: 'Pengaturan', label: 'Pengaturan Toko', icon: 'settings', roles: ['owner'], subtitle: 'Identitas, struk, kartu member, & akun' },
       { id: 'platform', section: 'Platform', label: 'Kelola Toko', icon: 'store', roles: ['owner'], subtitle: 'Daftarkan toko baru & atur status toko pelanggan BarberSync' }
     ];
 
@@ -554,6 +553,7 @@
 
     function handleLogout() {
       stopLiveUpdates();
+      APP_STATE.setDirty = {};
       try { if (window.BarberSyncBackend) window.BarberSyncBackend.signOut(); } catch (e) {}
       APP_STATE.currentUser = null;
       APP_STATE.authToken = null;
@@ -1147,6 +1147,13 @@
     }
 
     function navigateTo(pageId) {
+      if (pageId !== 'settings' && settingsDirty()) {
+        Swal.fire({ title: 'Keluar tanpa menyimpan?', text: 'Perubahan di Pengaturan Toko belum disimpan dan akan hilang.', icon: 'warning', showCancelButton: true, reverseButtons: true,
+          confirmButtonText: 'Ya, keluar', cancelButtonText: 'Tetap di sini' }).then(function(res) {
+          if (res.isConfirmed) { APP_STATE.setDirty = {}; navigateTo(pageId); }
+        });
+        return;
+      }
       var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : 'barber';
       var target = MENU_CONFIG.find(function(m) { return m.id === pageId; });
       
@@ -8063,119 +8070,142 @@
     /* =========================================================================
        12. MODUL PENGATURAN & MANAJEMEN AKUN (KHUSUS OWNER)
        ========================================================================= */
+    /* Empat tab. Semua panel tetap ada di halaman (hanya disembunyikan), jadi isian yang belum disimpan
+       tidak hilang saat pindah tab. Tiap tab punya tombol simpan sendiri dan tidak memuat ulang halaman. */
+    var SET_TABS = [['identity', 'Identitas'], ['receipt', 'Struk'], ['card', 'Kartu Member'], ['users', 'Akun']];
+    var SET_IDENTITY_KEYS = ['shop_name', 'shop_address', 'shop_phone', 'logo_url'];
+    function settingsDirty() {
+      var d = APP_STATE.setDirty || {};
+      return APP_STATE.activePage === 'settings' && !!document.getElementById('setTabs') && !!(d.identity || d.receipt || d.card);
+    }
+    function markSettingsDirty(tab, on) {
+      APP_STATE.setDirty = APP_STATE.setDirty || {};
+      APP_STATE.setDirty[tab] = on !== false;
+      settingsTabsRefresh();
+    }
+    function settingsTabsRefresh() {
+      var cur = APP_STATE.settingsTab || 'identity', d = APP_STATE.setDirty || {};
+      SET_TABS.forEach(function(t) {
+        var b = document.getElementById('setTab-' + t[0]), pn = document.getElementById('setPanel-' + t[0]), nt = document.getElementById('setNote-' + t[0]);
+        if (b) { b.classList.toggle('on', t[0] === cur); b.setAttribute('aria-selected', t[0] === cur ? 'true' : 'false'); b.innerHTML = t[1] + (d[t[0]] ? '<span class="set-dot" title="Belum disimpan"></span>' : ''); }
+        if (pn) pn.classList.toggle('hidden', t[0] !== cur);
+        if (nt) nt.textContent = d[t[0]] ? 'Ada perubahan yang belum disimpan.' : '';
+      });
+    }
+    function setSettingsTab(t) { APP_STATE.settingsTab = t; settingsTabsRefresh(); window.scrollTo(0, 0); }
+    // simpan sebagian pengaturan toko; tab lain yang sedang diisi tidak disentuh
+    function saveSettingsPart(tab, payload) {
+      showLoading('Menyimpan pengaturan...');
+      google.script.run
+        .withSuccessHandler(function(r) {
+          hideLoading();
+          Object.assign(APP_STATE.data.settings = APP_STATE.data.settings || {}, payload);
+          markSettingsDirty(tab, false);
+          if (typeof applyBrandLogos === 'function') applyBrandLogos();
+          drawReceiptPreview(); cardPreview();
+          showToast('success', r.message);
+        })
+        .withFailureHandler(handleServerError)
+        .saveShopSettings(APP_STATE.authToken, payload);
+    }
+    function pickSettings(identity) {
+      var f = readShopSettingsForm(), o = {};
+      Object.keys(f).forEach(function(k) { if ((SET_IDENTITY_KEYS.indexOf(k) >= 0) === identity) o[k] = f[k]; });
+      return o;
+    }
+    function submitShopIdentity(event) { event.preventDefault(); saveSettingsPart('identity', pickSettings(true)); }
+    function submitReceiptFormat(event) { event.preventDefault(); saveSettingsPart('receipt', pickSettings(false)); }
+    window.addEventListener('beforeunload', function(e) { if (settingsDirty()) { e.preventDefault(); e.returnValue = ''; } });
+
     function renderSettingsPage() {
       var s = APP_STATE.data.settings || {};
+      // digambar ulang saat halaman ini masih terbuka (mis. setelah menyimpan akun): kembalikan isian yang belum disimpan
+      var keep = null, keepDraft = null;
+      if (document.getElementById('setTabs')) {
+        keep = {};
+        ['identity', 'receipt', 'card'].forEach(function(t) {
+          if (!(APP_STATE.setDirty || {})[t]) return;
+          document.querySelectorAll('#setPanel-' + t + ' [id]').forEach(function(el) {
+            if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && el.type !== 'file') keep[el.id] = el.type === 'checkbox' ? el.checked : el.value;
+          });
+          if (t === 'card') keepDraft = APP_STATE.cardDraft;
+        });
+      } else APP_STATE.setDirty = {};
+
+      var roleName = { owner: 'Owner', manager: 'Manajer', admin: 'Kasir', barber: 'Barber' };
       var userRows = APP_STATE.data.users.map(function(u) {
-        var roleDisplay = u.role === 'admin' ? 'Kasir (Outlet)' : u.role;
         return '<tr>' +
           '<td><strong>' + escapeHtml(u.name) + '</strong></td>' +
           '<td>' + escapeHtml(u.email) + '</td>' +
-          '<td><span class="badge badge-green" style="text-transform:uppercase;">' + escapeHtml(roleDisplay) + '</span></td>' +
-          '<td><span class="badge ' + (u.status === 'active' ? 'badge-blue' : 'badge-red') + '">' + escapeHtml(statusLabel(u.status)) + '</span></td>' +
+          '<td><span class="badge badge-blue">' + escapeHtml(roleName[u.role] || u.role) + '</span></td>' +
+          '<td><span class="badge ' + (u.status === 'active' ? 'badge-green' : 'badge-red') + '">' + escapeHtml(statusLabel(u.status)) + '</span></td>' +
           '<td>' +
-            '<div style="display:flex;gap:6px;">' +
+            '<div style="display:flex;gap:8px;">' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="openUserModal(\'' + u.id + '\')">Edit</button>' +
               '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteUser(\'' + u.id + '\')">Hapus</button>' +
             '</div>' +
           '</td>' +
         '</tr>';
       }).join('');
+      var head = function(title, sub) { return '<h3 class="set-h">' + title + '</h3>' + (sub ? '<p class="set-p">' + sub + '</p>' : ''); };
+      var foot = function(tab, btns) { return '<div class="set-foot">' + btns + '<span class="set-note" id="setNote-' + tab + '" role="status"></span></div>'; };
+      var panel = function(tab, inner) { return '<div id="setPanel-' + tab + '" role="tabpanel" aria-labelledby="setTab-' + tab + '" class="hidden"' + (tab === 'users' ? '' : ' oninput="markSettingsDirty(\'' + tab + '\')" onchange="markSettingsDirty(\'' + tab + '\')"') + '>' + inner + '</div>'; };
 
-      var html =
-        '<div class="grid-2" style="margin-bottom:16px;">' +
-          '<div class="card">' +
-            '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:14px;">Identitas Barbershop & Format Struk</h3>' +
-            '<form onsubmit="submitShopSettings(event)">' +
-              '<div class="form-group"><label class="form-label">Nama Barbershop</label><input type="text" id="setShopName" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_name || '') + '" required></div>' +
-              '<div class="form-group"><label class="form-label">Alamat Lengkap</label><input type="text" id="setShopAddr" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_address || '') + '"></div>' +
-              '<div class="form-group"><label class="form-label">Nomor WhatsApp Toko</label><input type="text" id="setShopPhone" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_phone || '') + '"></div>' +
-              '<div class="form-group"><label class="form-label">Logo Toko (Opsional)</label>' +
-                '<input type="hidden" id="setLogoUrl" value="' + escapeHtml(s.logo_url || '') + '">' +
-                '<div class="logo-up">' +
-                  '<div class="logo-prev" id="logoPrev"></div>' +
-                  '<div class="logo-up-side">' +
-                    '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                      '<label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;"><i data-lucide="upload" style="width:14px;height:14px;"></i> Unggah Logo<input type="file" accept="image/*" style="display:none;" onchange="onLogoPicked(this)"></label>' +
-                      '<button type="button" class="btn btn-secondary btn-sm" id="logoRemove" onclick="clearLogo()">Hapus Logo</button>' +
-                    '</div>' +
-                    '<label class="logo-chk"><input type="checkbox" id="logoRmBg" onchange="logoApply()"> Hapus latar putih/polos otomatis</label>' +
-                  '</div>' +
+      var identity = '<form class="card" onsubmit="submitShopIdentity(event)">' + head('Identitas Barbershop', 'Tampil di aplikasi, struk, dan kartu member.') +
+        '<div class="set-cols"><div>' +
+          '<div class="form-group"><label class="form-label" for="setShopName">Nama Barbershop</label><input type="text" id="setShopName" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_name || '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label" for="setShopAddr">Alamat Lengkap</label><input type="text" id="setShopAddr" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_address || '') + '"></div>' +
+          '<div class="form-group"><label class="form-label" for="setShopPhone">Nomor WhatsApp Toko</label><input type="tel" id="setShopPhone" class="form-control" oninput="drawReceiptPreview()" value="' + escapeHtml(s.shop_phone || '') + '"></div>' +
+        '</div><div>' +
+          '<div class="form-group"><div class="form-label">Logo Toko (opsional)</div>' +
+            '<input type="hidden" id="setLogoUrl" value="' + escapeHtml(s.logo_url || '') + '">' +
+            '<div class="logo-up">' +
+              '<div class="logo-prev" id="logoPrev"></div>' +
+              '<div class="logo-up-side">' +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                  '<label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0;"><i data-lucide="upload" style="width:14px;height:14px;"></i> Unggah Logo<input type="file" accept="image/*" style="display:none;" onchange="onLogoPicked(this)"></label>' +
+                  '<button type="button" class="btn btn-secondary btn-sm" id="logoRemove" onclick="clearLogo()">Hapus Logo</button>' +
                 '</div>' +
-                '<div class="att-hint">Kosongkan untuk logo bawaan BarberSync Pro. PNG dengan latar transparan paling bagus. JPG tidak punya transparansi; centang opsi di atas untuk menghapus latar polosnya. Ketuk Simpan setelah memilih logo.</div>' +
-                '<details class="pr-how" style="margin-top:8px;"><summary>Atau pakai link gambar</summary><input type="text" id="setLogoLink" class="form-control" style="margin-top:8px;" placeholder="https://..." value="' + escapeHtml(/^https?:/i.test(s.logo_url || '') ? s.logo_url : '') + '" oninput="onLogoLink(this.value)"></details></div>' +
-              '<div class="set-sub">Format Struk</div>' +
-              '<div class="grid-2">' +
-                '<div class="form-group"><label class="form-label">Lebar kertas</label><select id="setPaper" class="form-control" onchange="drawReceiptPreview()">' +
-                  '<option value="80"' + (s.receipt_paper !== '58' ? ' selected' : '') + '>80 mm (standar)</option>' +
-                  '<option value="58"' + (s.receipt_paper === '58' ? ' selected' : '') + '>58 mm (printer mini)</option></select></div>' +
-                '<div class="form-group"><label class="form-label">Tampilkan</label>' +
-                  '<label class="set-check"><input type="checkbox" id="setShowLogo" onchange="drawReceiptPreview()"' + (s.receipt_show_logo !== '0' ? ' checked' : '') + '> Logo</label>' +
-                  '<label class="set-check"><input type="checkbox" id="setShowCashier" onchange="drawReceiptPreview()"' + (s.receipt_show_cashier !== '0' ? ' checked' : '') + '> Nama kasir</label>' +
-                  (planAllows('loyalty') ? '<label class="set-check"><input type="checkbox" id="setShowPoints" onchange="drawReceiptPreview()"' + (s.receipt_show_points !== '0' ? ' checked' : '') + '> Poin pelanggan</label>' : '') + '</div>' +
+                '<label class="logo-chk"><input type="checkbox" id="logoRmBg" onchange="logoApply()"> Hapus latar putih otomatis</label>' +
               '</div>' +
-              '<div class="form-group"><label class="form-label">Teks Header Struk (opsional)</label><textarea id="setHeader" class="form-control" rows="2" maxlength="200" placeholder="Contoh: IG @hmbarbershop &middot; Buka 09.00-21.00" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_header || '') + '</textarea></div>' +
-              '<div class="form-group"><label class="form-label">Teks Footer Struk</label><textarea id="setFooter" class="form-control" rows="2" maxlength="300" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_footer || '') + '</textarea></div>' +
-              '<div style="font-size:0.76rem;color:var(--text-muted);margin:-4px 0 12px;">Alamat &amp; telepon di struk otomatis memakai data cabang transaksi (menu Multi Cabang). Jika cabang belum diisi, memakai alamat &amp; nomor toko di atas.</div>' +
-              '<button type="submit" class="btn btn-primary">Simpan Pengaturan</button>' +
-            '</form>' +
-          '</div>' +
-          '<div class="card">' +
-            '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">Pratinjau Struk</h3>' +
-            '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Contoh dari transaksi terakhir; berubah langsung saat pengaturan diedit (belum tersimpan sampai menekan Simpan).</div>' +
-            '<div class="rc-preview" id="rcPreview"></div>' +
-          '</div>' +
-
-          memberCardDesignHtml() +
-
-          '<div class="card">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">' +
-              '<h3 style="font-size:1.05rem;font-weight:800;">Manajemen Akun Pengguna</h3>' +
-              '<button type="button" class="btn btn-primary btn-sm" onclick="openUserModal()"><i data-lucide="user-plus" style="width:15px;height:15px;"></i> Tambah Akun</button>' +
             '</div>' +
-            '<div class="table-responsive">' +
-              '<table class="data-table">' +
-                '<thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead>' +
-                '<tbody>' + (userRows || '<tr><td colspan="5">Tidak ada data akun.</td></tr>') + '</tbody>' +
-              '</table>' +
-            '</div>' +
-          '</div>' +
+            '<div class="att-hint">Terbaik: PNG berlatar transparan. Tanpa logo, dipakai logo BarberSync Pro.</div>' +
+            '<details class="pr-how" style="margin-top:8px;"><summary>Atau pakai link gambar</summary><input type="text" id="setLogoLink" aria-label="Link gambar logo" class="form-control" style="margin-top:8px;" placeholder="https://..." value="' + escapeHtml(/^https?:/i.test(s.logo_url || '') ? s.logo_url : '') + '" oninput="onLogoLink(this.value)"></details></div>' +
+        '</div></div>' + foot('identity', '<button type="submit" class="btn btn-primary">Simpan Identitas</button>') + '</form>';
+
+      var receipt = '<form class="card" onsubmit="submitReceiptFormat(event)">' + head('Format Struk') +
+        '<div class="set-cols"><div class="set-view"><div class="rc-preview" id="rcPreview"></div></div><div>' +
+          '<div class="form-group"><label class="form-label" for="setPaper">Lebar kertas</label><select id="setPaper" class="form-control" onchange="drawReceiptPreview()">' +
+            '<option value="80"' + (s.receipt_paper !== '58' ? ' selected' : '') + '>80 mm (standar)</option>' +
+            '<option value="58"' + (s.receipt_paper === '58' ? ' selected' : '') + '>58 mm (printer mini)</option></select></div>' +
+          '<div class="form-group"><div class="form-label">Tampilkan di struk</div>' +
+            '<label class="set-check"><input type="checkbox" id="setShowLogo" onchange="drawReceiptPreview()"' + (s.receipt_show_logo !== '0' ? ' checked' : '') + '> Logo</label>' +
+            '<label class="set-check"><input type="checkbox" id="setShowCashier" onchange="drawReceiptPreview()"' + (s.receipt_show_cashier !== '0' ? ' checked' : '') + '> Nama kasir</label>' +
+            (planAllows('loyalty') ? '<label class="set-check"><input type="checkbox" id="setShowPoints" onchange="drawReceiptPreview()"' + (s.receipt_show_points !== '0' ? ' checked' : '') + '> Poin pelanggan</label>' : '') + '</div>' +
+          '<div class="form-group"><label class="form-label" for="setHeader">Teks atas struk (opsional)</label><textarea id="setHeader" class="form-control" rows="2" maxlength="200" placeholder="Contoh: IG @namatoko &middot; Buka 09.00-21.00" onfocus="receiptPreviewScroll(0)" oninput="drawReceiptPreview()">' + escapeHtml(s.receipt_header || '') + '</textarea></div>' +
+          '<div class="form-group"><label class="form-label" for="setFooter">Teks bawah struk</label><textarea id="setFooter" class="form-control" rows="2" maxlength="300" onfocus="receiptPreviewScroll(1)" oninput="drawReceiptPreview();receiptPreviewScroll(1)">' + escapeHtml(s.receipt_footer || '') + '</textarea></div>' +
+          '<div class="att-hint">Alamat dan telepon di struk mengikuti data cabang (menu Multi Cabang). Kalau cabang belum diisi, dipakai data di tab Identitas.</div>' +
+        '</div></div>' + foot('receipt', '<button type="submit" class="btn btn-primary">Simpan Format Struk</button>') + '</form>';
+
+      var users = '<div class="card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">' +
+          '<h3 class="set-h" style="margin:0;">Akun Pengguna</h3>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="openUserModal()"><i data-lucide="user-plus" style="width:15px;height:15px;"></i> Tambah Akun</button>' +
         '</div>' +
+        '<div class="table-responsive"><table class="data-table">' +
+          '<thead><tr><th>Nama</th><th>Email</th><th>Jabatan</th><th>Status</th><th>Aksi</th></tr></thead>' +
+          '<tbody>' + (userRows || '<tr><td colspan="5">Tidak ada data akun.</td></tr>') + '</tbody>' +
+        '</table></div></div>';
 
-        '<div class="card" style="border-color: #F2CFC6; background: #FBEDEA;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">' +
-            '<div>' +
-              '<h3 style="font-size:1.05rem;font-weight:800;color: var(--danger);margin-bottom:4px;">Hapus Data Contoh</h3>' +
-              '<p style="font-size:0.85rem;color: #7A2A1E;">Hapus seluruh data sampel (staff, pelanggan, produk, layanan, transaksi, pengeluaran) untuk memulai pencatatan toko baru yang bersih.</p>' +
-            '</div>' +
-            '<button type="button" class="btn btn-danger" onclick="confirmClearSampleData()"><i data-lucide="trash-2" style="width:16px;height:16px;"></i> Hapus Data Contoh</button>' +
-          '</div>' +
-        '</div>';
-
-      document.getElementById('mainContent').innerHTML = html;
-      drawReceiptPreview(); logoPreviewRefresh(); cardDesignInit();
+      document.getElementById('mainContent').innerHTML = '<div class="set-page">' +
+        '<div class="pr-tabs set-tabs" id="setTabs" role="tablist" aria-label="Bagian pengaturan">' +
+          SET_TABS.map(function(t) { return '<button type="button" role="tab" id="setTab-' + t[0] + '" aria-controls="setPanel-' + t[0] + '" onclick="setSettingsTab(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('') + '</div>' +
+        panel('identity', identity) + panel('receipt', receipt) + panel('card', memberCardDesignHtml(foot)) + panel('users', users) + '</div>';
+      if (keep) Object.keys(keep).forEach(function(id) { var el = document.getElementById(id); if (el) { if (el.type === 'checkbox') el.checked = keep[id]; else el.value = keep[id]; } });
+      settingsTabsRefresh(); drawReceiptPreview(); logoPreviewRefresh(); cardDesignInit(keepDraft);
     }
-
-    function confirmClearSampleData() {
-      Swal.fire({
-        title: 'Hapus Semua Data Contoh?',
-        text: 'Tindakan ini akan menghapus seluruh data contoh (transaksi, staff, produk, pelanggan, dll) dan tidak dapat dikembalikan. Lanjutkan?',
-        icon: 'warning',
-        showCancelButton: true,
-        confirmButtonColor: '#C2412F',
-        confirmButtonText: 'Ya, Hapus Semua Data'
-      }).then(function(res) {
-        if (res.isConfirmed) {
-          showLoading('Menghapus data contoh...');
-          google.script.run
-            .withSuccessHandler(function(r) {
-              showToast('success', r.message);
-              refreshAllData(true);
-            })
-            .withFailureHandler(handleServerError)
-            .clearSampleData(APP_STATE.authToken);
-        }
-      });
-    }
+    // di HP pratinjau struk pendek dan bisa digulir: 0 = bagian atas, 1 = bagian bawah
+    function receiptPreviewScroll(end) { var b = document.getElementById('rcPreview'); if (b) b.scrollTop = end ? b.scrollHeight : 0; }
 
     function onPermUserChange(sel) {
       APP_STATE.permUserId = sel.value;
@@ -8374,22 +8404,23 @@
       var html =
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (u ? 'Edit Akun Pengguna' : 'Tambah Akun Pengguna') + '</h3>' +
         '<form onsubmit="submitUserForm(event, \'' + (u ? u.id : '') + '\')">' +
-          '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
-          '<div class="form-group"><label class="form-label">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
-          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" placeholder="' + (u ? 'Kosongkan jika tetap' : PASS_RULE_TEXT) + '" ' + (!u ? 'required' : '') + '></div>' +
+          '<div class="form-group"><label class="form-label" for="usrName">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label" for="usrEmail">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
+          '<div class="form-group"><label class="form-label" for="usrPass">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" placeholder="' + (u ? 'Kosongkan jika tetap' : PASS_RULE_TEXT) + '" ' + (!u ? 'required' : '') + '></div>' +
           '<div class="grid-2">' +
-            '<div class="form-group"><label class="form-label">Role Akses</label>' +
-              '<select id="usrRole" class="form-control">' +
+            '<div class="form-group"><label class="form-label" for="usrRole">Jabatan (hak akses)</label>' +
+              '<select id="usrRole" class="form-control" required>' +
+                (u ? '' : '<option value="">-- Pilih jabatan --</option>') +
                 '<option value="owner" ' + (u && u.role === 'owner' ? 'selected' : '') + '>Owner</option>' +
-                '<option value="manager" ' + (u && u.role === 'manager' ? 'selected' : '') + '>Manager</option>' +
-                '<option value="admin" ' + (u && u.role === 'admin' ? 'selected' : '') + '>Kasir (Admin)</option>' +
+                '<option value="manager" ' + (u && u.role === 'manager' ? 'selected' : '') + '>Manajer</option>' +
+                '<option value="admin" ' + (u && u.role === 'admin' ? 'selected' : '') + '>Kasir</option>' +
                 '<option value="barber" ' + (u && u.role === 'barber' ? 'selected' : '') + '>Barber</option>' +
               '</select>' +
             '</div>' +
-            '<div class="form-group"><label class="form-label">Status</label>' +
+            '<div class="form-group"><label class="form-label" for="usrStatus">Status</label>' +
               '<select id="usrStatus" class="form-control">' +
-                '<option value="active" ' + (!u || u.status === 'active' ? 'selected' : '') + '>Active</option>' +
-                '<option value="inactive" ' + (u && u.status === 'inactive' ? 'selected' : '') + '>Inactive</option>' +
+                '<option value="active" ' + (!u || u.status === 'active' ? 'selected' : '') + '>Aktif</option>' +
+                '<option value="inactive" ' + (u && u.status === 'inactive' ? 'selected' : '') + '>Nonaktif</option>' +
               '</select>' +
             '</div>' +
           '</div>' +
@@ -8477,7 +8508,7 @@
       var rm = document.getElementById('logoRmBg'), url = logoProcess(o, !!(rm && rm.checked));
       if (!url) { showToast('error', 'Gambar terlalu rumit untuk dijadikan logo. Gunakan gambar yang lebih sederhana.'); return; }
       h.value = url; var l = document.getElementById('setLogoLink'); if (l) l.value = '';
-      logoPreviewRefresh(); drawReceiptPreview();
+      logoPreviewRefresh(); drawReceiptPreview(); markSettingsDirty('identity');
     }
     function onLogoPicked(input) {
       var file = input.files && input.files[0];
@@ -8492,37 +8523,38 @@
     function onLogoLink(v) { var h = document.getElementById('setLogoUrl'); if (h) { h.value = String(v || '').trim(); APP_STATE.logoOrig = null; logoPreviewRefresh(); drawReceiptPreview(); } }
     function clearLogo() {
       var h = document.getElementById('setLogoUrl'), l = document.getElementById('setLogoLink');
-      if (h) h.value = ''; if (l) l.value = ''; APP_STATE.logoOrig = null; logoPreviewRefresh(); drawReceiptPreview();
+      if (h) h.value = ''; if (l) l.value = ''; APP_STATE.logoOrig = null; logoPreviewRefresh(); drawReceiptPreview(); markSettingsDirty('identity');
     }
 
     /* --- Desain Kartu Member (Pengaturan Toko) --- */
-    function memberCardDesignHtml() {
+    function memberCardDesignHtml(foot) {
       var c = memberCardConfig();
       var opt = function(v, cur, label) { return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + label + '</option>'; };
       return '<div class="card" id="cardDesign">' +
-        '<h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">Desain Kartu Member</h3>' +
-        '<div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Berlaku untuk kartu yang dibuat setelah disimpan. Kartu lama tetap bisa di-scan.</div>' +
-        '<canvas id="cardPrev" class="card-prev" width="1011" height="638" role="img" aria-label="Pratinjau kartu member"></canvas>' +
-        '<div class="form-group"><label class="form-label">Warna kartu</label><div class="card-colors">' +
+        '<h3 class="set-h">Desain Kartu Member</h3><p class="set-p">Berlaku untuk kartu yang dibuat setelah disimpan. Kartu lama tetap bisa di-scan.</p>' +
+        '<div class="set-cols"><div class="set-view">' +
+        '<canvas id="cardPrev" class="card-prev" width="1011" height="638" role="img" aria-label="Pratinjau kartu member"></canvas></div><div>' +
+        '<div class="form-group"><div class="form-label">Warna kartu</div><div class="card-colors">' +
           CARD_COLORS.map(function(x) { return '<button type="button" title="' + x[0] + '" aria-label="' + x[0] + '" data-c="' + x[1] + '" style="background:' + x[1] + ';" onclick="setCardColor(\'' + x[1] + '\')"></button>'; }).join('') +
           '<label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0;">Warna lain <input type="color" id="cdColor" value="' + c.color + '" oninput="setCardColor(this.value)"></label></div></div>' +
-        '<div class="form-group"><label class="form-label">Gambar latar (opsional)</label>' +
+        '<div class="form-group"><div class="form-label">Gambar latar (opsional)</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-            '<label class="btn btn-primary btn-sm" style="cursor:pointer;margin:0;"><i data-lucide="upload" style="width:14px;height:14px;"></i> Unggah Gambar<input type="file" id="cdFile" accept="image/*" style="display:none;" onchange="onCardBgPicked(this)"></label>' +
+            '<label class="btn btn-secondary btn-sm" style="cursor:pointer;margin:0;"><i data-lucide="upload" style="width:14px;height:14px;"></i> Unggah Gambar<input type="file" id="cdFile" accept="image/*" style="display:none;" onchange="onCardBgPicked(this)"></label>' +
             '<button type="button" class="btn btn-secondary btn-sm" id="cdBgRemove" onclick="clearCardBg()">Hapus Gambar</button></div>' +
-          '<div class="att-hint">Ukuran terbaik 1011 x 638 piksel (perbandingan kartu ATM); ukuran lain dipotong di tengah. Jangan menulis nama atau QR di gambar, karena sudah ditambahkan otomatis.</div></div>' +
+          '<div class="att-hint">Terbaik 1011 x 638 piksel. Nama dan QR ditambahkan otomatis, jadi tidak perlu ada di gambar.</div></div>' +
         '<div class="grid-2">' +
-          '<div class="form-group"><label class="form-label">Warna tulisan</label><select id="cdText" class="form-control" onchange="cardPreview()">' + opt('auto', c.text, 'Otomatis') + opt('light', c.text, 'Putih') + opt('dark', c.text, 'Gelap') + '</select></div>' +
-          '<div class="form-group" id="cdShadeBox"><label class="form-label">Lapisan di atas gambar</label><select id="cdShade" class="form-control" onchange="cardPreview()">' + opt('0', c.shade, 'Tanpa lapisan') + opt('35', c.shade, 'Tipis (disarankan)') + opt('60', c.shade, 'Tebal') + '</select><div class="att-hint">Membuat tulisan lebih jelas.</div></div>' +
+          '<div class="form-group"><label class="form-label" for="cdText">Warna tulisan</label><select id="cdText" class="form-control" onchange="cardPreview()">' + opt('auto', c.text, 'Otomatis') + opt('light', c.text, 'Putih') + opt('dark', c.text, 'Gelap') + '</select></div>' +
+          '<div class="form-group" id="cdShadeBox"><label class="form-label" for="cdShade">Lapisan di atas gambar</label><select id="cdShade" class="form-control" onchange="cardPreview()">' + opt('0', c.shade, 'Tanpa lapisan') + opt('35', c.shade, 'Tipis (disarankan)') + opt('60', c.shade, 'Tebal') + '</select><div class="att-hint">Membuat tulisan lebih jelas.</div></div>' +
         '</div>' +
-        '<div class="form-group"><label class="form-label">Judul kartu</label><input type="text" id="cdTitle" class="form-control" maxlength="24" placeholder="KARTU MEMBER" value="' + escapeHtml(c.title) + '" oninput="cardPreview()"></div>' +
-        '<div class="form-group"><label class="form-label">Tulisan bawah (opsional)</label><input type="text" id="cdNote" class="form-control" maxlength="60" placeholder="Contoh: IG @tokoanda atau alamat toko" value="' + escapeHtml(c.note) + '" oninput="cardPreview()"></div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="saveCardDesign()">Simpan Desain Kartu</button>' +
-          '<button type="button" class="btn btn-secondary" onclick="resetCardDesign()">Kembalikan ke Bawaan</button></div>' +
+        '<div class="form-group"><label class="form-label" for="cdTitle">Judul kartu</label><input type="text" id="cdTitle" class="form-control" maxlength="24" placeholder="KARTU MEMBER" value="' + escapeHtml(c.title) + '" oninput="cardPreview()"></div>' +
+        '<div class="form-group"><label class="form-label" for="cdNote">Tulisan bawah (opsional)</label><input type="text" id="cdNote" class="form-control" maxlength="60" placeholder="Contoh: IG @tokoanda atau alamat toko" value="' + escapeHtml(c.note) + '" oninput="cardPreview()"></div>' +
+        '</div></div>' + foot('card', '<button type="button" class="btn btn-primary" onclick="saveCardDesign()">Simpan Desain Kartu</button>' +
+          '<button type="button" class="btn btn-secondary" onclick="resetCardDesign()">Kembalikan ke Bawaan</button>') +
       '</div>';
     }
-    function cardDesignInit() {
+    function cardDesignInit(draft) {
       if (!document.getElementById('cardPrev')) return;
+      if (draft) { APP_STATE.cardDraft = draft; cardPreview(); return; }
       var c = memberCardConfig(), d = APP_STATE.cardDraft = { bg: '', changed: false, loading: !!c.bg_id };
       cardPreview();
       if (!c.bg_id) return;
@@ -8543,11 +8575,11 @@
       drawMemberCard({ id: 'CST-000123', name: 'Nama Pelanggan', created_at: new Date().toISOString() }, cv, { cfg: cfg, bg: d.bg }).catch(function() {});
     }
     function setCardColor(v) {
-      document.getElementById('cdColor').value = v;
+      document.getElementById('cdColor').value = v; markSettingsDirty('card');
       if (APP_STATE.cardDraft && APP_STATE.cardDraft.bg) showToast('info', 'Warna terlihat setelah gambar latar dihapus.');
       cardPreview();
     }
-    function setCardBg(src) { var d = APP_STATE.cardDraft; d.bg = src; d.changed = true; d.loading = false; cardPreview(); }
+    function setCardBg(src) { var d = APP_STATE.cardDraft; d.bg = src; d.changed = true; d.loading = false; markSettingsDirty('card'); cardPreview(); }
     function clearCardBg() { setCardBg(''); }
     function resetCardDesign() {
       var set = function(id, v) { document.getElementById(id).value = v; };
@@ -8584,7 +8616,8 @@
         .withSuccessHandler(function(r) {
           if (bg !== null) APP_STATE.cardBgCache = { id: r.config.bg_id, src: bg };
           APP_STATE.data.settings.member_card = JSON.stringify(r.config);
-          showToast('success', r.message); refreshAllData(false);
+          hideLoading(); d.changed = false; markSettingsDirty('card', false); cardPreview();
+          showToast('success', r.message);
         })
         .withFailureHandler(handleServerError)
         .saveMemberCard(APP_STATE.authToken, readCardDesign(), bg);
@@ -8626,76 +8659,6 @@
       try {
         box.innerHTML = buildReceiptHtml(trx, items, { paper: f.receipt_paper, showLogo: f.receipt_show_logo === '1', showCashier: f.receipt_show_cashier === '1', showPoints: f.receipt_show_points === '1', header: f.receipt_header, footer: f.receipt_footer });
       } finally { D.settings = saved; }
-    }
-    function submitShopSettings(event) {
-      event.preventDefault();
-      var payload = readShopSettingsForm();
-      showLoading('Menyimpan pengaturan...');
-      google.script.run
-        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
-        .withFailureHandler(handleServerError)
-        .saveShopSettings(APP_STATE.authToken, payload);
-    }
-
-    function openUserModal(userId) {
-      var u = userId ? APP_STATE.data.users.find(function(x) { return x.id === userId; }) : null;
-      var html =
-        '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (u ? 'Edit Akun Pengguna' : 'Tambah Akun Pengguna') + '</h3>' +
-        '<form onsubmit="submitUserForm(event, \'' + (u ? u.id : '') + '\')">' +
-          '<div class="form-group"><label class="form-label">Nama Lengkap</label><input type="text" id="usrName" class="form-control" value="' + escapeHtml(u ? u.name : '') + '" required></div>' +
-          '<div class="form-group"><label class="form-label">Email Login</label><input type="email" id="usrEmail" class="form-control" value="' + escapeHtml(u ? u.email : '') + '" required></div>' +
-          '<div class="form-group"><label class="form-label">' + (u ? 'Password Baru (Kosongkan jika tetap)' : 'Password Login') + '</label><input type="password" id="usrPass" class="form-control" placeholder="' + (u ? 'Kosongkan jika tetap' : PASS_RULE_TEXT) + '" ' + (!u ? 'required' : '') + '></div>' +
-          '<div class="grid-2">' +
-            '<div class="form-group"><label class="form-label">Role Akses</label>' +
-              '<select id="usrRole" class="form-control">' +
-                '<option value="owner" ' + (u && u.role === 'owner' ? 'selected' : '') + '>Owner</option>' +
-                '<option value="admin" ' + (u && u.role === 'admin' ? 'selected' : '') + '>Kasir (1 Perangkat Outlet)</option>' +
-                '<option value="barber" ' + (u && u.role === 'barber' ? 'selected' : '') + '>Barber</option>' +
-              '</select>' +
-            '</div>' +
-            '<div class="form-group"><label class="form-label">Status</label>' +
-              '<select id="usrStatus" class="form-control">' +
-                '<option value="active" ' + (!u || u.status === 'active' ? 'selected' : '') + '>Active</option>' +
-                '<option value="inactive" ' + (u && u.status === 'inactive' ? 'selected' : '') + '>Inactive</option>' +
-              '</select>' +
-            '</div>' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">' +
-            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
-            '<button type="submit" class="btn btn-primary">Simpan Akun</button>' +
-          '</div>' +
-        '</form>';
-      openModal(html);
-    }
-
-    function submitUserForm(event, userId) {
-      event.preventDefault();
-      var payload = {
-        id: userId || '',
-        name: document.getElementById('usrName').value,
-        email: document.getElementById('usrEmail').value,
-        password: document.getElementById('usrPass').value,
-        role: document.getElementById('usrRole').value,
-        status: document.getElementById('usrStatus').value
-      };
-      closeModal();
-      showLoading('Menyimpan akun...');
-      google.script.run
-        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
-        .withFailureHandler(handleServerError)
-        .saveUserAccount(APP_STATE.currentUser, payload);
-    }
-
-    function confirmDeleteUser(id) {
-      Swal.fire({ title: 'Hapus Akun Pengguna?', icon: 'warning', showCancelButton: true, confirmButtonColor: '#C2412F' }).then(function(res) {
-        if (res.isConfirmed) {
-          showLoading('Menghapus akun...');
-          google.script.run
-            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
-            .withFailureHandler(handleServerError)
-            .deleteUserAccount(APP_STATE.currentUser, id);
-        }
-      });
     }
 
     // Cek token yang tersimpan di localStorage saat halaman dimuat agar tetap masuk otomatis

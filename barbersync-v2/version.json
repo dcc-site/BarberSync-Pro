@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v55",
-  "note": "Desain kartu member per toko: warna, judul, tulisan bawah, dan gambar latar sendiri di Pengaturan Toko."
+  "version": "barbersync-shell-v56",
+  "note": "Pengaturan Toko dibagi 4 tab dengan peringatan isian belum disimpan; tombol Hapus Data Contoh dihilangkan; pilihan Manajer kembali ada saat mengedit akun."
 }
