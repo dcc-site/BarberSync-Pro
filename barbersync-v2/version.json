@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v60",
-  "note": "Hak Akses: penjelasan izin Jadwal diperbaiki (jam kerja dan libur hanya bisa diubah Owner)."
+  "version": "barbersync-shell-v61",
+  "note": "Kasir: total dan tombol bayar selalu terlihat, pembayaran tidak tercatat dua kali, void mengembalikan poin, dan batas diskon untuk Kasir dan Barber."
 }

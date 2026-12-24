@@ -36,16 +36,16 @@ bash supabase/verify/verify.sh
 - `verify/fingerprint.sql` — sidik jari struktur. Jalankan juga di Supabase
   (SQL Editor); bila semua hash sama, struktur repo identik dengan database asli.
 
-Sidik jari produksi per 25 Desember 2026 (migrasi terakhir `20261224221643`, 75 migrasi). Semua
+Sidik jari produksi per 25 Desember 2026 (migrasi terakhir `20261224223401`, 76 migrasi). Semua
 sama dengan hasil `verify.sh` kecuali `function`: di produksi dua baris komentar di `payroll_split`
-tidak ada (logika sama; 131 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
+tidak ada (logika sama; 137 fungsi lainnya identik). Staging identik dengan produksi untuk `function`.
 
 ```
-column      326  51012175640fdfaac3837c2803649732
+column      328  d1e27f6e22fed822d5ba5eb0303617a4
 constraint  119  6f2895ff1afe394e9bf56099ea186292
-func_grant  135  e4805733979cac3e28213386d295a3b4
-function    135  5bf4234ff6f005e8851b93a279ca4e3a   (verify.sh: 0dd4c616e8e8c9562301c42057170a88)
-index        58  fe550ac17711ea4b6e792f109f4c9243
+func_grant  138  5a3f06c8e14381d7fa3573a0b0f031eb
+function    138  22315fcea2e9db2d76feb6e333f05dd7   (verify.sh: 84776f9a24f47f24dee0a7710e429d7a)
+index        59  985bfe945d45f142ff96bb2f086ee848
 policy       30  cea2a991e392c16336d2733e8d5146a6
 rls          31  af0897876692e32150dc8e8692b9ba93
 table_grant 217  80557f4189a05d0cafc8514cad0b7d00
@@ -65,6 +65,11 @@ Penjual disimpan di `transaction_items.barber_id` item produk (bukan staf kasir)
 
 Hapus Data Contoh (migrasi `20261224023410`): `clear_sample_data()` dibuang karena menghapus semua data
 toko, bukan hanya data contoh.
+
+Kasir (migrasi `20261224223401`): `pos_check_payload()` memeriksa harga, item, poin, booking, dan batas diskon
+(`shop_settings.pos_discount_max_admin` / `pos_discount_max_barber`, persen, kosong = tanpa batas).
+`transactions.client_ref` mencegah pembayaran yang dikirim ulang tercatat dua kali. `check_transaction()`
+memeriksa tanpa menyimpan (dipakai sebelum QRIS tampil). Void mengembalikan poin, kunjungan, dan booking.
 
 Hak akses (migrasi `20261224220304`): `role_modules()` menentukan modul yang berlaku per jabatan, setiap
 penyimpanan memeriksa izin modulnya, dan `get_all_app_data` tidak mengirim data yang izinnya dicabut. Edge

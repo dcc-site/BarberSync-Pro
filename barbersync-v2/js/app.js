@@ -67,6 +67,7 @@
         getLiveUpdates: function() { return rpc('get_live_updates'); },
         getMyTenantInfo: function() { return rpc('public_tenant_info'); },
 
+        checkTransaction: function(t, payload) { return rpc('check_transaction', { payload: payload }); },
         createTransaction: function(t, payload) { return rpc('create_transaction', { payload: payload }); },
         voidTransaction: function(t, id, reason) { return rpc('void_transaction', { p_id: id, p_reason: reason || null }); },
 
@@ -3858,12 +3859,12 @@
         catalogHtml = '<div style="grid-column:1/-1;text-align:center;padding:28px;color:var(--text-muted);">Tidak ada layanan atau produk yang cocok dengan pencarian.</div>';
       }
 
-      var subtotal = 0;
+      syncCartPrices();
       syncCartSellers();
+      var calc = posCalc();
       var cartItemsHtml = pos.cart.map(function(c, index) {
         var lineGross = Number(c.unit_price) * Number(c.qty);
         var lineNet = lineGross - Number(c.discount || 0);
-        subtotal += lineNet;
 
         var barberSelect = '';
         if (c.item_type === 'service') {
@@ -3871,7 +3872,7 @@
             c.barber_id = getDefaultBarberId();
           }
           var opts = '<option value="">-- Pilih Barber Wajib --</option>' +
-            APP_STATE.data.barbers.map(function(b) {
+            posSellers().map(function(b) {
               var sel = String(c.barber_id) === String(b.id) ? 'selected' : '';
               var st = openShiftStatusOf(b.id), here = getMyBranchId();
               var note = !st ? ' (belum buka shift)'
@@ -3880,14 +3881,14 @@
             }).join('');
           barberSelect =
             '<div style="margin-top:6px;">' +
-              '<select class="form-control" style="min-height:36px;padding:4px 8px;font-size:0.8rem;border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
+              '<select class="form-control pos-sel" aria-label="Barber yang melayani" style="border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
                 opts +
               '</select>' +
             '</div>';
         } else if (productHasCommission(c.item_id)) {
           barberSelect =
             '<div style="margin-top:6px;">' +
-              '<select class="form-control" aria-label="Penjual produk" style="min-height:36px;padding:4px 8px;font-size:0.8rem;border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
+              '<select class="form-control pos-sel" aria-label="Penjual produk" style="border-color:' + (!c.barber_id ? 'var(--danger)' : 'var(--border)') + ';" onchange="updateCartBarber(' + index + ', this.value)">' +
                 '<option value="">-- Siapa yang menjual? --</option>' +
                 posSellers().map(function(b) {
                   return '<option value="' + b.id + '"' + (String(c.barber_id) === String(b.id) ? ' selected' : '') + '>Dijual oleh ' + escapeHtml(b.name) + '</option>';
@@ -3909,13 +3910,13 @@
           barberSelect +
           '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:6px;">' +
             '<div style="display:flex;align-items:center;gap:6px;">' +
-              '<button type="button" class="btn btn-secondary btn-sm" style="min-height:30px;padding:2px 10px;" onclick="updateCartQty(' + index + ', -1)">-</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm pos-sq" aria-label="Kurangi" onclick="updateCartQty(' + index + ', -1)">&minus;</button>' +
               '<span style="font-weight:700;min-width:20px;text-align:center;">' + c.qty + '</span>' +
-              '<button type="button" class="btn btn-secondary btn-sm" style="min-height:30px;padding:2px 10px;" onclick="updateCartQty(' + index + ', 1)">+</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm pos-sq" aria-label="Tambah" onclick="updateCartQty(' + index + ', 1)">+</button>' +
             '</div>' +
             '<div style="display:flex;align-items:center;gap:6px;">' +
-              '<button type="button" class="btn btn-soft btn-sm" style="min-height:30px;padding:2px 8px;font-size:0.75rem;" onclick="promptItemDiscount(' + index + ')">Diskon</button>' +
-              '<button type="button" class="btn btn-danger btn-sm" style="min-height:30px;padding:2px 8px;" onclick="removeCartItem(' + index + ')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>' +
+              '<button type="button" class="btn btn-soft btn-sm" onclick="promptItemDiscount(' + index + ')">Diskon</button>' +
+              '<button type="button" class="btn btn-danger btn-sm pos-sq" aria-label="Hapus item" onclick="removeCartItem(' + index + ')"><i data-lucide="trash-2" style="width:16px;height:16px;"></i></button>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -3925,33 +3926,16 @@
         cartItemsHtml = '<div style="text-align:center;padding:24px 12px;color:var(--text-muted);font-size:0.85rem;">Belum ada item di keranjang. Pilih layanan atau produk dari katalog.</div>';
       }
 
-      var orderDiscountNominal = 0;
-      if (pos.discountType === 'percent') {
-        orderDiscountNominal = Math.round((subtotal * Number(pos.discountValue || 0)) / 100);
-      } else {
-        orderDiscountNominal = Number(pos.discountValue || 0);
-      }
-      var redeemNominal = Number(pos.redeemPointsRp || 0);
-      if (orderDiscountNominal + redeemNominal > subtotal) orderDiscountNominal = Math.max(0, subtotal - redeemNominal);
-      var grandTotal = Math.max(0, subtotal - orderDiscountNominal - redeemNominal);
-      var tipBarbers = posTipBarbers();
-      var tipList = posTipList();
-      var tipAmount = posTipTotal();
-      var dpAmt = Math.min(posBookingDp(), grandTotal);
-      var payTotal = grandTotal + tipAmount - dpAmt;
+      var subtotal = calc.subtotal, orderDiscountNominal = calc.discount, grandTotal = calc.total;
+      var tipBarbers = posTipBarbers(), tipList = posTipList(), tipAmount = calc.tip;
+      var dpAmt = calc.dp, payTotal = calc.due;
       var changeAmount = pos.paymentMethod === 'Tunai' ? Math.max(0, Number(pos.cashReceived || 0) - payTotal) : 0;
-
-      var customerOptions = '<option value="">Pelanggan Umum (Walk-in)</option>' +
-        APP_STATE.data.customers.map(function(c) {
-          var sel = pos.selectedCustomerId === c.id ? 'selected' : '';
-          return '<option value="' + c.id + '" ' + sel + '>' + escapeHtml(c.name) + ' (' + escapeHtml(c.phone) + ')</option>';
-        }).join('');
 
       var isSharedOutletPos = !getUserLinkedBarber();
       var shiftBarberSelectorHtml = '';
       if (isSharedOutletPos) {
         var shiftBarberOpts = '<option value="">-- Pilih Barber per Layanan --</option>' +
-          APP_STATE.data.barbers.map(function(b) {
+          posSellers().map(function(b) {
             var sel = String(pos.defaultShiftBarberId) === String(b.id) ? 'selected' : '';
             return '<option value="' + b.id + '" ' + sel + '>' + escapeHtml(b.name) + ' (' + escapeHtml(statusLabel(b.status)) + ')</option>';
           }).join('');
@@ -3960,28 +3944,11 @@
             '<div style="display:flex;align-items:center;gap:6px;font-size:0.75rem;font-weight:700;color:var(--primary);margin-bottom:6px;">' +
               '<i data-lucide="monitor" style="width:14px;height:14px;"></i> Mode Kasir Outlet (1 Perangkat)' +
             '</div>' +
-            '<select class="form-control" style="min-height:36px;padding:4px 8px;font-size:0.8rem;" onchange="setPosShiftBarber(this.value)">' +
+            '<select class="form-control pos-sel" aria-label="Barber untuk transaksi ini" onchange="setPosShiftBarber(this.value)">' +
               shiftBarberOpts +
             '</select>' +
           '</div>';
       }
-
-      var recentTrxRows = APP_STATE.data.transactions.filter(inBranch).reverse().slice(0, 8).map(function(t) {
-        var isVoid = t.status === 'void';
-        return '<tr>' +
-          '<td><strong>' + escapeHtml(t.invoice_no) + '</strong></td>' +
-          '<td>' + escapeHtml(getCustomerName(t.customer_id)) + '</td>' +
-          '<td>' + formatRupiah(t.total) + '</td>' +
-          '<td>' + escapeHtml(t.payment_method) + '</td>' +
-          '<td><span class="badge ' + (isVoid ? 'badge-red' : 'badge-green') + '">' + (isVoid ? 'Dibatalkan' : 'Lunas') + '</span></td>' +
-          '<td>' +
-            '<div style="display:flex;gap:6px;">' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="viewTransactionReceipt(\'' + t.id + '\')" title="Lihat Struk"><i data-lucide="printer" style="width:14px;height:14px;"></i></button>' +
-              (!isVoid ? '<button type="button" class="btn btn-danger btn-sm" onclick="confirmVoidTransaction(\'' + t.id + '\', \'' + escapeHtml(t.invoice_no) + '\')" title="Void Transaksi"><i data-lucide="x-circle" style="width:14px;height:14px;"></i></button>' : '') +
-            '</div>' +
-          '</td>' +
-        '</tr>';
-      }).join('');
 
       if (!pos.cart.length) pos.sheetOpen = false;
       document.body.classList.toggle('pos-sheet-lock', !!pos.sheetOpen && !APP_STATE.posRenderTarget);
@@ -4009,13 +3976,13 @@
             '<div class="pos-sheet-head">' +
               '<h3 style="font-size:1.05rem;font-weight:800;">Keranjang (' + pos.cart.length + ' item)</h3>' +
               '<div style="display:flex;gap:6px;">' +
-                '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="confirmClearPos()">Reset</button>' +
                 '<button type="button" class="btn btn-secondary btn-sm" onclick="closePosSheet()" aria-label="Tutup"><i data-lucide="x" style="width:16px;height:16px;"></i></button>' +
               '</div>' +
             '</div>' +
             '<div class="pos-cart-title" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">' +
               '<h3 style="font-size:1.05rem;font-weight:800;">Keranjang Checkout</h3>' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="clearPosCart()">Reset</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="confirmClearPos()">Reset</button>' +
             '</div>' +
 
             posOwnerBranchHtml() +
@@ -4024,7 +3991,7 @@
 
             posCustomerBlockHtml() +
 
-            '<div class="pos-cart-items" style="max-height:260px;overflow-y:auto;margin-bottom:12px;border-top:1px solid var(--border);">' +
+            '<div class="pos-cart-items" style="margin-bottom:12px;border-top:1px solid var(--border);">' +
               cartItemsHtml +
             '</div>' +
 
@@ -4036,7 +4003,7 @@
                   '<option value="percent" ' + (pos.discountType === 'percent' ? 'selected' : '') + '>%</option>' +
                 '</select>' +
                 '<input type="number" id="posDiscInput" min="0" inputmode="numeric" class="form-control" placeholder="0" value="' + (Number(pos.discountValue) ? pos.discountValue : '') + '" oninput="setPosDiscountValue(this.value)">' +
-              '</div>' +
+              '</div>' + posDiscLimitHtml() +
             '</div>' +
 
             '<div class="form-group">' +
@@ -4064,35 +4031,11 @@
                 '</div>' +
               '</div>' : '') +
 
-            function() {
-              var selectedCust = APP_STATE.data.customers.find(function(c) { return c.id === pos.selectedCustomerId; });
-              var custPoints = selectedCust ? Number(selectedCust.loyalty_points || 0) : 0;
-              var settings = APP_STATE.data.settings || {};
-              var redemptionRate = Number(settings.loyalty_redemption_rate || 1000);
-              var maxRedeemRp = custPoints * redemptionRate;
-              var currentRedeemRp = Number(pos.redeemPointsRp || 0);
-              if (currentRedeemRp > maxRedeemRp) currentRedeemRp = maxRedeemRp;
-              if (currentRedeemRp > subtotal) currentRedeemRp = subtotal;
-
-              var redeemSection = '';
-              if (pos.selectedCustomerId && planAllows('loyalty')) {
-                redeemSection = '<div style="background:#FBEFD9;border:1px solid #F3D98F;border-radius:var(--radius-sm);padding:10px;margin-bottom:12px;">' +
-                  '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-                    '<span style="font-size:0.8rem;font-weight:700;color:#8A5A12;"><i data-lucide="star" style="width:14px;height:14px;vertical-align:text-bottom;"></i> Poin Pelanggan: ' + custPoints + ' Pts</span>' +
-                    '<span style="font-size:0.75rem;color:#6E470F;">Nilai: ' + formatRupiah(maxRedeemRp) + '</span>' +
-                  '</div>' +
-                  '<div style="display:flex;gap:6px;align-items:center;">' +
-                    '<input type="number" min="0" max="' + maxRedeemRp + '" step="' + redemptionRate + '" class="form-control" style="background:#FFFFFF;min-height:36px;" placeholder="Tukar rupiah poin..." value="' + (currentRedeemRp || '') + '" oninput="setPosRedeemPoints(this.value, true)" onchange="setPosRedeemPoints(this.value)">' +
-                    '<button type="button" class="btn btn-secondary btn-sm" style="min-height:36px;white-space:nowrap;" onclick="setPosRedeemPoints(' + maxRedeemRp + ')">Tukar Semua</button>' +
-                  '</div>' +
-                '</div>';
-              }
-              return redeemSection;
-            }() +
+            posRedeemHtml(calc) +
 
             '<div id="posSummary" style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:14px;">' +
               '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;"><span>Subtotal</span><span>' + formatRupiah(subtotal) + '</span></div>' +
-              (Number(pos.redeemPointsRp || 0) > 0 ? '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;color:#B7791F;"><span>Tukar Poin Loyalitas</span><span>-' + formatRupiah(pos.redeemPointsRp) + '</span></div>' : '') +
+              (calc.redeem > 0 ? '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;color:#B7791F;"><span>Tukar ' + calc.points + ' poin</span><span>-' + formatRupiah(calc.redeem) + '</span></div>' : '') +
               '<div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:6px;color:var(--danger);"><span>Diskon Total</span><span>-' + formatRupiah(orderDiscountNominal) + '</span></div>' +
               '<div style="display:flex;justify-content:space-between;font-size:1.15rem;font-weight:800;color:var(--primary);border-top:1px dashed var(--border);padding-top:6px;"><span>Total Bayar</span><span>' + formatRupiah(grandTotal) + '</span></div>' +
               (tipAmount > 0 ?
@@ -4106,23 +4049,109 @@
             '</div>' +
 
             posShiftGateHtml() +
+            '<div class="pos-pay">' +
+            '<div class="pos-pay-sum" id="posPayTotal"><span>' + (pos.paymentMethod === 'Tunai' && changeAmount > 0 ? 'Kembalian ' + formatRupiah(changeAmount) : 'Yang harus dibayar') + '</span><b>' + formatRupiah(payTotal) + '</b></div>' +
             '<button type="button" class="btn btn-primary btn-block" onclick="checkoutPos()"' + (posShiftBlock() ? ' disabled style="opacity:.55;cursor:not-allowed;"' : '') + '>' +
               '<i data-lucide="check-circle" style="width:18px;height:18px;"></i> Proses Pembayaran' +
             '</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
 
         '<div class="mobile-pos-bar' + (pos.cart.length ? '' : ' empty') + '">' +
           '<div>' +
             '<div style="font-size:0.72rem;color:var(--text-muted);font-weight:600;display:flex;align-items:center;gap:6px;"><i data-lucide="shopping-cart" style="width:15px;height:15px;"></i> Keranjang (' + pos.cart.length + ' item)</div>' +
-            '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(grandTotal - dpAmt) + '</div>' +
+            '<div id="posMobileTotal" style="font-size:1.05rem;font-weight:800;color:var(--primary);">' + formatRupiah(payTotal) + '</div>' +
           '</div>' +
           '<button type="button" class="btn btn-primary btn-sm" onclick="scrollToCart()">Bayar</button>' +
         '</div>';
 
       if (APP_STATE.posRenderTarget) { APP_STATE.posRenderTarget.innerHTML = html; return; }
+      var oldPanel = document.getElementById('posCartPanel'), keepScroll = oldPanel ? oldPanel.scrollTop : 0;
       document.getElementById('mainContent').innerHTML = html;
+      if (keepScroll) document.getElementById('posCartPanel').scrollTop = keepScroll;
       if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+
+    /* Satu-satunya hitungan tagihan: dipakai tampilan maupun saat bayar. */
+    function posCalc() {
+      var pos = APP_STATE.pos, sub = 0;
+      pos.cart.forEach(function(c) {
+        var gross = Number(c.unit_price) * Number(c.qty);
+        if (Number(c.discount || 0) > gross) c.discount = gross; // jumlah dikurangi setelah diberi diskon
+        sub += gross - Number(c.discount || 0);
+      });
+      var rate = Number((APP_STATE.data.settings || {}).loyalty_redemption_rate || 1000);
+      var cust = pos.selectedCustomerId ? APP_STATE.data.customers.find(function(c) { return c.id === pos.selectedCustomerId; }) : null;
+      var maxPts = cust && rate > 0 && planAllows('loyalty') ? Math.max(0, Math.min(Math.floor(Number(cust.loyalty_points || 0)), Math.floor(sub / rate))) : 0;
+      var pts = Math.min(maxPts, Math.floor(Number(pos.redeemPoints || 0)));
+      var redeem = pts * rate, v = Number(pos.discountValue || 0);
+      var disc = Math.min(sub - redeem, pos.discountType === 'percent' ? Math.round(sub * Math.min(100, v) / 100) : v);
+      var total = sub - disc - redeem, tip = posTipTotal(), dp = Math.min(posBookingDp(), total);
+      return { subtotal: sub, rate: rate, custPoints: cust ? Number(cust.loyalty_points || 0) : 0, maxPoints: maxPts, points: pts, redeem: redeem, discount: disc, total: total, tip: tip, dp: dp, due: total + tip - dp };
+    }
+    function posRedeemHtml(calc) {
+      if (!APP_STATE.pos.selectedCustomerId || !planAllows('loyalty') || calc.rate <= 0) return '';
+      return '<div class="pos-redeem">' +
+        '<div class="pos-redeem-top"><label for="posRedeem"><i data-lucide="star" style="width:14px;height:14px;vertical-align:text-bottom;"></i> Tukar poin</label>' +
+          '<span>Punya ' + calc.custPoints + ' poin &middot; 1 poin = ' + formatRupiah(calc.rate) + '</span></div>' +
+        (calc.maxPoints > 0 ?
+          '<div style="display:flex;gap:6px;align-items:center;">' +
+            '<input type="number" id="posRedeem" inputmode="numeric" min="0" max="' + calc.maxPoints + '" step="1" class="form-control" placeholder="Jumlah poin (maks. ' + calc.maxPoints + ')" value="' + (calc.points || '') + '" oninput="setPosRedeemPoints(this.value, true)" onchange="setPosRedeemPoints(this.value)">' +
+            '<button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;" onclick="setPosRedeemPoints(' + calc.maxPoints + ')">Tukar Semua</button>' +
+          '</div>' : '<div class="pos-redeem-none">' + (calc.custPoints > 0 ? 'Tagihan belum cukup untuk menukar 1 poin.' : 'Belum ada poin yang bisa ditukar.') + '</div>') +
+      '</div>';
+    }
+    /* Harga di keranjang mengikuti daftar harga terbaru (database menolak harga yang berbeda) */
+    function posBookingLine(srv, apt) {
+      var price = (apt.price != null && apt.price !== '') ? Number(apt.price) : Number(srv.price);
+      return { unit_price: Math.max(Number(srv.price), price), discount: Math.max(0, Number(srv.price) - price) };
+    }
+    function syncCartPrices() {
+      var changed = [];
+      (APP_STATE.pos.cart || []).forEach(function(c) {
+        var isSrv = c.item_type === 'service';
+        var x = (APP_STATE.data[isSrv ? 'services' : 'products'] || []).find(function(i) { return i.id === c.item_id; });
+        if (!x) return;
+        var apt = c.booking ? (APP_STATE.data.appointments || []).find(function(a) { return a.id === APP_STATE.pos.linkedAppointmentId; }) : null;
+        var line = apt ? posBookingLine(x, apt) : { unit_price: Number(isSrv ? x.price : x.sell_price) };
+        if (line.unit_price === Number(c.unit_price)) return;
+        Object.assign(c, line);
+        if (!apt && Number(c.discount || 0) > c.unit_price * c.qty) c.discount = 0;
+        changed.push(x.name + ' menjadi ' + formatRupiah(line.unit_price));
+      });
+      if (changed.length) setTimeout(function() { showToast('warning', 'Harga berubah: ' + changed.join(', ')); }, 0);
+    }
+    /* Batas diskon per jabatan, diatur Owner. Kosong = tanpa batas. */
+    function posDiscLimitHtml() {
+      var s = APP_STATE.data.settings || {}, role = (APP_STATE.currentUser || {}).role;
+      var lim = function(k) { return /^\d{1,3}$/.test(s[k] || '') ? s[k] + '%' : 'tanpa batas'; };
+      if (role === 'owner') return '<div class="pos-lim">Batas diskon: Kasir ' + lim('pos_discount_max_admin') + ', Barber ' + lim('pos_discount_max_barber') + ' <button type="button" onclick="openDiscLimitModal()">Atur</button></div>';
+      var mine = lim('pos_discount_max_' + role);
+      return mine === 'tanpa batas' ? '' : '<div class="pos-lim">Maksimal ' + mine + ' dari harga, termasuk diskon per item.</div>';
+    }
+    function openDiscLimitModal() {
+      var s = APP_STATE.data.settings || {};
+      var f = function(id, label, k) { return '<div class="form-group"><label class="form-label" for="' + id + '">' + label + '</label><input type="number" id="' + id + '" class="form-control" inputmode="numeric" min="0" max="100" step="1" placeholder="Tanpa batas" value="' + escapeHtml(s[k] || '') + '"></div>'; };
+      openModal('<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">Batas Diskon di Kasir</h3>' +
+        '<p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:14px;">Persen maksimal dari harga dalam satu transaksi. Tukar poin dan harga khusus booking tidak dihitung. Kosongkan jika tanpa batas. Owner dan Manajer tidak dibatasi.</p>' +
+        '<form onsubmit="submitDiscLimit(event)">' + f('dlAdmin', 'Kasir (%)', 'pos_discount_max_admin') + f('dlBarber', 'Barber (%)', 'pos_discount_max_barber') +
+        '<div style="display:flex;gap:8px;"><button type="button" class="btn btn-secondary" style="flex:1;" onclick="closeModal()">Batal</button><button type="submit" class="btn btn-primary" style="flex:2;">Simpan</button></div></form>');
+    }
+    function submitDiscLimit(event) {
+      event.preventDefault();
+      var v = function(id) { var x = document.getElementById(id).value.trim(); return x === '' ? '' : String(Math.min(100, Math.max(0, Math.round(Number(x) || 0)))); };
+      var payload = { pos_discount_max_admin: v('dlAdmin'), pos_discount_max_barber: v('dlBarber') };
+      showLoading('Menyimpan batas diskon...');
+      google.script.run
+        .withSuccessHandler(function() {
+          hideLoading(); closeModal();
+          Object.assign(APP_STATE.data.settings = APP_STATE.data.settings || {}, payload);
+          renderActivePage();
+          showToast('success', 'Batas diskon disimpan.');
+        })
+        .withFailureHandler(handleServerError)
+        .saveShopSettings(APP_STATE.authToken, payload);
     }
 
     /* Perbarui sebagian halaman Kasir saja (tanpa mengganti kolom yang sedang diketik),
@@ -4138,7 +4167,7 @@
       });
       if (typeof lucide !== 'undefined') lucide.createIcons();
     }
-    var POS_TOTAL_PARTS = ['posSummary', 'posCashQuick', 'posMobileTotal'];
+    var POS_TOTAL_PARTS = ['posSummary', 'posCashQuick', 'posMobileTotal', 'posPayTotal'];
 
     /* Tip: hanya untuk barber yang melayani layanan di keranjang */
     function posTipBarbers() {
@@ -4297,7 +4326,7 @@
 
     function setPosCustomer(customerId) {
       APP_STATE.pos.selectedCustomerId = customerId;
-      APP_STATE.pos.redeemPointsRp = 0; // Reset tukar poin saat ganti pelanggan
+      APP_STATE.pos.redeemPoints = 0; // Reset tukar poin saat ganti pelanggan
       if (!getUserLinkedBarber()) {
         var defaultBarberId = getDefaultBarberId();
         APP_STATE.pos.cart.forEach(function(item) {
@@ -4356,7 +4385,8 @@
       if (!item) return;
       var next = item.qty + delta;
       if (next <= 0) {
-        APP_STATE.pos.cart.splice(index, 1);
+        removeCartItem(index);
+        return;
       } else {
         if (item.item_type === 'product') {
           var prod = APP_STATE.data.products.find(function(p) { return p.id === item.item_id; });
@@ -4366,6 +4396,10 @@
           }
         }
         item.qty = next;
+        if (Number(item.discount || 0) > item.unit_price * next) {
+          item.discount = 0;
+          showToast('warning', 'Diskon ' + item.item_name + ' dihapus karena melebihi harganya. Isi ulang bila perlu.');
+        }
       }
       renderPosPage();
     }
@@ -4380,6 +4414,8 @@
 
     function removeCartItem(index) {
       APP_STATE.pos.cart.splice(index, 1);
+      // keranjang kosong: jangan bawa booking, DP, atau potongan ke pelanggan berikutnya
+      if (!APP_STATE.pos.cart.length && APP_STATE.pos.linkedAppointmentId) resetPos();
       renderPosPage();
     }
 
@@ -4391,19 +4427,29 @@
       return apt && apt.dp_status === 'paid' ? Number(apt.dp_amount || 0) : 0;
     }
 
-    function clearPosCart() {
+    function confirmClearPos() {
+      var pos = APP_STATE.pos;
+      if (!pos.cart.length) { clearPosCart(); return; }
+      Swal.fire({ icon: 'warning', title: 'Kosongkan keranjang?', text: pos.cart.length + ' item, pelanggan, dan diskon di keranjang akan dihapus.',
+        showCancelButton: true, confirmButtonText: 'Ya, kosongkan', cancelButtonText: 'Batal', confirmButtonColor: '#C2412F'
+      }).then(function(res) { if (res.isConfirmed) clearPosCart(); });
+    }
+    function clearPosCart() { resetPos(); renderPosPage(); }
+    function resetPos() {
+      APP_STATE.pos.clientRef = '';
+      APP_STATE.pos.paymentMethod = 'Tunai';
+      APP_STATE.pos.discountType = 'fixed';
       APP_STATE.pos.cart = [];
       APP_STATE.pos.discountValue = 0;
       APP_STATE.pos.cashReceived = 0;
       APP_STATE.pos.tips = {};
       APP_STATE.pos.tipOpen = false;
-      APP_STATE.pos.redeemPointsRp = 0;
+      APP_STATE.pos.redeemPoints = 0;
       APP_STATE.pos.defaultShiftBarberId = '';
       APP_STATE.pos.linkedAppointmentId = '';
       APP_STATE.pos.selectedCustomerId = '';
       APP_STATE.pos.custQuery = '';
       APP_STATE.pos.custPhone = '';
-      renderPosPage();
     }
 
     /* ---------- Pelanggan di Kasir: saran nama saat mengetik ---------- */
@@ -4662,24 +4708,8 @@
     }
 
     function setPosRedeemPoints(val, typing) {
-      var pos = APP_STATE.pos;
-      var cust = APP_STATE.data.customers.find(function(c) { return c.id === pos.selectedCustomerId; });
-      var custPoints = cust ? Number(cust.loyalty_points || 0) : 0;
-      var settings = APP_STATE.data.settings || {};
-      var redemptionRate = Number(settings.loyalty_redemption_rate || 1000);
-      var maxRedeemRp = custPoints * redemptionRate;
-
-      var redeemRp = Math.max(0, Number(val || 0));
-      if (redeemRp > maxRedeemRp) redeemRp = maxRedeemRp;
-
-      var subtotal = 0;
-      pos.cart.forEach(function(c) {
-        subtotal += (c.unit_price * c.qty) - (c.discount || 0);
-      });
-      if (redeemRp > subtotal) redeemRp = subtotal;
-
-      pos.redeemPointsRp = redeemRp;
-      if (typing) patchPosPage(POS_TOTAL_PARTS); else renderPosPage();
+      APP_STATE.pos.redeemPoints = Math.max(0, Math.floor(Number(val || 0)));
+      if (typing) patchPosPage(POS_TOTAL_PARTS); else { APP_STATE.pos.redeemPoints = posCalc().points; renderPosPage(); }
     }
 
     function setPosPaymentMethod(m) {
@@ -4772,7 +4802,7 @@
         return;
       }
 
-      var subtotal = 0;
+      syncCartPrices();
       syncCartSellers();
       for (var i = 0; i < pos.cart.length; i++) {
         var c = pos.cart[i];
@@ -4784,18 +4814,9 @@
           Swal.fire({ icon: 'warning', title: 'Pilih Barber', text: 'Silakan pilih barber untuk layanan "' + c.item_name + '".', confirmButtonColor: '#1D4FCB' });
           return;
         }
-        subtotal += (c.unit_price * c.qty) - (c.discount || 0);
       }
 
-      var orderDisc = pos.discountType === 'percent'
-        ? Math.round((subtotal * Number(pos.discountValue || 0)) / 100)
-        : Number(pos.discountValue || 0);
-      var redeemRp = Number(pos.redeemPointsRp || 0);
-      if (orderDisc + redeemRp > subtotal) orderDisc = Math.max(0, subtotal - redeemRp);
-      var total = Math.max(0, subtotal - orderDisc - redeemRp);
-
-      var tip = posTipTotal();
-      var due = total + tip - Math.min(posBookingDp(), total); // DP booking yang sudah dibayar memotong tagihan
+      var calc = posCalc(), total = calc.total, tip = calc.tip, due = calc.due; // DP booking yang sudah dibayar memotong tagihan
       if (pos.paymentMethod === 'Tunai' && Number(pos.cashReceived || 0) < due) {
         Swal.fire({ icon: 'warning', title: 'Uang Tunai Kurang', text: 'Nominal tunai diterima kurang dari total tagihan' + (tip ? ' + tip' : '') + (due < total + tip ? ' setelah dipotong DP' : '') + ' (' + formatRupiah(due) + ').', confirmButtonColor: '#1D4FCB' });
         return;
@@ -4821,30 +4842,56 @@
         branch_id: trxBranch,
         customer_id: pos.selectedCustomerId,
         appointment_id: pos.linkedAppointmentId,
+        client_ref: pos.clientRef || (pos.clientRef = newClientRef()),
         items: pos.cart.map(function(c) { return c.barber_id === 'none' ? Object.assign({}, c, { barber_id: '' }) : c; }),
-        discount_total: orderDisc + redeemRp,
-        redeem_points_rp: redeemRp,
+        discount_total: calc.discount + calc.redeem,
+        redeem_points_rp: calc.redeem,
         payment_method: pos.paymentMethod,
         cash_received: pos.paymentMethod === 'Tunai' ? Number(pos.cashReceived || 0) : due,
         tips: posTipList()
       };
 
+      var done = function(res) {
+        clearPosCart();
+        if (res.duplicate) APP_STATE.syncToast = 'Pembayaran ini sudah tersimpan sebelumnya (' + res.transaction.invoice_no + '), jadi tidak dicatat dua kali.';
+        refreshAllData(false);
+        showReceiptModal(res.transaction, res.items);
+      };
+      var failed = function(retry) {
+        return function(err) {
+          var msg = String((err && err.message) || err || '');
+          if (/failed to fetch|load failed|networkerror|network request|timeout|koneksi/i.test(msg)) {
+            hideLoading();
+            Swal.fire({ icon: 'warning', title: 'Koneksi terputus', text: 'Belum pasti transaksinya tersimpan. Tekan Kirim Ulang saat internet kembali. Pembayaran yang sama tidak akan tercatat dua kali.',
+              showCancelButton: true, confirmButtonText: 'Kirim Ulang', cancelButtonText: 'Nanti', confirmButtonColor: '#1D4FCB' }).then(function(r) { if (r.isConfirmed) retry(); });
+          } else if (/Muat ulang data/i.test(msg)) {
+            hideLoading();
+            Swal.fire({ icon: 'warning', title: 'Periksa keranjang', text: msg, confirmButtonText: 'Muat ulang data', confirmButtonColor: '#1D4FCB' }).then(function() { refreshAllData(false); });
+          } else handleServerError(err);
+        };
+      };
       var submit = function() {
         showLoading('Memproses transaksi...');
-        google.script.run
-          .withSuccessHandler(function(res) {
-            clearPosCart();
-            refreshAllData(false);
-            showReceiptModal(res.transaction, res.items);
-          })
-          .withFailureHandler(handleServerError)
-          .createTransaction(APP_STATE.authToken, payload);
+        google.script.run.withSuccessHandler(done).withFailureHandler(failed(submit)).createTransaction(APP_STATE.authToken, payload);
       };
       if (pos.paymentMethod === 'QRIS' && due > 0 && branchQris(trxBranch)) {
-        showPosQris(trxBranch, due, submit);
+        // semua syarat diperiksa di server dulu, supaya pelanggan tidak membayar transaksi yang akan ditolak
+        var check = function() {
+          showLoading('Memeriksa transaksi...');
+          google.script.run.withSuccessHandler(function(res) {
+            if (res.duplicate) { done(res); return; }
+            hideLoading();
+            showPosQris(trxBranch, Number(res.due), submit);
+          }).withFailureHandler(failed(check)).checkTransaction(APP_STATE.authToken, payload);
+        };
+        check();
         return;
       }
       submit();
+    }
+    function newClientRef() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
     }
 
     /* =========================================================================
@@ -5124,6 +5171,14 @@
       else go();
     }
 
+    // uang tunai yang dikembalikan setelah shift ditutup tidak mengubah hitungan laci shift itu
+    function voidShiftNote(trxId) {
+      var t = APP_STATE.data.transactions.find(function(x) { return x.id === trxId; });
+      if (!t || t.payment_method !== 'Tunai') return '';
+      var ids = APP_STATE.data.transactionItems.filter(function(i) { return i.transaction_id === trxId; }).map(function(i) { return i.shift_id; });
+      var closed = (APP_STATE.data.barberShifts || []).filter(function(x) { return x.closed_at && ids.indexOf(x.id) !== -1; }).map(function(x) { return getBarberName(x.barber_id); });
+      return closed.length ? ' Perhatian: shift ' + closed.filter(function(n, i) { return closed.indexOf(n) === i; }).join(', ') + ' sudah ditutup, jadi hitungan laci kasnya tidak berubah. Catat uang yang dikembalikan ke pelanggan.' : '';
+    }
     function confirmVoidTransaction(trxId, invoiceNo) {
       var role = APP_STATE.currentUser ? APP_STATE.currentUser.role : '';
       if (role !== 'owner' && role !== 'manager') {
@@ -5132,7 +5187,7 @@
       }
       Swal.fire({
         title: 'Batalkan (Void) Transaksi?',
-        text: 'Transaksi ' + invoiceNo + ' akan dibatalkan dan stok produk akan dikembalikan otomatis.',
+        text: 'Transaksi ' + invoiceNo + ' akan dibatalkan. Stok produk, poin, dan jumlah kunjungan pelanggan dikembalikan otomatis.' + voidShiftNote(trxId),
         input: 'text',
         inputPlaceholder: 'Alasan pembatalan wajib diisi...',
         icon: 'warning',
@@ -5149,7 +5204,7 @@
           showLoading('Membatalkan transaksi...');
           google.script.run
             .withSuccessHandler(function(r) {
-              showToast('success', r.message);
+              APP_STATE.syncToast = r.message;
               refreshAllData(false);
             })
             .withFailureHandler(handleServerError)
@@ -5731,26 +5786,30 @@
       changeAptStatus(aptId, 'waiting');
     }
 
-    function checkoutFromBooking(aptId) {
+    function checkoutFromBooking(aptId, replace) {
       var apt = APP_STATE.data.appointments.find(function(a) { return a.id === aptId; });
       if (!apt) return;
+      if (APP_STATE.pos.cart.length && APP_STATE.pos.linkedAppointmentId !== apt.id && !replace) {
+        Swal.fire({ icon: 'warning', title: 'Keranjang masih berisi', text: 'Ada ' + APP_STATE.pos.cart.length + ' item yang belum dibayar. Ganti dengan booking ' + getCustomerName(apt.customer_id) + '?',
+          showCancelButton: true, confirmButtonText: 'Ganti keranjang', cancelButtonText: 'Batal', confirmButtonColor: '#1D4FCB'
+        }).then(function(res) { if (res.isConfirmed) checkoutFromBooking(aptId, true); });
+        return;
+      }
       var srv = APP_STATE.data.services.find(function(s) { return s.id === apt.service_id; });
 
-      APP_STATE.pos.cart = [];
+      resetPos();
       APP_STATE.pos.selectedCustomerId = apt.customer_id || '';
       APP_STATE.pos.linkedAppointmentId = apt.id;
       if (srv) {
-        var bookPrice = (apt.price != null && apt.price !== '') ? Number(apt.price) : Number(srv.price);
-        APP_STATE.pos.cart.push({
+        APP_STATE.pos.cart.push(Object.assign({
           item_type: 'service',
           item_id: srv.id,
           item_name: srv.name,
           barber_id: apt.barber_id || getDefaultBarberId(),
           barberManualOverride: Boolean(apt.barber_id),
-          qty: 1,
-          unit_price: Math.max(Number(srv.price), bookPrice),
-          discount: Math.max(0, Number(srv.price) - bookPrice)
-        });
+          booking: true,
+          qty: 1
+        }, posBookingLine(srv, apt)));
       }
       navigateTo('pos');
       showToast('info', 'Data booking ' + apt.queue_number + ' masuk ke keranjang Kasir (POS).' +
