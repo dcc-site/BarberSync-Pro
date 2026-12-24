@@ -8540,7 +8540,7 @@
       document.querySelectorAll('.card-colors [data-c]').forEach(function(b) { b.classList.toggle('on', !has && b.getAttribute('data-c') === cfg.color); });
       document.getElementById('cdShadeBox').style.display = has ? '' : 'none';
       document.getElementById('cdBgRemove').style.display = has ? '' : 'none';
-      drawMemberCard({ id: 'CST-CONTOH1', name: 'Nama Pelanggan', created_at: new Date().toISOString() }, cv, { cfg: cfg, bg: d.bg }).catch(function() {});
+      drawMemberCard({ id: 'CST-000123', name: 'Nama Pelanggan', created_at: new Date().toISOString() }, cv, { cfg: cfg, bg: d.bg }).catch(function() {});
     }
     function setCardColor(v) {
       document.getElementById('cdColor').value = v;
