@@ -1612,7 +1612,7 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
 .set-page .card-colors button { width: 44px; height: 44px; }
 .set-page .card-prev { margin-bottom: 0; }
 /* pratinjau menempel di atas saat isian digulir */
-.set-view { position: sticky; top: 64px; z-index: 5; background: var(--surface); padding: 8px 0 12px; align-self: start; }
+.set-view { position: sticky; top: 64px; z-index: 5; background: var(--surface); margin: 0 -8px; padding: 8px 8px 12px; align-self: start; }
 @media (max-width: 899px) {
   .set-view .rc-preview { max-height: 210px; overflow-y: auto; }
   .set-view .card-prev { max-width: 270px; }
