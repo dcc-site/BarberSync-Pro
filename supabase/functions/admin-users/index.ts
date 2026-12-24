@@ -44,6 +44,15 @@ Deno.serve(async (req) => {
     const isOwner = me.role === "owner";
     const tenantId: string = me.tenant_id;
 
+    // Manager mengelola akun lewat menu Data Barber, jadi perlu izin modul itu (aturan sama dengan has_module di database).
+    if (!isOwner) {
+      const own = await admin.from("user_permissions").select("allowed_modules").eq("user_id", user.id).eq("tenant_id", tenantId).maybeSingle();
+      const row = own.data ? own : await admin.from("permissions").select("allowed_modules").eq("tenant_id", tenantId).eq("role", me.role).maybeSingle();
+      if (own.error || row.error) throw new HttpError(500, "Hak akses tidak dapat diperiksa. Silakan coba lagi.");
+      const mods = String(row.data ? row.data.allowed_modules : "all").split(",");
+      if (mods[0] !== "all" && !mods.includes("barbers")) throw new HttpError(403, "Akses ditolak: izin Data Barber tidak diberikan untuk akun Anda.");
+    }
+
     // Profil target hanya dianggap ada bila satu toko dengan pemanggil.
     const findTarget = async (id: string) => {
       const { data } = await admin.from("profiles").select("role").eq("id", id).eq("tenant_id", tenantId).maybeSingle();
