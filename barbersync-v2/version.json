@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v61",
-  "note": "Kasir: total dan tombol bayar selalu terlihat, pembayaran tidak tercatat dua kali, void mengembalikan poin, dan batas diskon untuk Kasir dan Barber."
+  "version": "barbersync-shell-v62",
+  "note": "Perbaikan: layar kosong saat Manajer, Kasir, atau Barber membuka ulang aplikasi."
 }
