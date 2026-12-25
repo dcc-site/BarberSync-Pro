@@ -538,20 +538,6 @@
         .platformWhoami();
     }
 
-    // Auto-restore session on page load without calling private functions
-    (function() {
-      try {
-        var token = window.localStorage.getItem('barbersync_token');
-        var userStr = window.localStorage.getItem('barbersync_user');
-        if (token && userStr) {
-          var user = JSON.parse(userStr);
-          if (user && user.id) {
-            onLoginSuccess(user, token);
-          }
-        }
-      } catch (e) {}
-    })();
-
     function handleLogout() {
       stopLiveUpdates();
       APP_STATE.setDirty = {}; APP_STATE.permDraft = null; APP_STATE.permTab = ''; APP_STATE.permUserId = '';
@@ -604,6 +590,8 @@
             handleLogout();
             showToast('warning', 'Sesi berakhir, silakan masuk lagi.');
           } else {
+            if (isInitial) document.getElementById('mainContent').innerHTML = '<div class="card" style="text-align:center;padding:32px 20px;"><h3 style="font-weight:800;margin-bottom:6px;">Data belum bisa dimuat</h3>' +
+              '<p style="color:var(--text-muted);margin-bottom:16px;">Periksa internet Anda, lalu coba lagi.</p><button type="button" class="btn btn-primary" onclick="refreshAllData(true)">Coba Lagi</button></div>';
             handleServerError(err);
           }
         })
@@ -8791,5 +8779,15 @@
       startUpdateChecks();
       if (typeof applyBrandLogos === 'function') applyBrandLogos();
       if (typeof lucide !== 'undefined') lucide.createIcons();
-      // Pemulihan sesi otomatis sudah dilakukan oleh blok "Auto-restore session" di atas.
+      restoreSession();
     });
+
+    // Dijalankan setelah seluruh app.js dimuat: menu butuh ROLE_MODULES dan pengaturan lain di file ini.
+    function restoreSession() {
+      var user = null, token = null;
+      try {
+        token = window.localStorage.getItem('barbersync_token');
+        user = JSON.parse(window.localStorage.getItem('barbersync_user') || 'null');
+      } catch (e) {}
+      if (token && user && user.id) onLoginSuccess(user, token);
+    }
