@@ -58,7 +58,7 @@ menyimpan jabatan khusus staf di satu cabang. `my_role()` = jabatan yang berlaku
 `profiles.role`. Staf dengan peran per cabang dibatasi ke cabang tugasnya lewat `branch_role_covers()` /
 `branch_role_covers_staff()`. Pasang migrasi dulu, baru edge function `admin-users` (memanggil `account_manager_role`).
 
-Data saat aplikasi dibuka (migrasi `20261226042941`): aplikasi memakai `get_recent_app_data()`, yaitu isi
+Data saat aplikasi dibuka (migrasi `20261226042941`, dipasang di staging dan produksi 26 Desember 2026): aplikasi memakai `get_recent_app_data()`, yaitu isi
 `get_all_app_data()` dengan transaksi, item transaksi, booking, dan riwayat stok hanya sejak awal bulan lalu
 (`historyFrom`). Data lebih lama diambil `get_app_history(dari, sampai)` saat halaman memerlukannya: Riwayat
 Transaksi, Booking (tab Riwayat/Semua), Laporan, Rekap Komisi, dan Export CSV. Halaman baru yang membaca keempat
