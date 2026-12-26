@@ -24,11 +24,13 @@ begin
     begin perform save_product('{"name":"KP Salah","sell_price":100000,"stock":5}'::jsonb || x); raise exception 'TES GAGAL 1: % diterima', x;
     exception when others then if sqlerrm like 'TES GAGAL%' then raise; end if; end;
   end loop;
-  perform save_product('{"name":"KP Persen","sell_price":100000,"stock":50,"commission_type":"percent","commission_value":10}');
-  perform save_product('{"name":"KP Tetap","sell_price":50000,"stock":50,"commission_type":"fixed","commission_value":5000}');
-  perform save_product('{"name":"KP Nol","sell_price":20000,"stock":50}');
+  perform save_product('{"name":"KP Persen","sell_price":100000,"stocks":[{"branch_id":"KP-X","stock":50}],"commission_type":"percent","commission_value":10}');
+  perform save_product('{"name":"KP Tetap","sell_price":50000,"stocks":[{"branch_id":"KP-X","stock":50}],"commission_type":"fixed","commission_value":5000}');
+  perform save_product('{"name":"KP Nol","sell_price":20000,"stocks":[{"branch_id":"KP-X","stock":50}]}');
   delete from stock_logs where product_id in (select id from products where name like 'KP %');
+  delete from product_stocks where product_id in (select id from products where name like 'KP %');
   update products set id = 'KP-P' where name = 'KP Persen'; update products set id = 'KP-T' where name = 'KP Tetap'; update products set id = 'KP-N' where name = 'KP Nol';
+  insert into product_stocks(product_id, branch_id, stock) values ('KP-P', 'KP-X', 50), ('KP-T', 'KP-X', 50), ('KP-N', 'KP-X', 50);
   -- aplikasi lama tidak mengirim komisi: nilainya tetap
   perform save_product('{"id":"KP-T","name":"KP Tetap","sell_price":50000,"stock":50}');
   if (select commission_value from products where id = 'KP-T') <> 5000 or (select commission_value from products where id = 'KP-N') <> 0 then raise exception 'TES GAGAL 1: nilai komisi'; end if;

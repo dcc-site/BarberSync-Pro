@@ -4,12 +4,12 @@ declare
   v_tables text[] := array[
     'activity_logs', 'appointments', 'barber_schedules', 'barber_shifts', 'barber_slot_days',
     'barber_time_off', 'barbers', 'branches', 'commission_payouts', 'customers',
-    'employee_advances', 'expenses', 'payroll_protection', 'permissions', 'products',
+    'employee_advances', 'expenses', 'payroll_protection', 'permissions', 'product_stocks', 'products',
     'profiles', 'services', 'shop_settings', 'stock_logs', 'transaction_items',
     'transactions', 'user_permissions'];
   t text; n int;
 begin
-  -- 1. semua 22 tabel punya tenant_id wajib berisi nilai bawaan, dan merujuk ke tenants
+  -- 1. semua tabel punya tenant_id wajib berisi nilai bawaan, dan merujuk ke tenants
   --    (isi nilai bawaannya diuji di tenant_id_default_test.sql)
   foreach t in array v_tables loop
     if not exists (

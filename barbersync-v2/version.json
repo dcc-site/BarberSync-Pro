@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v64",
-  "note": "Aplikasi lebih cepat dibuka: data lama dimuat hanya saat diperlukan."
+  "version": "barbersync-shell-v65",
+  "note": "Baru: stok produk dicatat per cabang, dan Owner bisa memindahkan stok antar cabang (menu Produk)."
 }

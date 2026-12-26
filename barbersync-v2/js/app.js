@@ -144,7 +144,8 @@
         deleteService: function(t, id) { return rpc('delete_service', { p_id: id }); },
 
         saveProduct: function(t, payload) { return rpc('save_product', { payload: payload }); },
-        adjustProductStock: function(t, id, qty, notes) { return rpc('adjust_product_stock', { p_id: id, p_qty: Number(qty), p_notes: notes || null }); },
+        adjustProductStock: function(t, id, qty, notes, branchId) { return rpc('adjust_product_stock', Object.assign({ p_id: id, p_qty: Number(qty), p_notes: notes || null }, branchId ? { p_branch_id: branchId } : {})); },
+        transferProductStock: function(t, id, from, to, qty) { return rpc('transfer_product_stock', { p_id: id, p_from: from, p_to: to, p_qty: Number(qty) }); },
         deleteProduct: function(t, id) { return rpc('delete_product', { p_id: id }); },
 
         createCommissionPayout: function(t, payload) { return rpc('create_commission_payout', { payload: payload }); },
@@ -1314,7 +1315,7 @@
     }
 
     function installBranchBars() {
-      ['renderDashboard', 'renderPosPage', 'renderTransactionsPage', 'renderShiftsPage', 'renderBookingPage', 'renderQueuePage', 'renderReportsPage', 'renderCommissionsPage', 'renderAdvancesPage', 'renderExpensesPage'].forEach(function(n) {
+      ['renderDashboard', 'renderPosPage', 'renderTransactionsPage', 'renderShiftsPage', 'renderBookingPage', 'renderQueuePage', 'renderReportsPage', 'renderCommissionsPage', 'renderAdvancesPage', 'renderExpensesPage', 'renderProductsPage'].forEach(function(n) {
         var f = window[n];
         if (typeof f === 'function' && !f.__branchBar) { window[n] = withBranchBar(f); window[n].__branchBar = true; }
       });
@@ -3582,6 +3583,30 @@
       var s = (APP_STATE.data.barberSchedules || []).find(function(x) { return x.barber_id === barberId && Number(x.weekday) === wd; });
       return (s && s.branch_id) || (b && b.branch_id) || '';
     }
+    /* Stok per cabang. data.productStocks belum ada bila database belum dimigrasi: pakai satu angka toko. */
+    function isUnlimitedProduct(p) { return p.is_unlimited === true || Number(p.stock) >= 999999; }
+    function productStock(p, branchId) {
+      if (isUnlimitedProduct(p)) return 999999;
+      var rows = APP_STATE.data.productStocks;
+      if (!rows || !branchId) return Number(p.stock);
+      var row = rows.find(function(x) { return x.product_id === p.id && x.branch_id === branchId; });
+      return row ? Number(row.stock) : 0;
+    }
+    function isMultiStock() { return !!APP_STATE.data.productStocks && getActiveBranches().length > 1; }
+    function isLowStock(p, branchId) { return !isUnlimitedProduct(p) && productStock(p, branchId) <= Number(p.min_stock); }
+    // tanpa filter cabang: menipis di salah satu cabang aktif
+    function isLowStockAnywhere(p) {
+      var f = activeBranchFilter();
+      if (f || !isMultiStock()) return isLowStock(p, f);
+      return getActiveBranches().some(function(b) { return isLowStock(p, b.id); });
+    }
+    // cabang yang stoknya boleh diubah pengguna ini
+    function editableStockBranches() {
+      if (!APP_STATE.data.productStocks) return [];
+      if ((APP_STATE.currentUser || {}).role === 'owner') return getActiveBranches();
+      var mine = getMyBranchId();
+      return getActiveBranches().filter(function(b) { return mine ? b.id === mine : getActiveBranches().length === 1; });
+    }
     function setBranchFilter(v) {
       APP_STATE.branchFilter = v || '';
       renderActivePage();
@@ -3737,9 +3762,7 @@
         return String(a.appointment_date) === today && ['waiting', 'in_progress', 'confirmed'].indexOf(a.status) !== -1;
       });
 
-      var lowStockProducts = APP_STATE.data.products.filter(function(p) {
-        return Number(p.stock) <= Number(p.min_stock);
-      });
+      var lowStockProducts = APP_STATE.data.products.filter(isLowStockAnywhere);
 
       var kpiHtml =
         '<div class="card kpi-card dark' + (isOwner ? ' kpi-dup' : '') + '">' +
@@ -3935,6 +3958,7 @@
       }
 
       var productCards = [];
+      var stockBranch = posStockBranch();
       if (pos.tabFilter === 'ALL' || pos.tabFilter === 'PRODUCT') {
         APP_STATE.data.products.forEach(function(p) {
           if (!p.is_active) return;
@@ -3945,8 +3969,8 @@
             name: p.name,
             category: p.category,
             price: Number(p.sell_price),
-            stock: Number(p.stock),
-            meta: 'Stok: ' + p.stock
+            stock: productStock(p, stockBranch),
+            unlimited: isUnlimitedProduct(p)
           });
         });
       }
@@ -3954,7 +3978,7 @@
       var allCatalog = serviceCards.concat(productCards);
       var catalogHtml = allCatalog.map(function(item) {
         var isOut = item.type === 'product' && item.stock <= 0;
-        var chip = item.type === 'service' ? escapeHtml(item.meta) : (isOut ? 'Stok habis' : 'Stok ' + item.stock);
+        var chip = item.type === 'service' ? escapeHtml(item.meta) : (isOut ? 'Stok habis' : (item.unlimited ? 'Tersedia' : 'Stok ' + item.stock));
         return '<button type="button" class="pop-card pos-tile' + (isOut ? ' out' : '') + '" ' + (isOut ? 'disabled' : '') + ' onclick="addPosItem(\'' + item.type + '\', \'' + item.id + '\')">' +
           '<span class="fav" aria-hidden="true"><i data-lucide="plus"></i></span>' +
           '<div class="thumb"><span class="chip">' + chip + '</span><i data-lucide="' + (item.type === 'service' ? 'scissors' : 'package') + '"></i></div>' +
@@ -4462,14 +4486,15 @@
         });
       } else {
         var prod = APP_STATE.data.products.find(function(p) { return p.id === id; });
-        if (!prod || Number(prod.stock) <= 0) {
+        var left = prod ? productStock(prod, posStockBranch()) : 0;
+        if (left <= 0) {
           showToast('warning', 'Stok produk habis.');
           return;
         }
         var existing = APP_STATE.pos.cart.find(function(c) { return c.item_type === 'product' && c.item_id === id; });
         if (existing) {
-          if (existing.qty + 1 > Number(prod.stock)) {
-            showToast('warning', 'Melebihi stok tersedia (' + prod.stock + ').');
+          if (existing.qty + 1 > left) {
+            showToast('warning', 'Melebihi stok tersedia (' + left + ').');
             return;
           }
           existing.qty += 1;
@@ -4498,8 +4523,9 @@
       } else {
         if (item.item_type === 'product') {
           var prod = APP_STATE.data.products.find(function(p) { return p.id === item.item_id; });
-          if (prod && next > Number(prod.stock)) {
-            showToast('warning', 'Stok maksimal ' + prod.stock);
+          var max = prod ? productStock(prod, posStockBranch()) : next;
+          if (delta > 0 && next > max) {
+            showToast('warning', 'Stok maksimal ' + max);
             return;
           }
         }
@@ -4845,6 +4871,12 @@
       if (sh && ok(sh.branch_id)) return sh.branch_id;
       return act.length === 1 ? act[0].id : '';
     }
+    // cabang yang stoknya dipakai Kasir; '' = Owner belum memilih cabang (tampil jumlah semua cabang)
+    function posStockBranch() {
+      if (isOwnerPos()) return posOwnerBranch();
+      var act = getActiveBranches();
+      return getMyBranchId() || (act.length === 1 ? act[0].id : '');
+    }
     function setPosOwnerBranch(v) { APP_STATE.pos.ownerBranchId = v || ''; renderActivePage(); }
     function posOwnerBranchHtml() {
       if (!isOwnerPos()) return '';
@@ -4946,6 +4978,17 @@
           showToast('warning', 'Pilih "Cabang transaksi" di keranjang sebelum checkout.');
           return;
         }
+      }
+      // cabang bisa diganti setelah keranjang diisi
+      var short = pos.cart.filter(function(c) {
+        var prd = c.item_type === 'product' && APP_STATE.data.products.find(function(p) { return p.id === c.item_id; });
+        return prd && c.qty > productStock(prd, trxBranch);
+      })[0];
+      if (short) {
+        Swal.fire({ icon: 'warning', title: 'Stok tidak cukup', confirmButtonColor: '#1D4FCB',
+          text: 'Stok "' + short.item_name + '"' + (isMultiStock() ? ' di ' + getBranchName(trxBranch) : '') + ' tersisa ' +
+            productStock(APP_STATE.data.products.find(function(p) { return p.id === short.item_id; }), trxBranch) + '. Kurangi jumlahnya atau ganti cabang.' });
+        return;
       }
       var payload = {
         branch_id: trxBranch,
@@ -6878,11 +6921,31 @@
     /* =========================================================================
        8. MODUL PRODUK & STOK (PRODUCTS - KHUSUS OWNER)
        ========================================================================= */
+    function stockBadge(p, branchId, label) {
+      var low = isLowStock(p, branchId);
+      return '<span class="badge ' + (low ? 'badge-red' : 'badge-green') + '">' + (label ? escapeHtml(label) + ': ' : '') + productStock(p, branchId) + ' pcs' + (low ? ' (Menipis)' : '') + '</span>';
+    }
+    // cabang nonaktif yang masih menyimpan stok tetap ditampilkan agar stoknya bisa dipindahkan
+    function inactiveStockBranches(p) {
+      if (!APP_STATE.data.productStocks) return [];
+      return (APP_STATE.data.branches || []).filter(function(b) { return b.is_active === false && productStock(p, b.id) > 0; });
+    }
+    function stockCellHtml(p) {
+      var act = getActiveBranches(), f = activeBranchFilter() || (APP_STATE.data.productStocks && act.length === 1 ? act[0].id : '');
+      var idle = (APP_STATE.currentUser || {}).role === 'owner' ? inactiveStockBranches(p) : [];
+      var html = f || !isMultiStock() ? stockBadge(p, f)
+        : '<div style="font-size:0.78rem;font-weight:700;">Total ' + p.stock + ' pcs</div>' + act.map(function(b) { return stockBadge(p, b.id, b.name); }).join('');
+      html += idle.map(function(b) { return '<span class="badge badge-gray">' + escapeHtml(b.name) + ' (nonaktif): ' + productStock(p, b.id) + ' pcs</span>'; }).join('');
+      return '<div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">' + html + '</div>';
+    }
+    function canTransferStock(p) {
+      return (APP_STATE.currentUser || {}).role === 'owner' && (isMultiStock() || (getActiveBranches().length > 0 && inactiveStockBranches(p).length > 0));
+    }
+
     function renderProductsPage() {
       var rows = APP_STATE.data.products.map(function(p) {
-        var isUnlimited = Number(p.stock) >= 999999;
-        var isLow = !isUnlimited && Number(p.stock) <= Number(p.min_stock);
-        var stockDisplay = isUnlimited ? '<span class="badge badge-green">Tak Terbatas</span>' : '<span class="badge ' + (isLow ? 'badge-red' : 'badge-green') + '">' + p.stock + ' pcs' + (isLow ? ' (Menipis)' : '') + '</span>';
+        var isUnlimited = isUnlimitedProduct(p);
+        var stockDisplay = isUnlimited ? '<span class="badge badge-green">Tak Terbatas</span>' : stockCellHtml(p);
         return '<tr>' +
           '<td><strong>' + escapeHtml(p.name) + '</strong></td>' +
           '<td>' + escapeHtml(p.category) + '</td>' +
@@ -6892,7 +6955,8 @@
           '<td>' + stockDisplay + '</td>' +
           '<td>' +
             '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-              (!isUnlimited ? '<button type="button" class="btn btn-soft btn-sm" onclick="promptAdjustStock(\'' + p.id + '\', \'' + escapeHtml(p.name) + '\')">+ Stok</button>' : '') +
+              (!isUnlimited ? '<button type="button" class="btn btn-soft btn-sm" onclick="promptAdjustStock(\'' + p.id + '\')">+ Stok</button>' : '') +
+              (!isUnlimited && canTransferStock(p) ? '<button type="button" class="btn btn-soft btn-sm" onclick="openTransferStock(\'' + p.id + '\')">Pindah</button>' : '') +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="openProductModal(\'' + p.id + '\')">Edit</button>' +
               '<button type="button" class="btn btn-danger btn-sm" onclick="confirmDeleteProduct(\'' + p.id + '\')">Hapus</button>' +
             '</div>' +
@@ -6919,7 +6983,17 @@
 
     function openProductModal(prodId) {
       var p = prodId ? APP_STATE.data.products.find(function(x) { return x.id === prodId; }) : null;
-      var isUnlimited = p ? Number(p.stock) >= 999999 : false;
+      var isUnlimited = p ? isUnlimitedProduct(p) : false;
+      var brs = editableStockBranches(), multi = isMultiStock();
+      var lockUnlimited = multi && (APP_STATE.currentUser || {}).role !== 'owner';
+      var minField = '<div class="form-group"><label class="form-label">Batas Stok Minimum' + (multi ? ' (tiap cabang)' : '') + '</label><input type="number" min="0" id="prdMin" class="form-control" value="' + (p ? p.min_stock : 5) + '"></div>';
+      var stockFields = brs.length
+        ? brs.map(function(b) {
+            var v = isUnlimited ? 0 : (p ? productStock(p, b.id) : (multi ? 0 : 10));
+            return '<div class="form-group"><label class="form-label">Stok' + (multi ? ' di ' + escapeHtml(b.name) : ' Saat Ini') + '</label>' +
+              '<input type="number" min="0" step="1" class="form-control prd-stock" data-branch="' + b.id + '" data-old="' + (p && !isUnlimited ? v : '') + '" value="' + v + '"></div>';
+          }).join('')
+        : (multi ? '' : '<div class="form-group"><label class="form-label">Stok Saat Ini</label><input type="number" min="0" id="prdStock" class="form-control" value="' + (isUnlimited ? 10 : (p ? p.stock : 10)) + '"></div>');
       var html =
         '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:14px;">' + (p ? 'Edit Produk' : 'Tambah Produk Baru') + '</h3>' +
         '<form onsubmit="submitProductForm(event, \'' + (p ? p.id : '') + '\')">' +
@@ -6931,13 +7005,12 @@
           '</div>' +
           '<div class="form-group">' +
             '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;margin-bottom:8px;">' +
-              '<input type="checkbox" id="prdUnlimited" ' + (isUnlimited ? 'checked' : '') + ' onchange="document.getElementById(\'stockWrapper\').style.display = this.checked ? \'none\' : \'block\'"> Stok Tak Terbatas (Unlimited)' +
+              '<input type="checkbox" id="prdUnlimited" ' + (isUnlimited ? 'checked ' : '') + (lockUnlimited ? 'disabled title="Hanya Owner yang bisa mengubahnya" ' : '') + ' onchange="document.getElementById(\'stockWrapper\').style.display = this.checked ? \'none\' : \'block\'"> Stok Tak Terbatas (Unlimited)' +
             '</label>' +
           '</div>' +
           '<div id="stockWrapper" style="display:' + (isUnlimited ? 'none' : 'block') + ';">' +
             '<div class="grid-2">' +
-              '<div class="form-group"><label class="form-label">Stok Saat Ini</label><input type="number" min="0" id="prdStock" class="form-control" value="' + (isUnlimited ? 10 : (p ? p.stock : 10)) + '"></div>' +
-              '<div class="form-group"><label class="form-label">Batas Stok Minimum</label><input type="number" min="0" id="prdMin" class="form-control" value="' + (p ? p.min_stock : 5) + '"></div>' +
+              stockFields + minField +
             '</div>' +
           '</div>' +
           '<div class="grid-2">' +
@@ -6971,10 +7044,17 @@
         cost_price: Number(document.getElementById('prdCost').value),
         sell_price: Number(document.getElementById('prdSell').value),
         is_unlimited: isUnlimited,
-        stock: isUnlimited ? 999999 : Number(document.getElementById('prdStock').value),
         min_stock: isUnlimited ? 0 : Number(document.getElementById('prdMin').value),
         is_active: true
       };
+      var single = document.getElementById('prdStock');
+      if (isUnlimited) payload.stock = 999999;
+      else if (single) payload.stock = Number(single.value);
+      else {
+        // hanya cabang yang angkanya diubah, agar penjualan yang baru terjadi di cabang lain tidak tertimpa
+        payload.stocks = Array.prototype.filter.call(document.querySelectorAll('.prd-stock'), function(i) { return i.value !== i.getAttribute('data-old'); })
+          .map(function(i) { return { branch_id: i.getAttribute('data-branch'), stock: Number(i.value || 0) }; });
+      }
       closeModal();
       showLoading('Menyimpan produk...');
       google.script.run
@@ -6983,24 +7063,71 @@
         .saveProduct(APP_STATE.authToken, payload);
     }
 
-    function promptAdjustStock(prodId, prodName) {
-      Swal.fire({
-        title: 'Tambah / Sesuaikan Stok',
-        text: prodName + ' (Gunakan angka positif untuk restock, negatif untuk pengurangan)',
-        input: 'number',
-        inputValue: 5,
-        showCancelButton: true,
-        confirmButtonColor: '#1D4FCB',
-        confirmButtonText: 'Simpan Stok'
-      }).then(function(res) {
-        if (res.isConfirmed && Number(res.value) !== 0) {
-          showLoading('Memperbarui stok...');
-          google.script.run
-            .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
-            .withFailureHandler(handleServerError)
-            .adjustProductStock(APP_STATE.authToken, prodId, Number(res.value), 'Restock manual');
-        }
-      });
+    function stockModalHtml(title, p, fields, submit, button) {
+      return '<h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">' + title + '</h3>' +
+        '<p style="font-size:0.85rem;color:var(--text-muted);margin-bottom:14px;">' + escapeHtml(p.name) + '</p>' +
+        '<form onsubmit="' + submit + '(event, \'' + p.id + '\')">' + fields +
+          '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+            '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">' + button + '</button>' +
+          '</div>' +
+        '</form>';
+    }
+    function stockOptions(p, list, selected) {
+      return list.map(function(b) {
+        return '<option value="' + b.id + '"' + (b.id === selected ? ' selected' : '') + '>' + escapeHtml(b.name) + ' (stok ' + productStock(p, b.id) + ')</option>';
+      }).join('');
+    }
+
+    function promptAdjustStock(prodId) {
+      var p = APP_STATE.data.products.find(function(x) { return x.id === prodId; });
+      if (!p) return;
+      var brs = editableStockBranches(), cur = activeBranchFilter();
+      if (isMultiStock() && !brs.length) { showToast('warning', 'Akun Anda belum ditugaskan ke cabang. Hubungi Owner.'); return; }
+      openModal(stockModalHtml('Tambah / Kurangi Stok', p,
+        (brs.length && isMultiStock()
+          ? '<div class="form-group"><label class="form-label" for="adjBranch">Cabang</label><select id="adjBranch" class="form-control" required>' +
+              (brs.length > 1 && !cur ? '<option value="">-- Pilih cabang --</option>' : '') + stockOptions(p, brs, cur) + '</select></div>'
+          : '') +
+        '<div class="form-group"><label class="form-label" for="adjQty">Jumlah (minus untuk mengurangi)</label><input type="number" step="1" id="adjQty" class="form-control" value="5" required></div>',
+        'submitAdjustStock', 'Simpan Stok'));
+    }
+    function submitAdjustStock(event, prodId) {
+      event.preventDefault();
+      var br = document.getElementById('adjBranch'), qty = Number(document.getElementById('adjQty').value);
+      if (!qty) { showToast('warning', 'Isi jumlah stok yang ditambah atau dikurangi.'); return; }
+      var branchId = br ? br.value : '';
+      closeModal();
+      showLoading('Memperbarui stok...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .adjustProductStock(APP_STATE.authToken, prodId, qty, qty > 0 ? 'Restock manual' : 'Pengurangan manual', branchId);
+    }
+
+    function openTransferStock(prodId) {
+      var p = APP_STATE.data.products.find(function(x) { return x.id === prodId; });
+      if (!p) return;
+      var from = (APP_STATE.data.branches || []).filter(function(b) { return productStock(p, b.id) > 0; });
+      if (!from.length) { showToast('warning', 'Belum ada stok yang bisa dipindahkan.'); return; }
+      openModal(stockModalHtml('Pindah Stok Antar Cabang', p,
+        '<div class="form-group"><label class="form-label" for="trfFrom">Dari cabang</label><select id="trfFrom" class="form-control" required>' + stockOptions(p, from, APP_STATE.branchFilter) + '</select></div>' +
+        '<div class="form-group"><label class="form-label" for="trfTo">Ke cabang</label><select id="trfTo" class="form-control" required><option value="">-- Pilih cabang --</option>' + stockOptions(p, getActiveBranches(), '') + '</select></div>' +
+        '<div class="form-group"><label class="form-label" for="trfQty">Jumlah</label><input type="number" min="1" step="1" id="trfQty" class="form-control" value="1" required></div>',
+        'submitTransferStock', 'Pindahkan'));
+    }
+    function submitTransferStock(event, prodId) {
+      event.preventDefault();
+      var p = APP_STATE.data.products.find(function(x) { return x.id === prodId; });
+      var from = document.getElementById('trfFrom').value, to = document.getElementById('trfTo').value, qty = Number(document.getElementById('trfQty').value);
+      if (from === to) { showToast('warning', 'Cabang asal dan tujuan tidak boleh sama.'); return; }
+      if (qty > productStock(p, from)) { showToast('warning', 'Stok di ' + getBranchName(from) + ' hanya ' + productStock(p, from) + '.'); return; }
+      closeModal();
+      showLoading('Memindahkan stok...');
+      google.script.run
+        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withFailureHandler(handleServerError)
+        .transferProductStock(APP_STATE.authToken, prodId, from, to, qty);
     }
 
     function confirmDeleteProduct(id) {
