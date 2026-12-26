@@ -73,6 +73,7 @@
 
         saveBarberSchedule: function(t, payload) { return rpc('save_barber_schedule', { payload: payload }); },
         saveUserPermissions: function(t, payload) { return rpc('save_user_permissions', { payload: payload }); },
+        saveStaffBranchRoles: function(t, barberId, roles) { return rpc('save_staff_branch_roles', { p_barber: barberId, p_roles: roles }); },
         resetUserPermissions: function(t, userId) { return rpc('reset_user_permissions', { p_user_id: userId }); },
         saveBarberSlotDay: function(t, payload) { return rpc('save_barber_slot_day', { payload: payload }); },
         saveBarberBookingSchedule: function(t, payload) { return rpc('save_barber_booking_schedule', { payload: payload }); },
@@ -502,11 +503,9 @@
       document.getElementById('loginPage').classList.add('hidden');
       document.getElementById('appShell').classList.remove('hidden');
 
-      var roleLabel = user.role === 'platform' ? 'Pengelola Platform' : user.role === 'owner' ? 'Owner' : (user.role === 'manager' ? 'Manager' : (user.role === 'admin' ? 'Kasir' : 'Barber'));
       document.body.classList.toggle('platform-mode', user.role === 'platform');
       document.getElementById('sidebarUserName').textContent = user.name;
-      document.getElementById('sidebarUserRole').textContent = roleLabel;
-      document.getElementById('mobileRoleBadge').textContent = roleLabel;
+      paintRoleLabel();
       document.getElementById('userAvatarInitial').textContent = user.name.charAt(0).toUpperCase();
       var tav = document.getElementById('topbarAvatar'); if (tav) tav.textContent = user.name.charAt(0).toUpperCase();
       var hav = document.getElementById('headerAvatar'); if (hav) hav.textContent = user.name.charAt(0).toUpperCase();
@@ -523,6 +522,15 @@
       renderSidebarMenu();
         refreshAllData(true);
       checkPlatformAdmin();
+    }
+
+    function staffRoleLabel(role) {
+      return { platform: 'Pengelola Platform', owner: 'Owner', manager: 'Manager', admin: 'Kasir' }[role] || 'Barber';
+    }
+    function paintRoleLabel() {
+      var label = staffRoleLabel((APP_STATE.currentUser || {}).role);
+      document.getElementById('sidebarUserRole').textContent = label;
+      document.getElementById('mobileRoleBadge').textContent = label;
     }
 
     // Menu "Kelola Toko" hanya muncul untuk pengelola platform (tabel platform_admins).
@@ -567,6 +575,7 @@
           APP_STATE.data = data;
           renderAnnouncement(data.announcement);
           syncMyBranch(data);
+          if (syncMyRole(data)) renderSidebarMenu();
           if (typeof applyBrandLogos === 'function') applyBrandLogos();
           if (!APP_STATE.reportFilter.startDate) {
             APP_STATE.reportFilter.startDate = data.serverDate;
@@ -604,7 +613,8 @@
       var u = APP_STATE.currentUser;
       var d = APP_STATE.data || {};
       if (!u) return null;
-      var own = (d.userPermissions || []).find(function(x) { return x.user_id === u.id; });
+      // hak khusus dibuat untuk jabatan utama, tidak dipakai saat peran per cabang berbeda (sama dengan has_module di database)
+      var own = (!u.baseRole || u.baseRole === u.role) && (d.userPermissions || []).find(function(x) { return x.user_id === u.id; });
       var row = own || (d.permissions || []).find(function(p) { return p.role === u.role; });
       return row ? String(row.allowed_modules || '').split(',') : defaultModules(u.role);
     }
@@ -936,6 +946,14 @@
 
     function applyLiveUpdates(r) {
       var d = APP_STATE.data;
+      // jabatan hari ini berubah (pindah cabang tugas): menu dan data harus dimuat ulang
+      if (r.myRole && APP_STATE.currentUser && r.myRole !== APP_STATE.currentUser.role) {
+        if (liveSafeToRender()) {
+          APP_STATE.syncToast = 'Peran Anda di cabang ini: ' + staffRoleLabel(r.myRole) + '.';
+          refreshAllData(false);
+        }
+        return;
+      }
       var since = String(r.sinceDate || '').slice(0, 10);
       if (!since) return;
       var inRange = function(v) { return String(v || '').slice(0, 10) >= since; };
@@ -3433,10 +3451,27 @@
       var u = APP_STATE.currentUser;
       if (!u || !r || r.myBranchId === undefined) return false;
       if (r.homeBranchId !== undefined) u.homeBranchId = r.homeBranchId || '';
+      if (r.mainBranchId !== undefined) u.mainBranchId = r.mainBranchId || '';
       var next = r.myBranchId || '';
       if ((u.branchId || '') === next) return false;
       u.branchId = next;
       return true;
+    }
+    // jabatan yang berlaku hari ini dari server (peran per cabang); true bila berubah
+    function syncMyRole(r) {
+      var u = APP_STATE.currentUser;
+      if (!u || !r || !r.myRole) return false;
+      u.baseRole = r.baseRole || r.myRole;
+      if (u.role === r.myRole) return false;
+      u.role = r.myRole;
+      paintRoleLabel();
+      return true;
+    }
+    // peran per cabang seorang staf: { branch_id: role }
+    function staffBranchRolesOf(barberId) {
+      var m = {};
+      (APP_STATE.data.staffBranchRoles || []).forEach(function(x) { if (x.barber_id === barberId) m[x.branch_id] = x.role; });
+      return m;
     }
     function activeBranchFilter() {
       return getMyBranchId() || APP_STATE.branchFilter || '';
@@ -3504,10 +3539,12 @@
       var mine = getMyBranchId();
       var list = getActiveBranches();
       if (mine) {
-        var home = getHomeBranchId();
+        var cu = APP_STATE.currentUser;
+        var home = cu.mainBranchId !== undefined ? cu.mainBranchId : getHomeBranchId();
         var away = home && home !== mine;
         return '<div id="branchBar" class="card" style="margin-bottom:12px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:0.85rem;"><i data-lucide="map-pin" style="width:16px;height:16px;"></i> ' +
           (away ? 'Bertugas hari ini di' : 'Cabang Anda:') + ' <strong>' + escapeHtml(getBranchName(mine)) + '</strong>' +
+          (cu.baseRole && cu.baseRole !== cu.role ? '<span class="badge badge-blue">sebagai ' + escapeHtml(staffRoleLabel(cu.role)) + '</span>' : '') +
           (away ? '<span style="font-size:0.75rem;color:var(--text-muted);">(cabang utama: ' + escapeHtml(getBranchName(home)) + ')</span>' : '') +
         '</div>';
       }
@@ -6454,7 +6491,11 @@
             '<div class="tx"><b>Owner juga melayani pelanggan?</b><span>Daftarkan diri Anda sebagai barber agar bisa dipilih di Kasir, menerima booking, dan tercatat komisinya. Akun Owner tetap sama.</span></div>' +
             '<button type="button" class="btn btn-primary btn-sm" onclick="openBarberModal(\'\', true)">Daftarkan Saya</button></div>'
         : '';
-      var cards = APP_STATE.data.barbers.map(function(b) {
+      // Manajer lewat peran per cabang hanya mengelola staf cabang tugasnya (dibatasi juga di database)
+      var staff = APP_STATE.data.barbers.filter(function(b) {
+        return !APP_STATE.data.branchRoleScoped || b.user_id === meUser.id || b.branch_id === getMyBranchId();
+      });
+      var cards = staff.map(function(b) {
         var linkedUser = APP_STATE.data.users.find(function(u) { return u.id === b.user_id; });
         var staffEmail = linkedUser ? linkedUser.email : 'Belum terhubung';
         var commLabel = b.commission_type === 'percent' ? (b.commission_value + '% / layanan') : (formatRupiah(b.commission_value) + ' / layanan');
@@ -6469,6 +6510,7 @@
               '<h4 style="font-size:1.05rem;font-weight:800;">' + escapeHtml(b.name) + (linkedUser && linkedUser.role === 'owner' ? ' <span class="badge badge-blue" style="vertical-align:middle;">Owner</span>' : '') + '</h4>' +
               '<div style="font-size:0.78rem;color:var(--text-muted);">Login: ' + escapeHtml(staffEmail) + '</div>' +
               '<div style="font-size:0.78rem;color:var(--text-muted);">Cabang: ' + escapeHtml(b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div>' +
+              branchRolesChipsHtml(b.id) +
             '</div>' +
             '<span class="badge ' + statusBadge + '">' + escapeHtml(statusLabel(b.status)) + '</span>' +
           '</div>' +
@@ -6539,6 +6581,7 @@
             ? '<div class="form-group"><label class="form-label">Cabang Utama</label><select id="brbBranch" class="form-control">' + branchOptionsHtml(b ? (b.branch_id || '') : '', true, 'Semua cabang (tidak dibatasi)') + '</select>' +
               '<div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">' + (isOwnerRow ? 'Cabang tempat Owner biasa melayani pelanggan. Akses Owner tetap mencakup semua cabang.' : 'Dipakai untuk gaji & bon, dan sebagai cabang awal di Jadwal Kerja. Cabang tugas tiap hari (shift, Kasir, booking) mengikuti Jadwal Kerja. Hanya Owner yang dapat mengubahnya.') + '</div></div>'
             : '<div class="form-group"><label class="form-label">Cabang Utama</label><div class="form-control" style="background:#F5F7FB;">' + escapeHtml(b && b.branch_id ? getBranchName(b.branch_id) : 'Semua cabang') + '</div><div style="font-size:0.74rem;color:var(--text-muted);margin-top:4px;">Untuk gaji & bon. Cabang tugas harian mengikuti Jadwal Kerja. Hanya dapat diubah oleh Owner.</div></div>') +
+          (me.role === 'owner' && !isOwnerRow ? branchRolesFieldHtml(b, linkedUser) : '') +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label" for="brbBaseSalary">Gaji Pokok per Bulan (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="brbBaseSalary" class="form-control" oninput="moneyInput(this)" value="' + moneyText((b ? Number(b.base_salary || 0) : (isOwnerRow ? 0 : 2000000))) + '" required></div>' +
             '<div class="form-group"><label class="form-label" for="brbSalaryProtection">Proteksi Gaji Bulanan (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="brbSalaryProtection" class="form-control" oninput="moneyInput(this)" value="' + moneyText((b ? Number(b.salary_protection || 0) : (isOwnerRow ? 0 : 1500000))) + '" title="Jaminan komisi minimum apabila total komisi di bawah nominal ini"></div>' +
@@ -6586,6 +6629,38 @@
       openModal(html);
     }
 
+    /* Peran per cabang: diatur Owner untuk staf yang sudah punya akun login */
+    function branchRolesFieldHtml(b, linkedUser) {
+      var cur = b ? staffBranchRolesOf(b.id) : {};
+      // cabang nonaktif yang masih punya peran tetap ditampilkan, supaya tidak terhapus diam-diam
+      var list = (APP_STATE.data.branches || []).filter(function(br) { return br.is_active || cur[br.id]; });
+      if (!APP_STATE.data.staffBranchRoles || (list.length < 2 && !Object.keys(cur).length)) return '';
+      var note = function(t) { return '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">' + t + '</div>'; };
+      if (!linkedUser) {
+        return '<div class="form-group"><div class="form-label">Peran per Cabang</div>' + note('Simpan staf ini dulu, lalu buka Edit Staff untuk memberi peran berbeda di tiap cabang.') + '</div>';
+      }
+      var opts = [['', 'Ikut jabatan utama'], ['barber', 'Barber'], ['admin', 'Kasir'], ['manager', 'Manager']];
+      return '<div class="form-group"><div class="form-label">Peran per Cabang</div><div class="br-role-list">' + list.map(function(br) {
+        return '<label class="br-role-row"><span>' + escapeHtml(br.name) + (br.is_active ? '' : ' (nonaktif)') + '</span>' +
+          '<select class="form-control" data-branch="' + escapeHtml(br.id) + '">' + opts.map(function(o) {
+            return '<option value="' + o[0] + '"' + ((cur[br.id] || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+          }).join('') + '</select></label>';
+      }).join('') + '</div>' + note('Peran mengikuti cabang tempat staf bertugas hari itu (shift yang dibuka atau Jadwal Kerja). Staf yang diberi peran di sini hanya bisa mengelola data cabang tempatnya bertugas.') + '</div>';
+    }
+    function branchRolesChipsHtml(barberId) {
+      var m = staffBranchRolesOf(barberId);
+      return Object.keys(m).map(function(k) {
+        return '<span class="badge badge-blue" style="margin:4px 4px 0 0;">' + escapeHtml(staffRoleLabel(m[k]) + ' di ' + getBranchName(k)) + '</span>';
+      }).join('');
+    }
+    // peran yang dipilih di formulir; null bila tidak ditampilkan atau tidak berubah
+    function changedBranchRoles(barberId) {
+      var sels = Array.prototype.slice.call(document.querySelectorAll('.br-role-list select'));
+      var cur = staffBranchRolesOf(barberId);
+      if (!sels.some(function(s) { return s.value !== (cur[s.dataset.branch] || ''); })) return null;
+      return sels.filter(function(s) { return s.value; }).map(function(s) { return { branch_id: s.dataset.branch, role: s.value }; });
+    }
+
     function submitBarberForm(event, barberId, userId) {
       event.preventDefault();
       var payload = {
@@ -6607,11 +6682,22 @@
       };
       if (document.getElementById('brbStart')) payload.start_month = document.getElementById('brbStart').value;
       if (document.getElementById('brbPayMonth')) payload.pay_month = document.getElementById('brbPayMonth').value;
+      var roles = barberId ? changedBranchRoles(barberId) : null;
       closeModal();
       APP_STATE.payrollCache = null;
       showLoading('Menyimpan data staff...');
       google.script.run
-        .withSuccessHandler(function(r) { showToast('success', r.message); refreshAllData(false); })
+        .withSuccessHandler(function(r) {
+          if (!roles) { showToast('success', r.message); refreshAllData(false); return; }
+          google.script.run
+            .withSuccessHandler(function(r2) { showToast('success', r2.message); refreshAllData(false); })
+            .withFailureHandler(function(err) {
+              // data staf sudah tersimpan, hanya perannya yang gagal
+              refreshAllData(false);
+              handleServerError(err);
+            })
+            .saveStaffBranchRoles(APP_STATE.authToken, barberId, roles);
+        })
         .withFailureHandler(handleServerError)
         .saveBarber(APP_STATE.authToken, payload);
     }

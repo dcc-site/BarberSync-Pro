@@ -1,6 +1,6 @@
 // Supabase Edge Function: admin-users
 // Membuat / mengubah / menghapus akun login (Supabase Auth) + profil role.
-// Hanya bisa dipanggil oleh pengguna login dengan role owner atau manager.
+// Hanya bisa dipanggil oleh pengguna login yang jabatannya hari ini owner atau manager.
 // Multi-tenant: fungsi ini memakai service_role (melewati RLS), jadi batas toko ditegakkan
 // di sini. Akun baru masuk toko (tenant) pemanggil, dan akun dari toko lain diperlakukan
 // sebagai "tidak ditemukan" untuk ubah maupun hapus.
@@ -34,32 +34,29 @@ Deno.serve(async (req) => {
     if (!user) throw new HttpError(401, "Sesi berakhir, silakan masuk lagi");
 
     const admin = createClient(url, svc, { auth: { persistSession: false } });
-    const { data: me } = await admin.from("profiles").select("role,status,tenant_id").eq("id", user.id).maybeSingle();
+    const { data: me } = await admin.from("profiles").select("status,tenant_id").eq("id", user.id).maybeSingle();
     if (!me || String(me.status).toLowerCase() !== "active") throw new HttpError(403, "Akun tidak aktif atau tidak valid.");
     const { data: tenant } = await admin.from("tenants").select("status").eq("id", me.tenant_id).maybeSingle();
     if (!tenant || tenant.status !== "active") {
       throw new HttpError(403, "Akses toko ini sedang dinonaktifkan. Hubungi pengelola BarberSync.");
     }
-    if (!["owner", "manager"].includes(me.role)) throw new HttpError(403, "Akses ditolak: Anda tidak memiliki izin untuk aksi ini.");
-    const isOwner = me.role === "owner";
     const tenantId: string = me.tenant_id;
+    const body = await req.json();
 
-    // Manager mengelola akun lewat menu Data Barber, jadi perlu izin modul itu (aturan sama dengan has_module di database).
-    if (!isOwner) {
-      const own = await admin.from("user_permissions").select("allowed_modules").eq("user_id", user.id).eq("tenant_id", tenantId).maybeSingle();
-      const row = own.data ? own : await admin.from("permissions").select("allowed_modules").eq("tenant_id", tenantId).eq("role", me.role).maybeSingle();
-      if (own.error || row.error) throw new HttpError(500, "Hak akses tidak dapat diperiksa. Silakan coba lagi.");
-      const mods = String(row.data ? row.data.allowed_modules : "all").split(",");
-      if (mods[0] !== "all" && !mods.includes("barbers")) throw new HttpError(403, "Akses ditolak: izin Data Barber tidak diberikan untuk akun Anda.");
+    // Jabatan yang berlaku hari ini (termasuk peran per cabang), izin Data Barber, dan batas cabang untuk akun
+    // target diperiksa database, supaya aturannya sama dengan bagian lain aplikasi.
+    const { data: myRole, error: rerr } = await userClient.rpc("account_manager_role", { p_target: body.id || null });
+    if (rerr) {
+      if (rerr.code === "P0001") throw new HttpError(403, rerr.message);
+      throw new HttpError(500, "Hak akses tidak dapat diperiksa. Silakan coba lagi.");
     }
+    const isOwner = myRole === "owner";
 
     // Profil target hanya dianggap ada bila satu toko dengan pemanggil.
     const findTarget = async (id: string) => {
       const { data } = await admin.from("profiles").select("role").eq("id", id).eq("tenant_id", tenantId).maybeSingle();
       return data;
     };
-
-    const body = await req.json();
 
     if (body.action === "upsert_user") {
       const id: string | undefined = body.id || undefined;
