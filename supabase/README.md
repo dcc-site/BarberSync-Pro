@@ -52,7 +52,7 @@ table_grant 217  80557f4189a05d0cafc8514cad0b7d00
 trigger       4  d2bb8ae1bdd2738140628a34b716010a
 ```
 
-Peran per cabang (migrasi `20261226042829`, terpasang di staging 26 Desember 2026, belum di produksi): `staff_branch_roles`
+Peran per cabang (migrasi `20261226042829`, dipasang di staging dan produksi 26 Desember 2026): `staff_branch_roles`
 menyimpan jabatan khusus staf di satu cabang. `my_role()` = jabatan yang berlaku, mengikuti cabang tugas
 (`my_work_branch()`). Pemeriksaan jabatan baru harus memakai hasil `app_assert` atau `my_role()`, bukan
 `profiles.role`. Staf dengan peran per cabang dibatasi ke cabang tugasnya lewat `branch_role_covers()` /
