@@ -11,10 +11,9 @@
 -- * Owner bisa mengubah stok semua cabang; Manajer dan Kasir hanya cabang tempatnya bertugas.
 -- * products.is_unlimited menggantikan tanda "stok 999999", yang rusak setelah produknya terjual.
 --
--- Pembagian stok lama: migrasi ini menaruh seluruh stok toko di satu cabang utama (cabang aktif yang
--- paling lama dibuat) sebagai titik awal. Sesuai keputusan Owner (26 Desember 2026), angka tiap cabang
--- diisi dari hitungan fisik memakai supabase/rollout/stok-cabang/isi_hitungan.sql, dijalankan dalam
--- transaksi yang sama dengan migrasi ini, sehingga angka sementara tidak pernah terlihat di produksi.
+-- Pembagian stok lama: seluruh stok toko masuk ke satu cabang utama, yaitu cabang aktif yang paling lama
+-- dibuat. Owner menyetujuinya untuk toko utama (semua stok di Wonokoyo, 26 Desember 2026). Cabang lain
+-- mulai dari 0 sampai Owner memindahkan stoknya.
 -- Toko satu cabang tidak merasakan perubahan apa pun.
 create or replace function pg_temp.tambal(p_fn text, p_old text, p_new text) returns void
 language plpgsql as $f$
