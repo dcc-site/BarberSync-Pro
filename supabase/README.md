@@ -52,6 +52,12 @@ table_grant 217  80557f4189a05d0cafc8514cad0b7d00
 trigger       4  d2bb8ae1bdd2738140628a34b716010a
 ```
 
+Peran per cabang (migrasi `20261226042829`, dipasang di staging dan produksi 26 Desember 2026): `staff_branch_roles`
+menyimpan jabatan khusus staf di satu cabang. `my_role()` = jabatan yang berlaku, mengikuti cabang tugas
+(`my_work_branch()`). Pemeriksaan jabatan baru harus memakai hasil `app_assert` atau `my_role()`, bukan
+`profiles.role`. Staf dengan peran per cabang dibatasi ke cabang tugasnya lewat `branch_role_covers()` /
+`branch_role_covers_staff()`. Pasang migrasi dulu, baru edge function `admin-users` (memanggil `account_manager_role`).
+
 Pelanggan ganda (migrasi `20261223151252`): `save_customer` menolak nomor WhatsApp yang sudah dipakai
 pelanggan aktif di toko yang sama (0812/62812/+62 812/812 dianggap sama; kurang dari 8 digit tidak
 diperiksa) dan memulihkan pelanggan terarsip dengan nomor itu. Data ganda lama tidak diubah.

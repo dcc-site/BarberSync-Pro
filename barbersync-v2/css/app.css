@@ -1727,3 +1727,7 @@ body.platform-mode [onclick="openNotifTarget()"] { display: none !important; }
   .pos-cart-panel .btn-sm, .pos-cart-panel .pos-sel, .pos-layout .seg-tab { min-height: 38px; }
   .pos-sq { width: 38px; }
 }
+
+/* Peran per cabang (form staf) */
+.br-role-list { display: grid; gap: 8px; }
+.br-role-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; align-items: center; font-size: 0.85rem; font-weight: 600; }
