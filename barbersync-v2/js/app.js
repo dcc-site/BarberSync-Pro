@@ -56,12 +56,19 @@
           return { token: r.token, user: user };
         },
 
-        getAllAppData: async function() {
+        // Transaksi & booking hanya sejak awal bulan lalu, atau sejak `from` bila lebih lama (lihat RIWAYAT LAMA).
+        getAllAppData: async function(t, from) {
+          var load = rpc('get_recent_app_data', { p_from: from || null }).catch(function(e) {
+            // database belum punya fungsi ini: muat semuanya seperti dulu
+            if (/could not find the function/i.test(String(e && e.message))) return rpc('get_all_app_data');
+            throw e;
+          });
           // pengumuman platform ikut dimuat; bila gagal, data toko tetap tampil
-          var r = await Promise.all([rpc('get_all_app_data'), rpc('public_announcement').catch(function() { return null; })]);
+          var r = await Promise.all([load, rpc('public_announcement').catch(function() { return null; })]);
           if (r[0] && typeof r[0] === 'object') r[0].announcement = r[1];
           return r[0];
         },
+        getAppHistory: function(t, from, until) { return rpc('get_app_history', { p_from: from, p_until: until }); },
         // pengumuman platform: boleh tanpa login (halaman masuk)
         getAnnouncement: function() { return BE.callOptional('public_announcement'); },
         getLiveUpdates: function() { return rpc('get_live_updates'); },
@@ -573,6 +580,7 @@
         .withSuccessHandler(function(data) {
           hideLoading();
           APP_STATE.data = data;
+          HISTORY.failed = false;
           renderAnnouncement(data.announcement);
           syncMyBranch(data);
           if (syncMyRole(data)) renderSidebarMenu();
@@ -605,7 +613,82 @@
             handleServerError(err);
           }
         })
-        .getAllAppData(APP_STATE.authToken);
+        .getAllAppData(APP_STATE.authToken, isInitial ? '' : historyNeeded());
+    }
+
+    /* =========================================================================
+       RIWAYAT LAMA: saat dibuka, aplikasi hanya memuat transaksi & booking sejak data.historyFrom
+       (awal bulan lalu). Halaman yang menghitung rentang lebih lama memanggil historyReady(from) dulu,
+       supaya tidak pernah menampilkan total dari data yang belum lengkap. Setelah data disinkronkan
+       ulang, hanya rentang yang sedang dipakai halaman aktif yang ikut dimuat.
+       Angka sepanjang waktu (layanan populer, kunjungan terakhir, jumlah booking) datang dari server.
+       ========================================================================= */
+    var HISTORY_ALL = '0001-01-01';
+    var HISTORY = { loading: false, failed: false };
+
+    // tanggal terlama yang dibutuhkan tampilan sekarang; '' = cukup data terbaru
+    function historyNeeded() {
+      var d = APP_STATE.data || {}, page = APP_STATE.activePage, from = '';
+      if (page === 'transactions') from = trxHistoryFrom();
+      else if (page === 'reports') from = reportRange()[0];
+      else if (page === 'commissions' && APP_STATE.payrollView === 'range') from = (APP_STATE.payrollRange || {}).from || '';
+      else if (page === 'booking' && bookingNeedsHistory()) from = HISTORY_ALL;
+      // booking lama yang sedang dibayar di Kasir (DP-nya dibaca dari data booking)
+      var id = APP_STATE.pos.linkedAppointmentId;
+      var apt = id ? (d.appointments || []).find(function(a) { return a.id === id; }) : null;
+      var day = apt ? String(apt.appointment_date).slice(0, 10) : '';
+      if (day && (!from || day < from)) from = day;
+      return from;
+    }
+
+    function trxHistoryFrom() { return APP_STATE.trxFilter.period === 'all' ? HISTORY_ALL : trxRange()[0]; }
+    function bookingNeedsHistory() { return bookingFilter === 'history' || bookingFilter === 'all'; }
+
+    // true bila data sejak `from` sudah lengkap. Bila belum, riwayatnya diambil lalu `done` (bawaan: halaman aktif) dijalankan.
+    function historyReady(from, done) {
+      var d = APP_STATE.data;
+      if (!d.historyFrom || !from || from >= d.historyFrom) return true;
+      if (HISTORY.loading) return false;
+      if (HISTORY.failed && !done) { historyFailedHtml(); return false; }
+      HISTORY.loading = true;
+      showLoading('Memuat riwayat lama...');
+      google.script.run
+        .withSuccessHandler(function(h) {
+          HISTORY.loading = false;
+          hideLoading();
+          if (!APP_STATE.currentUser) return;
+          // data disinkronkan ulang selagi menunggu: potongan ini tidak lagi menyambung, halaman akan memintanya lagi
+          if (APP_STATE.data === d) {
+            ['transactions', 'transactionItems', 'appointments', 'stockLogs'].forEach(function(k) { d[k] = (h[k] || []).concat(d[k] || []); });
+            d.bookingsBefore = h.bookingsBefore;
+            d.historyFrom = h.historyFrom;
+          }
+          HISTORY.failed = false;
+          (done || renderActivePage)();
+        })
+        .withFailureHandler(function(err) {
+          HISTORY.loading = false;
+          if (!done) HISTORY.failed = true;
+          handleServerError(err);
+          if (!done && APP_STATE.currentUser) renderActivePage();
+        })
+        .getAppHistory(APP_STATE.authToken, from, d.historyFrom);
+      return false;
+    }
+    function historyFailedHtml() {
+      document.getElementById('mainContent').innerHTML = '<div class="card" style="text-align:center;padding:32px 20px;"><h3 style="font-weight:800;margin-bottom:6px;">Riwayat lama belum bisa dimuat</h3>' +
+        '<p style="color:var(--text-muted);margin-bottom:16px;">Periksa internet Anda, lalu coba lagi.</p>' +
+        '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="historyRetry()">Coba Lagi</button>' +
+        '<button type="button" class="btn btn-secondary" onclick="historyCancel()">Tampilkan Data Terbaru</button></div></div>';
+    }
+    function historyRetry() { HISTORY.failed = false; renderActivePage(); }
+    function historyCancel() {
+      HISTORY.failed = false;
+      APP_STATE.trxFilter.period = 'today';
+      APP_STATE.reportFilter.period = 'today';
+      APP_STATE.payrollRange = null;
+      bookingFilter = 'upcoming';
+      renderActivePage();
     }
 
     /* Hak akses efektif: pengaturan khusus per pengguna > pengaturan per role > bawaan role */
@@ -3727,8 +3810,8 @@
       var greet = hourWib < 11 ? 'Selamat pagi' : (hourWib < 15 ? 'Selamat siang' : (hourWib < 18 ? 'Selamat sore' : 'Selamat malam'));
       var firstName = String(me.name || '').split(' ')[0] || 'Kak';
 
-      var soldCount = {};
-      APP_STATE.data.transactionItems.forEach(function(it) {
+      var soldCount = APP_STATE.data.serviceSold || {};
+      if (!APP_STATE.data.serviceSold) APP_STATE.data.transactionItems.forEach(function(it) {
         if (it.item_type === 'service') soldCount[it.item_id] = (soldCount[it.item_id] || 0) + Number(it.qty || 1);
       });
       var popular = APP_STATE.data.services.filter(function(sv) { return sv.is_active; })
@@ -4506,8 +4589,9 @@
     /* ---------- Pelanggan di Kasir: saran nama saat mengetik ---------- */
     var ID_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     function customerLastVisit(custId) {
-      var last = '';
-      (APP_STATE.data.transactions || []).forEach(function(t) {
+      var byServer = APP_STATE.data.customerLastVisit;
+      var last = (byServer && byServer[custId]) || '';
+      if (!byServer) (APP_STATE.data.transactions || []).forEach(function(t) {
         if (t.customer_id === custId && t.status === 'paid' && String(t.created_at) > last) last = String(t.created_at);
       });
       if (!last) return 'Belum pernah';
@@ -4988,6 +5072,7 @@
 
     function renderTransactionsPage() {
       var f = APP_STATE.trxFilter, r = trxRange();
+      if (!historyReady(trxHistoryFrom())) return;
       var role = APP_STATE.currentUser.role;
       var canVoid = role === 'owner' || role === 'manager';
       var q = String(f.q || '').toLowerCase();
@@ -5306,8 +5391,11 @@
     }
 
     function renderBookingPage() {
+      if (bookingNeedsHistory() && !historyReady(HISTORY_ALL)) return;
       var today = APP_STATE.data.serverDate;
       var closed = ['done', 'cancelled', 'skipped'];
+      // booking lama yang belum dimuat tetap ikut dihitung di tab
+      var olderCount = (APP_STATE.data.bookingsBefore || []).filter(aptInBranch).reduce(function(n, g) { return n + Number(g.n || 0); }, 0);
       var allBookings = APP_STATE.data.appointments.filter(function(a) { return a.type === 'booking' && aptInBranch(a); });
       var isHistory = function(a) { return String(a.appointment_date).slice(0, 10) < today || closed.indexOf(a.status) !== -1; };
       var bookings = allBookings.filter(function(a) {
@@ -5323,8 +5411,8 @@
       var counts = {
         upcoming: allBookings.filter(function(a) { return String(a.appointment_date).slice(0, 10) >= today && closed.indexOf(a.status) === -1; }).length,
         today: allBookings.filter(function(a) { return String(a.appointment_date).slice(0, 10) === today; }).length,
-        history: allBookings.filter(isHistory).length,
-        all: allBookings.length
+        history: allBookings.filter(isHistory).length + olderCount,
+        all: allBookings.length + olderCount
       };
       var pendingCount = allBookings.filter(function(a) { return a.status === 'pending' && String(a.appointment_date).slice(0, 10) >= today; }).length;
       var filterBar = BOOKING_FILTERS.map(function(f) {
@@ -7189,6 +7277,7 @@
       var today = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
       if (!APP_STATE.payrollRange) APP_STATE.payrollRange = { preset: 'week', from: recapAddDays(today, -6), to: today };
       var r = APP_STATE.payrollRange, from = r.from, to = r.to;
+      if (!historyReady(from)) return;
       var shiftMin = recapAddDays(today, -62);
       var rows = commissionRecapData(from, to);
       var tot = rows.reduce(function(a, s) { a.count += s.count; a.omzet += s.omzet; a.comm += s.comm; a.pcomm += s.pcomm; a.pqty += s.pqty; a.tip += s.tip; return a; }, { count: 0, omzet: 0, comm: 0, pcomm: 0, pqty: 0, tip: 0 });
@@ -8131,7 +8220,7 @@
     /* =========================================================================
        11. MODUL LAPORAN KEUANGAN & EXPORT CSV/PDF (KHUSUS OWNER)
        ========================================================================= */
-    function renderReportsPage() {
+    function reportRange() {
       var rf = APP_STATE.reportFilter;
       var serverDate = APP_STATE.data.serverDate || new Date().toISOString().slice(0, 10);
 
@@ -8149,6 +8238,12 @@
         startDate = serverDate.slice(0, 7) + '-01';
         endDate = serverDate;
       }
+      return [startDate, endDate];
+    }
+
+    function renderReportsPage() {
+      var rf = APP_STATE.reportFilter, range = reportRange(), startDate = range[0], endDate = range[1];
+      if (!historyReady(startDate)) return;
 
       var paidTrx = APP_STATE.data.transactions.filter(function(t) {
         var dt = String(t.created_at).slice(0, 10);
@@ -8382,6 +8477,7 @@
     }
 
     function exportReportCsv() {
+      if (!historyReady(HISTORY_ALL, exportReportCsv)) return; // CSV berisi seluruh transaksi
       var rows = [['Invoice', 'Tanggal', 'Cabang', 'Pelanggan', 'Subtotal', 'Diskon', 'Total', 'Metode', 'Status']];
       APP_STATE.data.transactions.filter(inBranch).forEach(function(t) {
         rows.push([
