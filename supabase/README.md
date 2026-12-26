@@ -52,7 +52,7 @@ table_grant 217  80557f4189a05d0cafc8514cad0b7d00
 trigger       4  d2bb8ae1bdd2738140628a34b716010a
 ```
 
-Data saat aplikasi dibuka (migrasi `20261226043000`): aplikasi memakai `get_recent_app_data()`, yaitu isi
+Data saat aplikasi dibuka (migrasi `20261226042941`): aplikasi memakai `get_recent_app_data()`, yaitu isi
 `get_all_app_data()` dengan transaksi, item transaksi, booking, dan riwayat stok hanya sejak awal bulan lalu
 (`historyFrom`). Data lebih lama diambil `get_app_history(dari, sampai)` saat halaman memerlukannya: Riwayat
 Transaksi, Booking (tab Riwayat/Semua), Laporan, Rekap Komisi, dan Export CSV. Halaman baru yang membaca keempat
