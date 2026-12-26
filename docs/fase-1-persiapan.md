@@ -55,7 +55,8 @@ Rencana pemasangan ke produksi: `docs/fase-1-produksi.md`.
 - **Service worker memakai jaringan dulu** (`sw.js`), cache hanya cadangan. Risiko
   perangkat memakai kode lama kecil, tetapi versi cache tetap dinaikkan saat rilis.
 - **`get_all_app_data()` memuat seluruh isi tabel.** Wajib difilter tenant di Fase 1.
-  Pembatasan per halaman ditunda ke fase berikutnya.
+  Pembatasan per halaman ditunda ke fase berikutnya (dikerjakan 26 Desember 2026, lihat
+  "Data saat aplikasi dibuka" di `supabase/README.md`).
 - **`clear_sample_data()` berbahaya** di lingkungan multi-tenant. Harus dibatasi ke
   tenant pemanggil, atau dihapus.
 

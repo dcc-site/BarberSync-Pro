@@ -52,6 +52,16 @@ table_grant 217  80557f4189a05d0cafc8514cad0b7d00
 trigger       4  d2bb8ae1bdd2738140628a34b716010a
 ```
 
+Data saat aplikasi dibuka (migrasi `20261226043000`): aplikasi memakai `get_recent_app_data()`, yaitu isi
+`get_all_app_data()` dengan transaksi, item transaksi, booking, dan riwayat stok hanya sejak awal bulan lalu
+(`historyFrom`). Data lebih lama diambil `get_app_history(dari, sampai)` saat halaman memerlukannya: Riwayat
+Transaksi, Booking (tab Riwayat/Semua), Laporan, Rekap Komisi, dan Export CSV. Halaman baru yang membaca keempat
+data itu untuk tanggal lama harus memanggil `historyReady(dari)` di `app.js` dulu. Layanan populer, kunjungan
+terakhir pelanggan, dan jumlah booking lama dihitung `app_history_summary()`; bila syarat transaksi yang terlihat di
+`get_all_app_data` diubah, ubah juga di sana (`tests/limited_app_data_test.sql` gagal bila berbeda). Gaji, poin,
+dan jumlah kunjungan sudah dihitung di database, jadi tidak terpengaruh. `get_all_app_data()` tetap mengirim
+semuanya untuk aplikasi versi lama. Pasang migrasi dulu, baru aplikasinya; tanpa migrasi, aplikasi baru memuat semua data.
+
 Pelanggan ganda (migrasi `20261223151252`): `save_customer` menolak nomor WhatsApp yang sudah dipakai
 pelanggan aktif di toko yang sama (0812/62812/+62 812/812 dianggap sama; kurang dari 8 digit tidak
 diperiksa) dan memulihkan pelanggan terarsip dengan nomor itu. Data ganda lama tidak diubah.

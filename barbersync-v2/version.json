@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v62",
-  "note": "Perbaikan: layar kosong saat Manajer, Kasir, atau Barber membuka ulang aplikasi."
+  "version": "barbersync-shell-v63",
+  "note": "Aplikasi lebih cepat dibuka: data lama dimuat hanya saat diperlukan."
 }
