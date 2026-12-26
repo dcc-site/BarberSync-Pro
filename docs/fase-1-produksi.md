@@ -184,7 +184,9 @@ dijalankan utuh di sana. Latihan di produksi (langkah B) menjadi uji terakhir pa
 ## Setelah terpasang
 
 - Perbarui sidik jari produksi di `supabase/README.md`.
-- Hapus schema `cadangan_fase1` setelah beberapa hari berjalan normal (dengan persetujuan).
+- ~~Hapus schema `cadangan_fase1` setelah beberapa hari berjalan normal (dengan persetujuan)~~:
+  dihapus 26 Desember 2026 dengan persetujuan pemilik. `kembali.sql` tidak bisa dipakai lagi di
+  produksi (cadangannya sudah tidak ada, dan tokonya sudah lebih dari satu).
 - Belum dikerjakan, menunggu keputusan:
   - ~~cara membuat tenant baru beserta pengaturan awalnya~~: dikerjakan, lihat
     `docs/pendaftaran-toko.md` (terpasang di staging);
