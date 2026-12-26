@@ -71,6 +71,13 @@ Kasir (migrasi `20261224223401`): `pos_check_payload()` memeriksa harga, item, p
 `transactions.client_ref` mencegah pembayaran yang dikirim ulang tercatat dua kali. `check_transaction()`
 memeriksa tanpa menyimpan (dipakai sebelum QRIS tampil). Void mengembalikan poin, kunjungan, dan booking.
 
+Stok per cabang (migrasi `20261226060000`, belum dipasang di staging/produksi): `product_stocks` menyimpan stok tiap
+produk per cabang, `products.stock` = jumlah semua cabang. Setiap perubahan stok wajib lewat `stock_move()`, yang juga
+mencatat `stock_logs.branch_id`; jangan mengubah `products.stock` langsung. Penjualan memakai stok cabang transaksi,
+void kembali ke cabang asal. Owner mengubah dan memindahkan stok semua cabang (`transfer_product_stock`), staf lain
+hanya cabang tugasnya. Stok lama diisi dari hitungan
+fisik Owner: jalankan migrasi dan `rollout/stok-cabang/isi_hitungan.sql` dalam satu transaksi. Stok tak terbatas kini `products.is_unlimited`.
+
 Hak akses (migrasi `20261224220304`): `role_modules()` menentukan modul yang berlaku per jabatan, setiap
 penyimpanan memeriksa izin modulnya, dan `get_all_app_data` tidak mengirim data yang izinnya dicabut. Edge
 function `admin-users` memakai aturan yang sama: manajer perlu izin `barbers`. Hak khusus seseorang dihapus

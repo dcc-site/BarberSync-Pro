@@ -22,6 +22,7 @@ begin
     select b, d, true, '00:00', '23:59', 'PX-X' from unnest(array['PX-O','PX-K','PX-B']) b, generate_series(0, 6) d;
   insert into services(id, name, price, duration_minutes, is_active) values ('PX-S', 'Cukur', 50000, 30, true), ('PX-N', 'Lama', 50000, 30, false);
   insert into products(id, name, cost_price, sell_price, stock, min_stock, is_active) values ('PX-P', 'Pomade', 1, 60000, 5, 1, true), ('PX-Q', 'Arsip', 1, 60000, 5, 1, false);
+  insert into product_stocks(product_id, branch_id, stock) values ('PX-P', 'PX-X', 5), ('PX-Q', 'PX-X', 5);
   insert into customers(id, name, phone, loyalty_points, total_visits) values ('PX-C', 'Cici', '6281299990001', 10, 3);
   insert into shop_settings(key, value) values ('loyalty_points_per_amount', '10000'), ('loyalty_points_earned', '1'), ('loyalty_redemption_rate', '1000')
     on conflict (tenant_id, key) do update set value = excluded.value;
