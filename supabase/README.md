@@ -71,7 +71,7 @@ Kasir (migrasi `20261224223401`): `pos_check_payload()` memeriksa harga, item, p
 `transactions.client_ref` mencegah pembayaran yang dikirim ulang tercatat dua kali. `check_transaction()`
 memeriksa tanpa menyimpan (dipakai sebelum QRIS tampil). Void mengembalikan poin, kunjungan, dan booking.
 
-Stok per cabang (migrasi `20261226060000`, belum dipasang di staging/produksi): `product_stocks` menyimpan stok tiap
+Stok per cabang (migrasi `20261226060000`, terpasang di staging 26 Desember 2026, belum di produksi): `product_stocks` menyimpan stok tiap
 produk per cabang, `products.stock` = jumlah semua cabang. Setiap perubahan stok wajib lewat `stock_move()`, yang juga
 mencatat `stock_logs.branch_id`; jangan mengubah `products.stock` langsung. Penjualan memakai stok cabang transaksi,
 void kembali ke cabang asal. Owner mengubah dan memindahkan stok semua cabang (`transfer_product_stock`), staf lain
