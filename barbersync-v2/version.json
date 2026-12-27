@@ -1,4 +1,4 @@
 {
-  "version": "barbersync-shell-v65",
-  "note": "Baru: stok produk dicatat per cabang, dan Owner bisa memindahkan stok antar cabang (menu Produk)."
+  "version": "barbersync-shell-v66",
+  "note": "Baru: gaji harian bisa berbeda untuk tiap staf (menu Data Barber, Edit Staff)."
 }

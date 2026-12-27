@@ -115,6 +115,10 @@ disimpan), riwayat koreksi jam `barber_shift_edits` (alasan wajib). `attendance_
 harian dari jadwal bulanan dan buka/tutup shift; uang harian masuk `payroll_calc`/`payroll_split`
 sebagai `allowance` dan dicatat di `commission_payouts.allowance_amount`.
 
+Gaji harian per staf (migrasi `20261227080000`): `barbers.daily_allowance` = nominal uang harian staf itu
+(null = ikut `att_daily_allowance`, 0 = tidak dapat), ikut riwayat bulanan `barber_pay_rates`. Nominal yang
+berlaku dibaca lewat `barber_daily_allowance(staf, bulan)`; nominal toko sendiri tidak punya riwayat.
+
 Status shift di Kasir (migrasi `20261213143023`): `get_all_app_data` dan `get_live_updates` mengirim
 `openShifts` (barber, cabang, jam buka shift yang sedang terbuka) untuk semua peran, tanpa modal kas,
 lokasi, atau catatan; data shift lengkap tetap hanya untuk owner/manager dan pemilik shift.
