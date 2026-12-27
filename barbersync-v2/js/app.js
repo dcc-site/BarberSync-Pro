@@ -1537,7 +1537,7 @@
           '<details class="pr-how" style="margin-top:10px;"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Aturan yang berlaku</summary><div class="pr-note">' +
             'Telat 1&ndash;' + cfg.light_max + ' menit = telat ringan (' + cfg.light_tolerance + ' kali pertama per bulan hanya dicatat). ' +
             'Telat ' + (Number(cfg.light_max) + 1) + '&ndash;' + cfg.late_max + ' menit = telat. Lebih dari ' + cfg.late_max + ' menit atau tidak absen tanpa izin = tidak hadir. ' +
-            'Pelanggaran = menit telat + menit pulang cepat. Uang harian ' + formatRupiah(cfg.daily_allowance) + ' untuk tepat waktu & telat ringan yang ditoleransi; dibayar bersama gaji, terpisah dari omzet dan bagi hasil. ' +
+            'Pelanggaran = menit telat + menit pulang cepat. Uang harian ' + formatRupiah(b.daily_allowance == null ? cfg.daily_allowance : b.daily_allowance) + ' untuk tepat waktu & telat ringan yang ditoleransi; dibayar bersama gaji, terpisah dari omzet dan bagi hasil. ' +
             'Hari tanpa jadwal bulanan tidak mendapat uang harian. Hari lupa tutup shift belum mendapat uang harian sampai jam pulangnya dikoreksi.' +
           '</div></details>' +
         '</div>';
@@ -1779,7 +1779,7 @@
         '</div>' +
         '<div class="card" style="margin-bottom:16px;"><h3 style="font-size:1.05rem;font-weight:800;margin-bottom:12px;">Uang Harian & Batas</h3>' +
           '<div class="grid-2">' +
-            num('attAllow', 'Uang harian per hari (Rp)', s.daily_allowance, 'Untuk tepat waktu & telat ringan yang ditoleransi.') +
+            num('attAllow', 'Uang harian per hari (Rp)', s.daily_allowance, 'Untuk tepat waktu & telat ringan yang ditoleransi. Berlaku untuk staf yang Gaji Hariannya tidak diisi di Data Barber.') +
             num('attQuota', 'Jatah libur per bulan (hari)', s.leave_quota, 'Sakit tidak dihitung libur.') +
             num('attLight', 'Telat ringan sampai (menit)', s.light_max, 'Telat 1 sampai angka ini = telat ringan.') +
             num('attLate', 'Telat sampai (menit)', s.late_max, 'Lebih dari angka ini = tidak hadir.') +
@@ -1813,7 +1813,10 @@
         .withSuccessHandler(function(r) {
           hideLoading(); showToast('success', r.message);
           APP_STATE.payrollCache = null;
-          if (APP_STATE.data.settings) APP_STATE.data.settings.att_enabled = payload.enabled ? 'true' : 'false';
+          if (APP_STATE.data.settings) {
+            APP_STATE.data.settings.att_enabled = payload.enabled ? 'true' : 'false';
+            APP_STATE.data.settings.att_daily_allowance = String(payload.daily_allowance);
+          }
           a.rules = r.settings; a.rulesTypes = (r.settings.shift_types || []).map(function(t) { return Object.assign({}, t); });
           renderSidebarMenu();
           renderAttendancePage();
@@ -6605,6 +6608,7 @@
           '<div style="background:#F5F7FB;border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px;font-size:0.82rem;margin-bottom:12px;">' +
             '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Gaji Pokok / bln:</span><strong>' + formatRupiah(b.base_salary || 0) + '</strong></div>' +
             '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Proteksi Gaji Min.:</span><strong style="color:var(--primary);">' + formatRupiah(b.salary_protection || 0) + '</strong></div>' +
+            '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Gaji Harian:</span><strong>' + (b.daily_allowance == null ? 'Ikut toko (' + formatRupiah(shopDailyAllowance()) + ')' : formatRupiah(b.daily_allowance)) + '</strong></div>' +
             '<div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Komisi Jasa:</span><strong>' + escapeHtml(commLabel) + '</strong></div>' +
             '<div style="display:flex;justify-content:space-between;"><span>Bonus Target:</span><strong>' + escapeHtml(bonusLabel) + '</strong></div>' +
           '</div>' +
@@ -6675,6 +6679,7 @@
             '<div class="form-group"><label class="form-label" for="brbSalaryProtection">Proteksi Gaji Bulanan (Rp)</label><input type="text" inputmode="numeric" autocomplete="off" id="brbSalaryProtection" class="form-control" oninput="moneyInput(this)" value="' + moneyText((b ? Number(b.salary_protection || 0) : (isOwnerRow ? 0 : 1500000))) + '" title="Jaminan komisi minimum apabila total komisi di bawah nominal ini"></div>' +
           '</div>' +
           '<p style="font-size:0.75rem;color:var(--text-muted);margin:-8px 0 12px;">*Proteksi Gaji Bulanan: jika total komisi sebulan di bawah nominal ini, barber menerima tambahan sampai nominal proteksi. Proteksi hanya berlaku di bulan yang dicentang Owner sebagai masuk kerja penuh (min. 8 jam/hari sesuai jadwal, libur maks. 4x sebulan) di menu Gaji & Komisi. Komisi layanan ikut terpotong diskon & tukar poin, minimal Rp10.000 per layanan.</p>' +
+          barberDailyFieldHtml(b) +
           '<div class="grid-2">' +
             '<div class="form-group"><label class="form-label">Tipe Komisi Jasa</label>' +
               '<select id="brbCommType" class="form-control">' +
@@ -6707,7 +6712,7 @@
             '<div class="form-group"><label class="form-label" for="brbStart">Mulai bekerja (bulan)</label><input type="month" id="brbStart" class="form-control" max="' + curMonth + '" value="' + escapeHtml(b ? (b.start_month || '') : curMonth) + '">' +
               '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Sebelum bulan ini gaji pokok tidak dihitung.' + (b && !b.start_month ? ' Kosong = mengikuti aktivitas pertamanya.' : '') + '</div></div>' +
             (b ? '<div class="form-group"><label class="form-label" for="brbPayMonth">Perubahan gaji berlaku mulai</label><input type="month" id="brbPayMonth" class="form-control" max="' + curMonth + '" value="' + curMonth + '" required>' +
-              '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Untuk gaji pokok, proteksi, dan bonus. Bulan sebelumnya tetap memakai angka lama.</div></div>' : '') +
+              '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Untuk gaji pokok, gaji harian, proteksi, dan bonus. Bulan sebelumnya tetap memakai angka lama.</div></div>' : '') +
           '</div>' : '') +
           '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">' +
             '<button type="button" class="btn btn-secondary" onclick="closeModal()">Batal</button>' +
@@ -6715,6 +6720,20 @@
           '</div>' +
         '</form>';
       openModal(html);
+    }
+
+    /* Gaji harian per staf (uang harian Absensi). Kosong = ikut nominal toko, 0 = tidak dapat. */
+    function shopDailyAllowance() {
+      var v = ((APP_STATE.data || {}).settings || {}).att_daily_allowance;
+      return v == null || v === '' ? 10000 : Number(v); // 10000 = bawaan attendance_settings()
+    }
+    function barberDailyFieldHtml(b) {
+      var v = b ? b.daily_allowance : null;
+      var on = ((APP_STATE.data || {}).settings || {}).att_enabled === 'true';
+      return '<div class="form-group"><label class="form-label" for="brbDaily">Gaji Harian per Hari Masuk (Rp)</label>' +
+        '<input type="text" inputmode="numeric" autocomplete="off" id="brbDaily" class="form-control" oninput="moneyInput(this)" value="' + (v == null ? '' : moneyText(v)) + '" placeholder="Ikut nominal toko: ' + moneyText(shopDailyAllowance()) + '">' +
+        '<div style="font-size:0.78rem;color:var(--text-muted);margin-top:4px;">Uang harian untuk setiap hari masuk tepat waktu sesuai jadwal bulanan di menu Absensi. Kosongkan untuk ikut nominal toko, isi 0 jika staf ini tidak mendapat.' +
+        (on ? '' : ' <b>Belum masuk gaji karena Absensi belum dinyalakan' + (((APP_STATE.currentUser || {}).role === 'owner') ? ' (menu Absensi, tab Aturan)' : '') + '.</b>') + '</div></div>';
     }
 
     /* Peran per cabang: diatur Owner untuk staf yang sudah punya akun login */
@@ -6761,6 +6780,7 @@
         password: document.getElementById('brbPass').value,
         base_salary: moneyVal('brbBaseSalary'),
         salary_protection: moneyVal('brbSalaryProtection'),
+        daily_allowance: document.getElementById('brbDaily').value.trim() === '' ? '' : moneyVal('brbDaily'),
         commission_type: document.getElementById('brbCommType').value,
         commission_value: Number(document.getElementById('brbCommVal').value || 0),
         bonus_target: moneyVal('brbBonusTarget'),
@@ -7171,7 +7191,7 @@
               '<button type="button" class="square-btn" style="width:42px;height:42px;' + (month >= cur ? 'opacity:.4;' : '') + '" onclick="shiftPayrollMonth(1)" ' + (month >= cur ? 'disabled' : '') + ' aria-label="Bulan berikutnya"><i data-lucide="chevron-right" style="width:18px;height:18px;"></i></button>' +
             '</div>' +
           '</div>' +
-          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + komisi produk + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon memotong gaji dari gabungan semua cabang; kalau bon lebih besar dari gaji, sisanya dipotong bulan berikutnya. Perubahan gaji pokok, proteksi, dan bonus di Data Barber tidak mengubah bulan yang sudah lewat, kecuali Owner memilih bulan berlakunya. Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan). Komisi produk diatur di menu Produk, untuk barber yang menjual; tidak dihitung dalam proteksi gaji dan target bonus. Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
+          '<details class="pr-how"><summary><i data-lucide="info" style="width:14px;height:14px;"></i> Cara perhitungan gaji</summary><div class="pr-note">Gaji per bulan = gaji pokok + komisi layanan + komisi produk + tambahan proteksi gaji + bonus target + uang harian absensi (jika Absensi dinyalakan; tidak ikut bagi hasil). Bon memotong gaji dari gabungan semua cabang; kalau bon lebih besar dari gaji, sisanya dipotong bulan berikutnya. Perubahan gaji pokok, gaji harian, proteksi, dan bonus di Data Barber tidak mengubah bulan yang sudah lewat, kecuali Owner memilih bulan berlakunya. Komisi layanan ikut terpotong diskon & tukar poin (minimal Rp10.000 per layanan). Komisi produk diatur di menu Produk, untuk barber yang menjual; tidak dihitung dalam proteksi gaji dan target bonus. Proteksi hanya berlaku jika Owner mencentang "Masuk kerja penuh" untuk staf tersebut. Transaksi void tidak dihitung.</div></details>' +
         '</div>' +
         '<div id="payrollBody"><div class="card" style="text-align:center;color:var(--text-muted);padding:32px;">Menghitung gaji ' + escapeHtml(payrollMonthLabel(month)) + '...</div></div>';
       document.getElementById('mainContent').innerHTML = html;
