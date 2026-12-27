@@ -115,7 +115,7 @@ disimpan), riwayat koreksi jam `barber_shift_edits` (alasan wajib). `attendance_
 harian dari jadwal bulanan dan buka/tutup shift; uang harian masuk `payroll_calc`/`payroll_split`
 sebagai `allowance` dan dicatat di `commission_payouts.allowance_amount`.
 
-Gaji harian per staf (migrasi `20261227080000`): `barbers.daily_allowance` = nominal uang harian staf itu
+Gaji harian per staf (migrasi `20261227080000`, dipasang di staging dan produksi 27 Desember 2026): `barbers.daily_allowance` = nominal uang harian staf itu
 (null = ikut `att_daily_allowance`, 0 = tidak dapat), ikut riwayat bulanan `barber_pay_rates`. Nominal yang
 berlaku dibaca lewat `barber_daily_allowance(staf, bulan)`; nominal toko sendiri tidak punya riwayat.
 
